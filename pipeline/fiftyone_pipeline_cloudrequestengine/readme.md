@@ -133,6 +133,20 @@ two properties with no value and a reason. `DerivedCloud` is in
 `fiftyone_pipeline_cloudrequestengine.humanconfidence`, and is added as any
 other element, e.g. `PipelineBuilder().add(DerivedCloud()).build()`.
 
+A page whose request names HumanConfidence also gets the browser tests, so the
+client script's complete handlers run later than they otherwise would, by the
+time the tests take and one more request. A page can read the first
+response's properties sooner through its change handlers.
+
+Where a page sets a Content Security Policy, it must allow these for the
+browser tests to run. Otherwise HumanConfidenceSource stays `Passive`.
+
+| Directive | Must allow |
+|-----------|------------|
+| `script-src` | The cloud service's host, and `'unsafe-eval'` |
+| `connect-src` | The cloud service's host |
+| `worker-src` | `blob:` |
+
 The rules are on the
 [Human Confidence page of the pipeline specification](https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md).
 
