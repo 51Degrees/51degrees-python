@@ -23,6 +23,7 @@
 import asyncio
 import base64
 import json
+import logging
 import os
 import struct
 import threading
@@ -2440,6 +2441,128 @@ class MalformedIdentifierTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run(self.client.verify_signature(text))
         self.assertEqual(0, len(self.transport.requests))
+
+
+class ErrorsHoldNoKeyTests(unittest.TestCase):
+    """A stand-in cloud that repeats the licence key, the sealed result and
+    the transaction it was sent back in an error answer. No part of any of
+    them is in the error the client raises, its body included, or in any log
+    record or warning, as the specification asks of every message:
+    https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
+    """
+
+    LICENCE_KEY = "LK7q9ZxW2mVb4Rt8"
+    # With the two characters .NET's JSON writer escapes by default, so a
+    # body can hold the value in a form other than its own.
+    SEALED = "Sx3+Jd/Wq8Np5Lk="
+    TRANSACTION = "Tz6Hc1Ye0Gu9Fo2P"
+    STATUSES = (400, 401, 404, 500)
+
+    def setUp(self):
+        self.transport = FakeTransport()
+        self.client = DidClient(RESOURCE, self.LICENCE_KEY, ENDPOINT,
+                                transport=self.transport)
+        self.fod_id = signed_fod_id(Crypto.new())
+
+    @staticmethod
+    def sent(request):
+        """The licence key, sealed result and transaction the request
+        carried, in that order, whether in the form or the header."""
+        form = form_of(request) if request.data else {}
+        return [value for value in (
+            form.get("license") or request.get_header("X-51d-license-key"),
+            form.get("sealedResult"), form.get("transaction")) if value]
+
+    def echo(self, status, shape):
+        def answer(request):
+            values = self.sent(request)
+            if shape == "errors":
+                body = json.dumps({"errors": [
+                    "Invalid license key(s) supplied: '{0}'".format(value)
+                    for value in values]})
+            elif shape == "escaped":
+                body = json.dumps({"errors": values}).replace(
+                    "+", "\\u002B").replace("/", "\\u002F")
+            elif shape == "other json":
+                body = json.dumps({"message": " ".join(values),
+                                   "values": values})
+            else:
+                body = "Refused " + " ".join(values)
+            return status, body.encode("utf-8")
+        return answer
+
+    SHAPES = ("errors", "escaped", "other json", "text")
+
+    def raised(self, call):
+        records = []
+        handler = logging.Handler(logging.DEBUG)
+        handler.emit = records.append
+        root = logging.getLogger()
+        level = root.level
+        root.addHandler(handler)
+        root.setLevel(logging.DEBUG)
+        try:
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                with self.assertRaises(DidClientError) as raised:
+                    run(call())
+        finally:
+            root.removeHandler(handler)
+            root.setLevel(level)
+        texts = [str(raised.exception), repr(raised.exception),
+                 str(raised.exception.body)]
+        texts += [str(arg) for arg in raised.exception.args]
+        texts += [record.getMessage() for record in records]
+        texts += [str(warning.message) for warning in caught]
+        return raised.exception, texts
+
+    def assert_no_part(self, texts, values):
+        # Every run of four characters of a value counts as a part of it,
+        # the last four included.
+        for value in values:
+            for start in range(len(value) - 3):
+                part = value[start:start + 4]
+                for text in texts:
+                    self.assertNotIn(part, text)
+
+    def test_redeem_errors_hold_no_key_sealed_result_or_transaction(self):
+        values = (self.LICENCE_KEY, self.SEALED, self.TRANSACTION)
+        for status in self.STATUSES:
+            for shape in self.SHAPES:
+                with self.subTest(status=status, shape=shape):
+                    self.transport.answers["id/redeem"] = self.echo(
+                        status, shape)
+                    error, texts = self.raised(lambda: self.client.redeem(
+                        self.fod_id, self.SEALED, self.TRANSACTION))
+                    self.assertEqual(list(values),
+                                     self.sent(self.transport.last()))
+                    self.assertEqual(status, error.status_code)
+                    self.assert_no_part(texts, values)
+
+    def test_verify_errors_hold_no_key(self):
+        for status in self.STATUSES:
+            for shape in self.SHAPES:
+                with self.subTest(status=status, shape=shape):
+                    self.transport.answers["id/verify/"] = self.echo(
+                        status, shape)
+                    error, texts = self.raised(
+                        lambda: self.client.verify_detailed(self.fod_id))
+                    self.assertEqual([self.LICENCE_KEY],
+                                     self.sent(self.transport.last()))
+                    self.assertEqual(status, error.status_code)
+                    self.assert_no_part(texts, (self.LICENCE_KEY,))
+
+    def test_a_message_without_the_values_is_kept(self):
+        self.transport.answers["id/redeem"] = (
+            400, '{"errors":["\'zzz\' is not a valid Base64-encoded 51Did."]}')
+        with self.assertRaises(DidArgumentError) as raised:
+            run(self.client.redeem(self.fod_id, self.SEALED,
+                                   self.TRANSACTION))
+        self.assertEqual("'zzz' is not a valid Base64-encoded 51Did.",
+                         str(raised.exception))
+        self.assertEqual(
+            '{"errors":["\'zzz\' is not a valid Base64-encoded 51Did."]}',
+            raised.exception.body)
 
 
 if __name__ == "__main__":

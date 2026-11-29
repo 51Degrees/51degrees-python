@@ -348,14 +348,16 @@ class SignatureReason(str, Enum):
 class DidClientError(Exception):
     """An answer from the cloud that was not the one asked for. Carries the
     HTTP status and the response body so a caller can relay or log what the
-    cloud said."""
+    cloud said. Any licence key, sealed result or transaction the call sent
+    reads as ``(hidden)`` in both the message and the body."""
 
     def __init__(self, message: str, status_code: Optional[int] = None,
                  body: Optional[str] = None) -> None:
         super().__init__(message)
         #: The HTTP status, where there was one.
         self.status_code = status_code
-        #: The response body, where there was one.
+        #: The response body, where there was one, with any licence key,
+        #: sealed result or transaction the call sent left out.
         self.body = body
 
 
@@ -473,6 +475,52 @@ def _try_parse_json(text: str) -> Any:
         return json.loads(text)
     except ValueError:
         return None
+
+
+#: What a value the client never shows reads as in an error.
+_HIDDEN = "(hidden)"
+
+
+def _hidden(text: str, values: Tuple[Optional[str], ...]) -> str:
+    """The text with each of the values left out whole, as the Cloud
+    Request Engine does for its own messages. Used for every message and
+    body the client puts into an error, so no licence key, sealed result or
+    transaction reaches one, as the specification asks:
+    https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
+
+    The longest value goes first, so a short one that is part of a longer
+    one can't break it up before it's found. A JSON body can hold a value
+    escaped, so a body that changes once decoded is written again from the
+    decoded form. A value is also found in its URL encoded forms."""
+    hidden = sorted({value for value in values if value}, key=len,
+                    reverse=True)
+    if not hidden:
+        return text
+    parsed = _try_parse_json(text)
+    if isinstance(parsed, (dict, list, str)):
+        cleaned = _hidden_in(parsed, hidden)
+        if cleaned != parsed:
+            text = json.dumps(cleaned, ensure_ascii=False)
+    for value in hidden:
+        for form in (value, urllib.parse.quote(value, safe=""),
+                     urllib.parse.quote_plus(value)):
+            text = text.replace(form, _HIDDEN)
+    return text
+
+
+def _hidden_in(parsed: Any, hidden: List[str]) -> Any:
+    """Decoded JSON with each value left out of every string in it, names
+    included."""
+    if isinstance(parsed, str):
+        for value in hidden:
+            parsed = parsed.replace(value, _HIDDEN)
+        return parsed
+    if isinstance(parsed, list):
+        return [_hidden_in(item, hidden) for item in parsed]
+    if isinstance(parsed, dict):
+        return {_hidden_in(name, hidden): _hidden_in(item, hidden)
+                for name, item in parsed.items()}
+    return parsed
 
 
 class RedeemResult:
@@ -928,6 +976,7 @@ class DidClient:
         status, body = await self._send(urllib.request.Request(
             url, headers=headers, method="GET"))
         parsed = _try_parse_json(body)
+        hidden = (self._licence_key,)
         # Only a 200 can verify, and only a 200 carries the Human
         # Confidence fields. A 400 is invalid whatever its body says.
         # Every other status is an error, whatever its body says.
@@ -941,7 +990,9 @@ class DidClient:
             errors = parsed.get("errors")
             if status == 400 and isinstance(errors, list):
                 raise DidArgumentError(
-                    " ".join(str(e) for e in errors), status, body)
+                    _hidden(" ".join(str(e) for e in errors), hidden),
+                    status, _hidden(body, hidden))
+        body = _hidden(body, hidden)
         raise DidClientError(
             "Verify answered HTTP {0}: {1}".format(status, body), status,
             body)
@@ -1049,11 +1100,13 @@ class DidClient:
             method="POST"))
         if status in (200, 503):
             return RedeemResult.from_response(status, body)
+        hidden = (self._licence_key, sealed_text, transaction_text)
+        parsed = _try_parse_json(body)
+        body = _hidden(body, hidden)
         if status == 400:
-            parsed = _try_parse_json(body)
             errors = parsed.get("errors") if isinstance(parsed, dict) \
                 else None
-            message = " ".join(str(e) for e in errors) \
+            message = _hidden(" ".join(str(e) for e in errors), hidden) \
                 if isinstance(errors, list) else body
             raise DidArgumentError(message, status, body)
         if status == 404:
