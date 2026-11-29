@@ -91,11 +91,27 @@ def test_a_sealed_result_gives_medium_and_active(case):
 @pytest.mark.parametrize("case", _cases_giving_high_or_low())
 def test_without_a_sealed_result_the_value_is_unchanged(case):
     for evidence in ({}, {"query.humanconfidence": ""},
+                     {"query.humanconfidence": " "},
+                     {"query.humanconfidence": "\t "},
+                     {"query.humanconfidence": "　\x85"},
                      {"header.humanconfidence": SEALED}):
         flowdata = _built_in(case, evidence)
         assert (flowdata.derived.HumanConfidence.value()
                 == case["Expect"]["Value"])
         assert "humanconfidencesource" not in flowdata.derived.contents
+
+
+def test_a_value_dotnet_does_not_count_as_white_space_is_sealed():
+    # .NET's Char.IsWhiteSpace leaves out U+001C to U+001F, which Python's
+    # str.isspace counts, and U+200B.
+    for sealed in ("\x1c", "\x1f", "​"):
+        element = (DerivedPropertyElementBuilder()
+                   .add_script("HumanConfidence",
+                               band_script("HumanConfidence", "source.Count"))
+                   .build())
+        _assert_medium_and_active(_process(
+            [SourceElement("source", {"Count": 12}), element],
+            {"query.humanconfidence": sealed}))
 
 
 def test_the_evidence_key_is_matched_without_regard_to_case():

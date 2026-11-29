@@ -20,6 +20,8 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
+import unicodedata
+
 from fiftyone_pipeline_core.aspectproperty_value import AspectPropertyValue
 from fiftyone_pipeline_core.flowelement import FlowElement
 
@@ -62,8 +64,8 @@ _OUTPUT_METADATA = [
 # What a read gives where the request carried no element data at all.
 _NO_ELEMENT_DATA = object()
 
-# A request whose evidence holds a non-empty query.humanconfidence carries a
-# sealed Human Confidence result. This element can't redeem one, so on such
+# A request whose evidence holds a query.humanconfidence that is not empty
+# or only white space carries a sealed Human Confidence result. This element can't redeem one, so on such
 # a request HumanConfidence is Medium and HumanConfidenceSource Active, and
 # never a value worked out from other properties. See
 # https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
@@ -430,16 +432,29 @@ def _metadata(script):
 
 def _carries_sealed_result(evidence):
     """!
-    Whether a request's evidence holds a non-empty query.humanconfidence,
-    matched without regard to case. No element need accept it, so the
-    evidence set aside is read too.
+    Whether a request's evidence holds a query.humanconfidence that is not
+    empty or only white space, matched without regard to case. No element
+    need accept it, so the evidence set aside is read too.
     """
     unaccepted = getattr(evidence, "get_unaccepted", dict)()
     for source in (evidence.get_all(), unaccepted):
         for key, value in source.items():
             if str(key).lower() == _SEALED_RESULT_EVIDENCE:
-                return value is not None and str(value) != ""
+                return value is not None and not _is_blank(str(value))
     return False
+
+
+def _is_blank(text):
+    """!
+    Whether text is empty or only white space, as .NET's
+    String.IsNullOrWhiteSpace has it, which is the test the cloud service
+    uses. White space is what Char.IsWhiteSpace counts: U+0009 to U+000D,
+    U+0085 and the Zs, Zl and Zp categories. It is not str.isspace, which
+    also counts U+001C to U+001F.
+    """
+    return all(character in "\t\n\x0b\x0c\r\x85"
+               or unicodedata.category(character) in ("Zs", "Zl", "Zp")
+               for character in text)
 
 
 def _is_derived_element(element):
