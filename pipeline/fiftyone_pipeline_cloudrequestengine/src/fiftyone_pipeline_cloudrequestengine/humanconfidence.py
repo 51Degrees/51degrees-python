@@ -40,6 +40,7 @@ import json
 import secrets
 import threading
 import time
+import unicodedata
 import urllib.parse
 from collections import OrderedDict
 
@@ -127,17 +128,37 @@ def evidence_value(evidence, key):
     return None
 
 
+def is_blank(value):
+    """!
+    Whether a value is None, empty or only white space, as .NET's
+    String.IsNullOrWhiteSpace has it, which is the test the cloud service
+    uses. White space is what Char.IsWhiteSpace counts: U+0009 to U+000D,
+    U+0085 and the Zs, Zl and Zp categories. It is not str.isspace, which
+    also counts U+001C to U+001F.
+    """
+
+    if value is None:
+        return True
+    return all(character in _CONTROL_WHITE_SPACE
+               or unicodedata.category(character) in ("Zs", "Zl", "Zp")
+               for character in str(value))
+
+
+# The characters outside the Zs, Zl and Zp categories that .NET's
+# Char.IsWhiteSpace counts as white space.
+_CONTROL_WHITE_SPACE = frozenset("\t\n\x0b\x0c\r\x85")
+
+
 def sealed_result_of(evidence):
     """!
     The sealed result a request carries, or None where its evidence holds
-    no query.humanconfidence, or one that is empty.
+    no query.humanconfidence, or one that is empty or only white space.
     """
 
     value = evidence_value(evidence, SEALED_RESULT_EVIDENCE)
-    if value is None:
+    if is_blank(value):
         return None
-    value = str(value)
-    return value if value != "" else None
+    return str(value)
 
 
 class HumanConfidencePage(object):

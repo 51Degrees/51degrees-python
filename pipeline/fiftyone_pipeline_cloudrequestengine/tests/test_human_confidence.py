@@ -414,6 +414,76 @@ class HumanConfidenceTests(unittest.TestCase):
         sent = self.cloud.data_requests[-1]
         self.assertEqual("from-the-page", sent["transaction"])
 
+    # A query.humanconfidence that is empty or only white space, as .NET's
+    # String.IsNullOrWhiteSpace sees it, is no sealed result.
+
+    BLANK = (" ", "\t ")
+    PASSIVE_LOW = {"derived": {
+        "humanconfidence": "Low", "humanconfidencesource": "Passive"}}
+
+    def test_a_blank_human_confidence_is_read_as_no_sealed_result(self):
+        for blank in self.BLANK:
+            with self.subTest(blank=blank):
+                self.cloud.answer = reply(self.PASSIVE_LOW)
+                data = self.process(self.pipeline(), sealed=blank)
+                sent = self.cloud.data_requests[-1]
+                self.assertEqual(
+                    [], [name for name in sent if name.lower() in (
+                        "humanconfidence", "transaction", "challenge")])
+                self.assert_values(data, "Low", "Passive")
+                self.assertEqual({}, dict(data.errors))
+
+    def test_a_blank_human_confidence_leaves_the_page_transaction(self):
+        for blank in self.BLANK:
+            with self.subTest(blank=blank):
+                pipeline = self.pipeline()
+                self.process(pipeline, sealed=blank)
+                page = self.page
+                self.cloud.answer = reply(self.PASSIVE_LOW)
+                data = self.process(pipeline, page=page)
+                sent = self.cloud.data_requests[-1]
+                self.assertEqual(SEALED, sent["humanconfidence"])
+                self.assertEqual(self.kept_transaction(), sent["transaction"])
+                self.assert_values(data, "Low")
+
+    def test_a_real_looking_sealed_result_is_redeemed(self):
+        sealed = "hc1.eyJ2IjoxfQ.c2VhbGVk"
+        self.cloud.answer = reply(self.PASSIVE_LOW)
+        data = self.process(self.pipeline(), sealed=sealed)
+        sent = self.cloud.data_requests[-1]
+        self.assertEqual(sealed, sent["humanconfidence"])
+        self.assertEqual(self.kept_transaction(), sent["transaction"])
+        self.assert_values(data, "Low")
+        self.assertEqual({}, dict(data.errors))
+
+    def test_white_space_is_what_dotnet_counts_as_white_space(self):
+        # Char.IsWhiteSpace: U+0009 to U+000D, U+0085 and the Zs, Zl and Zp
+        # categories. Python's str.isspace also counts U+001C to U+001F.
+        blank = ("\t\n\x0b\x0c\r \x85\xa0     "
+                 "         "
+                 "  　")
+        for value in ("", blank) + tuple(blank):
+            with self.subTest(value=value):
+                self.process(self.pipeline(), sealed=value)
+                self.assertNotIn("transaction", self.cloud.data_requests[-1])
+        for value in ("\x1c", "\x1d", "\x1e", "\x1f", " \x1f ", "​",
+                      "﻿"):
+            with self.subTest(value=value):
+                data = self.process(self.pipeline(), sealed=value)
+                sent = self.cloud.data_requests[-1]
+                self.assertEqual(value, sent["humanconfidence"])
+                self.assertEqual(self.kept_transaction(), sent["transaction"])
+                self.assertEqual(
+                    "Active", data.derived.humanconfidencesource.value())
+
+    def test_no_cloud_request_engine_reads_blank_as_no_sealed_result(self):
+        for blank in self.BLANK:
+            with self.subTest(blank=blank):
+                data = self.process(self.no_engine_pipeline(), sealed=blank,
+                                    page=None)
+                for name in ("humanconfidence", "humanconfidencesource"):
+                    self.assertFalse(data.derived.get(name).has_value())
+
     def test_without_a_sealed_result_the_response_is_read_as_before(self):
         self.cloud.answer = reply({"derived": {
             "humanconfidence": "Low", "humanconfidencesource": "Passive"}})
