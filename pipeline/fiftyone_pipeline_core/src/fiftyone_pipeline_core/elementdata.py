@@ -180,10 +180,11 @@ class ElementData(object):
     directly or by FlowData.close.
 
     A FlowElement may take its instances from an ElementDataPool, and
-    closing the FlowData gives them back for a later request to reuse. So
-    keeping a reference to ElementData after its FlowData is closed is not
-    supported, because another request may then change its values. Reads
-    are not checked for this.
+    closing the FlowData gives them back for a later request to reuse. An
+    instance given back is closed for reading, and a later request gets a
+    copy of it rather than the instance itself. So a reference kept after
+    the FlowData is closed raises when it is read, and never reads another
+    request's values.
 
     """
 
@@ -213,6 +214,11 @@ class ElementData(object):
     # and cleared while one that shares the instance processes. A class
     # default, so data whose constructor does not call this one has it too.
     _finished = False
+
+    # Set once the instance has been given back to an ElementDataPool, when
+    # its FlowData has closed. A read then raises. The pool hands a later
+    # request a copy, so this instance is never opened again.
+    _closed_for_reading = False
 
     def __setattr__(self, name, value):
 
@@ -258,6 +264,22 @@ class ElementData(object):
 
         self._finished = False
 
+    def _check_readable(self, key):
+
+        """!
+        Raise if the instance has gone back to its FlowElement's pool, so a
+        reference kept after its FlowData closed reads nothing.
+
+        @type key: str
+        @param key: what is being read, for the message
+        @raise Exception: when the FlowData has been closed
+        """
+
+        if self._closed_for_reading:
+            flow_element = self.__dict__.get("flow_element")
+            raise Exception(Messages.ELEMENT_DATA_CLOSED.format(
+                key, getattr(flow_element, "datakey", "")))
+
     def get(self, key):
 
         """!
@@ -269,9 +291,12 @@ class ElementData(object):
 
         @rtype: mixed
         @return: Returns specified property from the data
+        @raise Exception: when the FlowData has been closed and the data
+        has gone back to its FlowElement's pool
 
         """
 
+        self._check_readable(key)
         return self.get_internal(key.lower())
 
     def __getattr__(self, key):

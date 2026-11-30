@@ -40,7 +40,10 @@ class ElementDataPool(object):
 
     An instance from the pool has no values and is open for writing, as
     take() calls its _clear method, which a class with values of its own
-    overrides to drop them. An instance a cache may hold never goes back,
+    overrides to drop them. An instance given back is closed for reading,
+    and take() returns a copy of it, so a reference a caller kept after
+    closing its FlowData raises when read and never sees a later request's
+    values. An instance a cache may hold never goes back,
     because the cache shares it with other requests, and the instances of a
     FlowData that is not closed are left to the garbage collector.
 
@@ -76,7 +79,13 @@ class ElementDataPool(object):
         with self._lock:
             if not self._instances:
                 return None
-            element_data = self._instances.pop()
+            given_back = self._instances.pop()
+        # A copy, made without calling the class, whose __getattr__ reads
+        # properties. The instance given back stays closed for reading, so
+        # a reference to it kept after its FlowData closed still raises.
+        element_data = object.__new__(type(given_back))
+        element_data.__dict__.update(given_back.__dict__)
+        element_data._closed_for_reading = False
         element_data._clear()
         return element_data
 
@@ -96,6 +105,9 @@ class ElementDataPool(object):
         # the cache did not keep. The specification asks for no less.
         if getattr(element_data.flow_element, "cache", None) is not None:
             return
+        # Closed for reading whether or not the pool keeps it, so a read
+        # after close raises the same way every time.
+        element_data._closed_for_reading = True
         with self._lock:
             if len(self._instances) < self.maximum_instances:
                 self._instances.append(element_data)

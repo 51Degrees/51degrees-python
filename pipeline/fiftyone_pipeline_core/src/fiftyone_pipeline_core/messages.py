@@ -61,6 +61,14 @@ class Messages():
         "FlowElement that writes it has finished processing. ElementData is "
         "written only while the FlowElement that provides it processes.")
 
+    # A read of ElementData whose FlowData has been closed, once the data
+    # has gone back to its FlowElement's pool. This takes the key read and
+    # the element's data key as format arguments.
+    ELEMENT_DATA_CLOSED = (
+        "'{}' cannot be read from the '{}' ElementData, because its "
+        "FlowData has been closed. Read the values needed before closing "
+        "the FlowData.")
+
     # The usage sharing element is not the last Flow Element. This takes the
     # element's class name, its position counting from 1 and the number of
     # Flow Elements as format arguments.

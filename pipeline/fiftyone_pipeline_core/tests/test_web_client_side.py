@@ -316,8 +316,9 @@ class ClientSideCacheTests(unittest.TestCase):
         """The JavaScript Builder specification says the endpoint the
         script calls back MUST return JSON in the same form as the JSON
         within the script, which is the JSON Builder's. The flow data the
-        endpoint processes is kept, so the body can be compared with its
-        JSON."""
+        endpoint processes keeps its JSON as it closes, because its
+        ElementData can't be read once it has closed, so the body can be
+        compared with that JSON."""
 
         pipeline = PipelineBuilder({
             "javascript_builder_settings": {"endpoint": "/json"},
@@ -327,7 +328,13 @@ class ClientSideCacheTests(unittest.TestCase):
 
         def create_and_keep():
             flowdata = create_flowdata()
-            processed.append(flowdata)
+            close = flowdata.close
+
+            def keep_and_close():
+                processed.append(flowdata.jsonbundler.json)
+                close()
+
+            flowdata.close = keep_and_close
             return flowdata
 
         app = Flask(__name__)
@@ -342,7 +349,7 @@ class ClientSideCacheTests(unittest.TestCase):
 
         self.assertEqual(200, response.status_code)
         self.assertEqual(1, len(processed))
-        self.assertEqual(processed[0].jsonbundler.json, response.get_json())
+        self.assertEqual(processed[0], response.get_json())
         self.assertEqual(42, response.get_json()["switchable"]["answer"])
 
     def test_a_post_with_a_matching_etag_is_refused(self):

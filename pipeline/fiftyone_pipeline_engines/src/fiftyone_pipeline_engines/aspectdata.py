@@ -64,7 +64,8 @@ class AspectData(ElementData):
         restricted properties, saying so, or where the data has no value
         for it, with the message the missing property service gives
         """
-        
+
+        self._check_readable(key)
         if hasattr(self.flow_element, "restricted_property_keys"):
 
             if key.lower() not in self.flow_element.restricted_property_keys:
