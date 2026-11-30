@@ -122,6 +122,9 @@ class StubCloud:
         self.calls = []
         # The sealed values already redeemed, as each redeems once.
         self.redeemed = set()
+        # True to redeem as Cloud 4.4.56 does: the sealed value is read
+        # from sealedResult alone, and the answer carries a status.
+        self.new_names = False
         # An answer to give in place of the usual one, by the end of the
         # address, as a StubResponse or an exception to raise.
         self.instead = {}
@@ -170,6 +173,22 @@ class StubCloud:
         if bare == RESOURCE_KEY + ".js":
             return StubResponse(self.script, url=url, headers=[
                 ("Content-Type", "application/javascript")])
+
+        if bare == "hc/redeem" and self.new_names:
+            sealed = data.get("sealedResult")
+            if not sealed:
+                return StubResponse({
+                    "humanConfidence": "Medium", "status": "unreadable"},
+                    url=url)
+            if sealed in self.redeemed:
+                return StubResponse({
+                    "humanConfidence": "Medium", "status": "replayed"},
+                    url=url)
+            self.redeemed.add(sealed)
+            return StubResponse({
+                "humanConfidence": "High", "status": "success",
+                "secondsSinceVerified": 2,
+                "humanConfidenceSource": "Active"}, url=url)
 
         if bare == "hc/redeem":
             if data.get("value") in self.redeemed:
@@ -621,7 +640,23 @@ def test_redeem_sends_the_sealed_value_with_the_license_key(cloud):
     method, url, data = stub.requests[-1]
     assert method == "POST"
     assert url == API + "hc/redeem"
-    assert data == {"value": "a-sealed-value", "license": LICENSE_KEY}
+    # Under both names, as Cloud 4.4.56 reads sealedResult and 4.4.55
+    # reads value.
+    assert data == {
+        "sealedResult": "a-sealed-value", "value": "a-sealed-value",
+        "license": LICENSE_KEY}
+
+
+def test_redeem_against_a_cloud_that_reads_only_sealed_result(cloud):
+    stub = cloud()
+    stub.new_names = True
+    client = client_for()
+    first = client.post("/redeem", data={"value": "a-sealed-value"})
+    second = client.post("/redeem", data={"value": "a-sealed-value"})
+
+    # The level it sealed, not the Medium it gives a value it can't read.
+    assert first.get_json() == {"humanConfidence": "High"}
+    assert second.get_json() == {"humanConfidence": "Low"}
 
 
 def test_second_redeem_of_the_same_value_gives_low(cloud):
@@ -639,7 +674,8 @@ def test_redeem_without_a_license_key_sends_none(cloud):
     client_for(license_key="").post(
         "/redeem", data={"value": "a-sealed-value"})
 
-    assert stub.requests[-1][2] == {"value": "a-sealed-value"}
+    assert stub.requests[-1][2] == {
+        "sealedResult": "a-sealed-value", "value": "a-sealed-value"}
 
 
 # The cloud answered and refused the sealed value, or answered with no
@@ -650,7 +686,11 @@ def test_redeem_without_a_license_key_sends_none(cloud):
     StubResponse('{"result":"replayed"}'),
     StubResponse('{"humanConfidence":"Unknown"}'),
     StubResponse('{"humanConfidence":"a-sealed-value"}'),
-], ids=["expired", "unreadable", "replayed", "unknown", "not-a-level"])
+    StubResponse('{"humanConfidence":"Medium","status":"expired"}'),
+    StubResponse('{"humanConfidence":"Medium","status":"unreadable"}'),
+    StubResponse('{"humanConfidence":"Medium","status":"replayed"}'),
+], ids=["expired", "unreadable", "replayed", "unknown", "not-a-level",
+        "status-expired", "status-unreadable", "status-replayed"])
 def test_value_the_cloud_refuses_gives_low(cloud, answer):
     stub = cloud()
     stub.instead["hc/redeem"] = answer

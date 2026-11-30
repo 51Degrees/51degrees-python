@@ -312,7 +312,11 @@ def create_app(resource_key, license_key, api):
     def redeem():
 
         sealed = request.form.get("value", "")
-        fields = {"value": sealed}
+        # Cloud 4.4.56 reads the sealed value as sealedResult. It ignores
+        # value, and answers a call that sends only that as one it can't
+        # read. Cloud 4.4.55 reads value. Both names are sent, so the
+        # example redeems against either.
+        fields = {"sealedResult": sealed, "value": sealed}
         if license_key:
             fields["license"] = license_key
         try:
@@ -326,7 +330,10 @@ def create_app(resource_key, license_key, api):
         if not isinstance(verdict, dict):
             return jsonify(humanConfidence=None)
         level = read(verdict, "humanConfidence")
-        if level not in LEVELS:
+        # Cloud 4.4.56 says how the redeem went in status, and gives Medium
+        # with a status other than success for a value it refuses.
+        status = read(verdict, "status")
+        if level not in LEVELS or (status and status != "success"):
             level = LEVELS[-1]
         return jsonify(humanConfidence=level)
 
