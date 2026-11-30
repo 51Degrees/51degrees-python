@@ -174,4 +174,22 @@ Describe 'free-threaded-python.yml' {
                 '\s*\n(\s+\S.*\n)*?\s+\$PSNativeCommandUseErrorActionPreference = \$true')
         }
     }
+
+    It 'sets <Variable> to the restored <File> before the tests run' -ForEach @(
+        @{ Variable = '_51DEGREES_DD_PATH'; File = '51Degrees-LiteV4.1.hash' }
+        @{ Variable = '_51DEGREES_IPI_PATH'; File = '51Degrees-LiteV41.ipi' }
+    ) {
+        foreach ($testing in $script:Testing) {
+            $text = $script:Jobs[$testing] -join "`n"
+            $placed = $text.IndexOf(
+                '- name: Put the free data files where the tests look for them')
+            $placed | Should -BeGreaterThan -1
+            $set = [regex]::Match($text, ('(?m)^\s+\$env:' + $Variable +
+                    '\s*=\s*\(Resolve-Path cxx/data/[\w-]+/' +
+                    [regex]::Escape($File) + '\)\.Path\s*$'))
+            $set.Success | Should -BeTrue
+            $set.Index | Should -BeGreaterThan $placed
+            $set.Index | Should -BeLessThan $text.IndexOf('python -m pytest')
+        }
+    }
 }
