@@ -15,6 +15,12 @@ on:
         description: 'Publish even though a package was released less than a week ago'
         type: boolean
         default: false
+      # Skips the test matrix before the upload, for a release whose tests
+      # have already run on its release pull request.
+      skip-tests:
+        description: 'Publish without running the tests again'
+        type: boolean
+        default: false
 
 jobs:
   Publish:
@@ -26,5 +32,6 @@ jobs:
       dryrun: ${{ inputs.dryrun || false }}
       common-ci-ref: ${{ inputs.common-ci-ref || '' }}
       allow-early-release: ${{ inputs.allow-early-release || false }}
+      skip-tests: ${{ inputs.skip-tests || false }}
       cache-assets: true
     secrets: inherit
