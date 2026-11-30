@@ -92,6 +92,14 @@ Describe 'free-threaded-python.yml' {
         Get-Value $own[0] 'submodules' | Should -Be 'recursive'
     }
 
+    It 'hands no step every secret, so GitHub does not hold its runs' {
+        # GitHub holds each run of a workflow that hands every secret to a
+        # step for approval, and the run never starts on its own.
+        $script:Text | Should -Not -Match 'toJSON\(\s*secrets\s*\)'
+        $prefetch = @(Get-Step $script:Fetching[0] './.github/actions/prefetch_assets')
+        Get-Value $prefetch[0] 'secrets' | Should -BeExactly "'{}'"
+    }
+
     It 'gives the cache key to the jobs that test' {
         $job = $script:Fetching[0]
         $id = Get-Value (@(Get-Step $job './.github/actions/prefetch_assets')[0]) 'id'

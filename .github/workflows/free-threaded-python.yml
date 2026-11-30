@@ -78,12 +78,16 @@ jobs:
 
       # Restores nothing, and fetches the assets into the cache only when it
       # has no copy under the day's key.
+      # The action is handed no secrets, because GitHub marks a workflow that
+      # hands every secret to a step as possibly malicious and holds each run
+      # for approval. The fetch reads only the data file license key, which
+      # goes as license-key.
       - name: Find or fetch the assets
         id: prefetch-assets
         uses: ./.github/actions/prefetch_assets
         with:
           repo: ${{ github.event.repository.name }}
-          secrets: ${{ toJSON(secrets) }}
+          secrets: '{}'
           vars: ${{ toJSON(vars) }}
           license-key: ${{ secrets.LICENSE_KEY_V4TAC_IPIV4ENTERPRISE }}
 
