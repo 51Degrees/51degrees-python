@@ -65,8 +65,11 @@ LICENCE_KEY = read_environment("_51DEGREES_LICENSE_KEY_51DID")
 FODID = "the FODid product"
 MARKETING = "the CloudV5FODiD product"
 
-# The 51Did Properties a call with the licence key alone names, as it
-# requests only the Properties it names.
+# The 51Did Properties, named by the calls that ask for them. A Resource
+# Key call that names them still requests HumanConfidence where the key
+# carries it, and where the cloud hands out the browser tests its first
+# answer carries no 51Did. A call with the licence key alone requests only
+# the Properties it names, so it gets its 51Did on the first call.
 DID_VALUES = "values=FODiD.IdProbGlobal&values=FODiD.IdProbLic"
 
 # The request header the cloud reads a licence key from, so the key never
@@ -188,11 +191,10 @@ class DidClientLiveTests(unittest.TestCase):
         """Asks the ``json`` endpoint for a 51Did with the given query
         parameter, and returns every identifier it answered with and the
         ``fodid`` member, which holds the reason when there is none."""
-        url = "{0}{1}.json?{2}&values=FODiD.IdProbGlobal" \
-              "&values=FODiD.IdProbLic".format(
-                  self.client.endpoint,
-                  urllib.parse.quote(RESOURCE_KEY, safe=""),
-                  urllib.parse.urlencode({name: value}))
+        url = "{0}{1}.json?{2}&{3}".format(
+            self.client.endpoint,
+            urllib.parse.quote(RESOURCE_KEY, safe=""),
+            urllib.parse.urlencode({name: value}), DID_VALUES)
         request = urllib.request.Request(
             url, data=b"", headers={"User-Agent": USER_AGENT},
             method="POST")
@@ -357,20 +359,22 @@ class BrowserCreatorContextLiveTests(unittest.TestCase):
 
     def create(self, usage="standard"):
         """Creates a 51Did the way a page does, sending the snippet values
-        with the request, and returns it.
+        with the request, and returns it. The call names the 51Did
+        Properties alone.
 
         A Resource Key whose Properties include HumanConfidence requests it
-        on every call, and where the cloud hands out the browser tests too,
-        the page's first answer carries no 51Did. The 51Did comes on a later
-        call with the browser test answers, which this test can't make, so
-        it then asks with the licence key alone, which requests only the
-        51Did Properties it names."""
+        on every call, naming the 51Did Properties included, and where the
+        cloud hands out the browser tests too, the page's first answer
+        carries no 51Did. The 51Did comes on a later call with the browser
+        test answers, which this test can't make, so it then asks with the
+        licence key alone, which requests only the 51Did Properties it
+        names."""
 
         query = dict(self.SNIPPETS)
         query["id.usage"] = usage
-        url = "{0}{1}.json?{2}".format(
+        url = "{0}{1}.json?{2}&{3}".format(
             self.client.endpoint, urllib.parse.quote(RESOURCE_KEY, safe=""),
-            urllib.parse.urlencode(query))
+            urllib.parse.urlencode(query), DID_VALUES)
         status, body = self.get(url, self.CHROME)
         self.assertEqual(200, status, body[:300])
         answer = json.loads(body)
@@ -443,7 +447,7 @@ class BrowserCreatorContextLiveTests(unittest.TestCase):
         self.assertTrue(run(self.client.verify(fod_id)))
         result = self.verify_context(fod_id, self.CHROME)
         redeemed = run(self.client.redeem(fod_id, result))
-        if not self.client.has_licence_key:
+        if not self.client.has_license_key:
             self.assertEqual(ContextResult.UNREADABLE, redeemed.context)
             return
         self.assertEqual(ContextResult.VERIFIED, redeemed.context)
@@ -453,7 +457,7 @@ class BrowserCreatorContextLiveTests(unittest.TestCase):
         fod_id = self.create()
         result = self.verify_context(fod_id, self.SAFARI)
         redeemed = run(self.client.redeem(fod_id, result))
-        if not self.client.has_licence_key:
+        if not self.client.has_license_key:
             self.assertEqual(ContextResult.UNREADABLE, redeemed.context)
             return
         self.assertEqual(ContextResult.MISMATCH, redeemed.context)

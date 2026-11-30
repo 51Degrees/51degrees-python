@@ -431,15 +431,15 @@ async def httpx_transport(request):
             content=request.data, headers=dict(request.header_items()))
         return answer.status_code, answer.content
 
-client = DidClient(resource_key, licence_key, transport=httpx_transport)
+client = DidClient(resource_key, license_key, transport=httpx_transport)
 ```
 
 | Argument | Meaning |
 | --- | --- |
 | `resource_key` | Required. The page's resource key, public by nature. It travels in the route of the key and verify requests and in the form body of the redeem request |
-| `licence_key` | Optional. A licence key of the same account, server side only. Needed to redeem where the account holds licence keys. Sent only in the body of the redeem request, never in a URL |
+| `license_key` | Optional. A License Key of the same account, server side only. Needed to redeem where the account holds License Keys. Sent only in the body of the redeem request, never in a URL. The older `licence_key` keyword still works, with a `DeprecationWarning` |
 | `endpoint` | Optional. The API base including the `/api/v4/` segment. Defaults to the `_51DEGREES_CLOUD_ENDPOINT` environment variable, the same variable the cloud request engine honours, then to `https://cloud.51degrees.com/api/v4/`. A value without a trailing slash gains one |
-| `transport` | Optional. The HTTP transport, either an async callable taking the prepared `urllib.request.Request` and answering `(status, body_bytes)`, or an `urllib.request.OpenerDirector`, whose blocking `open` runs on a worker thread. Defaults to `urllib.request.urlopen` on a worker thread. Tests inject one |
+| `transport` | Optional. The HTTP transport, either an async callable taking the prepared `urllib.request.Request` and answering `(status, body_bytes)`, or an `urllib.request.OpenerDirector`, whose blocking `open` runs on a worker thread. Defaults to urllib on a worker thread, with redirects refused. A transport given here should not follow redirects either. Tests inject one |
 | `timeout` | Optional. Seconds the default transport waits for the cloud, 30 by default |
 | `now` | Optional. The clock, returning an aware UTC `datetime`. Tests inject one |
 
@@ -510,19 +510,58 @@ message and `status_code` 400.
 valid = await client.verify(fod_id)   # bool
 ```
 
+`verify_detailed` makes the same call and also reads the Human Confidence
+Value the 51Did carries. Where the client holds a licence key, it goes in
+the `X-51D-License-Key` header, never in the URL. The cloud gives the
+Value for a 51Did whose signature verifies when that key is valid for
+Human Confidence, and otherwise says why it left the Value out. `verify`
+sends no licence key.
+
+```python
+check = await client.verify_detailed(fod_id)
+check.valid                           # bool
+check.human_confidence                # HumanConfidenceValue: HIGH,
+                                      #   MEDIUM, LOW or ABSENT, or None
+                                      #   where the cloud sent no Value
+check.human_confidence_raw            # the humanConfidence word as sent,
+                                      #   or None
+check.human_confidence_null_reason    # the cloud's reason, or None
+```
+
+Where a valid answer holds neither `humanConfidence` nor
+`humanConfidenceNullReason`, as an answer from a cloud from before the
+Value does, `human_confidence` is `None` and
+`human_confidence_null_reason` is `NO_HUMAN_CONFIDENCE_REASON`, so there
+is always a reason where there is no Value. A redeem whose status is
+`SUCCESS` reads the same way.
+
+Only an HTTP 200 answer can be valid, and only a 200 carries the Human
+Confidence fields. An HTTP 400 answer is invalid whatever its body says.
+Any other status raises `DidClientError`, whatever its body says.
+
 **4. Redeem a sealed creator context result.** The verify-context and
 verify-full endpoints are browser calls, because the creator context
 describes the browser's own connection, and they return the verdict only
-as an encrypted `result` the browser cannot read or forge. The party that
-acts on it redeems it on the server, with the licence key, against the
-51Did it knows independently.
+as a sealed result, `sealedResult`, that the browser cannot read or
+forge. The party that acts on it redeems it on the server, with the
+licence key, against the 51Did it knows independently. The transaction
+is the optional single-use value the page gave the verify endpoint.
 
 ```python
-redeemed = await client.redeem(fod_id, result, challenge)
+redeemed = await client.redeem(fod_id, sealed_result, transaction)
+redeemed.status                   # RedeemStatus: SUCCESS, EXPIRED,
+                                  #   REPLAYED, UNCONFIRMED or UNREADABLE
+redeemed.human_confidence         # HumanConfidenceValue on SUCCESS for
+                                  #   a licence key valid for Human
+                                  #   Confidence: HIGH, MEDIUM, LOW or
+                                  #   ABSENT. None otherwise
+redeemed.human_confidence_raw     # the humanConfidence word as sent,
+                                  #   or None
+redeemed.human_confidence_null_reason  # the cloud's reason, or None
 redeemed.context                  # ContextResult: VERIFIED, MISMATCH,
-                                  #   NO_CONTEXT, MISCONFIGURED,
-                                  #   INVALID_DATE, EXPIRED, REPLAYED,
-                                  #   UNREADABLE, UNCONFIRMED
+                                  #   NO_CONTEXT, MISCONFIGURED or
+                                  #   INVALID_DATE on SUCCESS, and the
+                                  #   status word otherwise
 redeemed.signature                # SignatureResult: VERIFIED, INVALID
                                   #   or UNKNOWN
 redeemed.factors                  # on a mismatch, on a misconfigured
@@ -542,11 +581,25 @@ redeemed.verified_at              # datetime, on the redeemed and expired
                                   #   outcomes
 redeemed.seconds_since_verified
 redeemed.status_code              # 200, or 503 for UNCONFIRMED, which may
-                                  #   be retried
+                                  #   be retried. A 503 is UNCONFIRMED
+                                  #   whatever its body says, and
+                                  #   nothing else is read from it
 redeemed.raw                      # the body as received
 redeemed.to_dict()                # the cloud's own response shape, for
-                                  #   relaying to a page
+                                  #   relaying to a page, without the
+                                  #   status or the Value
 ```
+
+The `result` and `challenge` arguments are obsolete. They still work,
+with a `DeprecationWarning`, and `sealed_result` and `transaction` win
+when both are given. The request sends each value under both its new
+name and its obsolete one, so it works with a cloud that reads only
+`result` and `challenge`. The `EXPIRED`, `REPLAYED`, `UNREADABLE` and
+`UNCONFIRMED` members of `ContextResult` are obsolete too, because
+`status` now says what happened to the sealed result. They keep their
+values and still work, with a `DeprecationWarning` when read by name.
+A cloud that sends no `status` writes the failure word to `context`, so
+`status` is then read from `context`.
 
 Neither `MISCONFIGURED` nor `NOT_RECORDED` is a mismatch, and neither
 must ever be read as one, but they say different things, because
@@ -559,7 +612,10 @@ a receiver of `VERIFIED` sees how many factors it rests on.
 
 A context string this package does not know maps to `UNREADABLE`, so an
 unrecognised outcome is never mistaken for a good one, and `context_raw`
-keeps the string as sent. Every cryptographic failure comes back from the
+keeps the string as sent. A Human Confidence Value this package does
+not know reads as `ABSENT`, so it is never taken for `HIGH`, `MEDIUM` or
+`LOW`, and `human_confidence_raw` keeps the word as sent. A missing
+`humanConfidence` field reads as `None`. Every cryptographic failure comes back from the
 cloud as the one word `unreadable` by design, a missing licence key
 included, so the client does not try to tell them apart either. A string
 that does not parse as a 51Did raises `DidArgumentError` before any
@@ -568,8 +624,43 @@ with HTTP 400, a host
 that does not offer the creator context raises `DidNotSupportedError`
 (HTTP 404), and any other status raises `DidClientError` carrying
 `status_code` and `body`. A transport failure raises the `OSError` the
-transport raised, which is `urllib.error.URLError` by default. Each of
-these is raised when the call is awaited, as with any coroutine.
+transport raised, which is `urllib.error.URLError` by default. No call
+follows a redirect, whatever it carries: a 301, 302, 303, 307 or 308
+raises `DidClientError` naming the endpoint and the status code, with no
+key, sealed result or transaction in it. Each of these is raised when the
+call is awaited, as with any coroutine.
+
+## Redeeming a sealed Human Confidence result
+
+A server that reads HumanConfidence through a Pipeline never needs this,
+because the Cloud Request Engine redeems the sealed result in its own call.
+A server that works outside a Pipeline redeems one with
+`HumanConfidenceClient`, as it redeems a sealed creator context result with
+`DidClient`. It makes one POST to `hc/redeem`, with the sealed result, the
+transaction and the License Key in the form body and nothing in the URL,
+and never repeats it, because a sealed result redeems once.
+
+```python
+from fiftyone_pipeline_did import (
+    HumanConfidenceClient, HumanConfidenceSource, RedeemStatus)
+
+client = HumanConfidenceClient(license_key)   # endpoint as for DidClient
+redeemed = await client.redeem(sealed_result, transaction)
+redeemed.status                   # RedeemStatus, as for DidClient.redeem
+redeemed.human_confidence         # HumanConfidenceValue HIGH, MEDIUM or
+                                  #   LOW. MEDIUM wherever status isn't
+                                  #   SUCCESS
+redeemed.human_confidence_source  # HumanConfidenceSource PASSIVE or
+                                  #   ACTIVE on SUCCESS, None otherwise
+```
+
+A 503 is `UNCONFIRMED` whatever its body, and a 200 whose body isn't a
+JSON object or holds no `status` is `UNREADABLE`. So is a `success` whose
+`humanConfidence` isn't High, Medium or Low, or whose
+`humanConfidenceSource` isn't Passive or Active. Any other status, and a
+request that doesn't complete, raises as `DidClient.redeem` does. No call
+follows a redirect, and no error holds the sealed result, the License Key
+or the transaction.
 
 ## Examples
 

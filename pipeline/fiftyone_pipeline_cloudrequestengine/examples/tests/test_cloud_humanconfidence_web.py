@@ -51,6 +51,7 @@ which only a browser runs.
 import pytest
 import requests
 
+from fiftyone_pipeline_cloudrequestengine.humanconfidence import is_blank
 from fiftyone_pipeline_examples.cloud.humanconfidence_web import (
     app as example)
 from fiftyone_pipeline_examples.example_utils import ExampleUtils
@@ -177,7 +178,7 @@ def test_page_is_served_and_never_kept(client, key):
 
 def is_sealed(value):
     """Whether value is a sealed result, being text that is not a level."""
-    return isinstance(value, str) and bool(value.strip()) \
+    return isinstance(value, str) and not is_blank(value) \
         and value not in LEVELS
 
 

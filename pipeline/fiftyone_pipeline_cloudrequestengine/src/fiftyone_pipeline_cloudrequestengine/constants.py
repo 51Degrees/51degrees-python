@@ -103,6 +103,14 @@ class Constants:
     # error message when non-success status is returned.
     MESSAGE_ERROR_CODE_RETURNED = "Cloud service at '{}' returned status code '{}' with content {}"
 
+    # The statuses of a redirect, which a request to the cloud service
+    # never follows, and the error it gives instead. The first value is the
+    # endpoint, with no credential, and the second the status code.
+    REDIRECT_STATUS_CODES = frozenset((301, 302, 303, 307, 308))
+    MESSAGE_REDIRECT = (
+        "Cloud service at '{}' returned status code '{}', a redirect, "
+        "which is not followed.")
+
     # The HTTP statuses from which the cloud service refused a request
     # (400 to 499) and failed to answer it (500 and above). A refusal of a
     # discovery request fails the build, as no retry can change it.
@@ -136,6 +144,11 @@ class Constants:
     RESERVED_EVIDENCE_SUFFIXES = (
         RESOURCE_PARAMETER, LICENSE_PARAMETER, LICENCE_SPELLING,
         VALUES_PARAMETER)
+
+    # Takes the place of the licence key in every message the engine
+    # builds, and of the sealed result and the transaction in a message made
+    # while a sealed result is redeemed.
+    HIDDEN_VALUE = "(hidden)"
 
     # The path, below the base URL, of the data endpoint that takes no
     # resource key in its route, used when the engine authenticates on a

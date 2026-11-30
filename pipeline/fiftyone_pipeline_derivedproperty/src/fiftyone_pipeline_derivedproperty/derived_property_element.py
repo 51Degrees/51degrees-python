@@ -20,6 +20,8 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
+import unicodedata
+
 from fiftyone_pipeline_core.aspectproperty_value import AspectPropertyValue
 from fiftyone_pipeline_core.flowelement import FlowElement
 
@@ -62,6 +64,21 @@ _OUTPUT_METADATA = [
 # What a read gives where the request carried no element data at all.
 _NO_ELEMENT_DATA = object()
 
+# A request whose evidence holds a query.humanconfidence that is not empty
+# or only white space carries a sealed Human Confidence result. This element
+# can't redeem one, so on such a request HumanConfidence is Medium, never a
+# value worked out from other properties, and HumanConfidenceSource has no
+# value, with a message that says why. See
+# https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
+_SEALED_RESULT_EVIDENCE = "query.humanconfidence"
+_HUMAN_CONFIDENCE = "HumanConfidence"
+_HUMAN_CONFIDENCE_SOURCE = "HumanConfidenceSource"
+_NOT_REDEEMED = "Medium"
+_NOT_REDEEMED_NOTHING_REDEEMS = (
+    "No value: nothing in the Pipeline redeems the sealed result. Add a "
+    "Cloud Request Engine with a License Key valid for Human Confidence, as "
+    "the package documentation shows.")
+
 # Why a second pipeline is refused.
 _ONE_PIPELINE = (
     "This derived property element is already in a pipeline. An element "
@@ -77,8 +94,12 @@ class DerivedPropertyElement(FlowElement):
     the derived-properties repository. Every script writes one property
     under the element data key derived.
 
-    The element holds no data file, sends no request and reads no
-    evidence, so it accepts no evidence.
+    The element holds no data file, sends no request and accepts no
+    evidence. The one evidence it reads is query.humanconfidence: on a
+    request carrying a sealed Human Confidence result, an element that
+    writes HumanConfidence gives Medium, and HumanConfidenceSource no value
+    with a message that says why, because it can't redeem the sealed
+    result.
     """
 
     def __init__(self, compiled=None, **settings):
@@ -173,6 +194,13 @@ class DerivedPropertyElement(FlowElement):
                 script.output["Name"],
                 AspectPropertyValue(None, result.value) if result.has_value
                 else AspectPropertyValue(result.message))
+        if (_HUMAN_CONFIDENCE.lower() in self.script_properties and
+                _carries_sealed_result(flowdata.evidence)):
+            data.set_value(_HUMAN_CONFIDENCE,
+                           AspectPropertyValue(None, _NOT_REDEEMED))
+            data.set_value(_HUMAN_CONFIDENCE_SOURCE,
+                           AspectPropertyValue(
+                               _NOT_REDEEMED_NOTHING_REDEEMS))
 
     # -------------------------------------------------------------------
     # Reading source properties.
@@ -407,6 +435,33 @@ def _metadata(script):
 # ---------------------------------------------------------------------
 # Helpers.
 # ---------------------------------------------------------------------
+
+def _carries_sealed_result(evidence):
+    """!
+    Whether a request's evidence holds a query.humanconfidence that is not
+    empty or only white space, matched without regard to case. No element
+    need accept it, so the evidence set aside is read too.
+    """
+    unaccepted = getattr(evidence, "get_unaccepted", dict)()
+    for source in (evidence.get_all(), unaccepted):
+        for key, value in source.items():
+            if str(key).lower() == _SEALED_RESULT_EVIDENCE:
+                return value is not None and not _is_blank(str(value))
+    return False
+
+
+def _is_blank(text):
+    """!
+    Whether text is empty or only white space, as .NET's
+    String.IsNullOrWhiteSpace has it, which is the test the cloud service
+    uses. White space is what Char.IsWhiteSpace counts: U+0009 to U+000D,
+    U+0085 and the Zs, Zl and Zp categories. It is not str.isspace, which
+    also counts U+001C to U+001F.
+    """
+    return all(character in "\t\n\x0b\x0c\r\x85"
+               or unicodedata.category(character) in ("Zs", "Zl", "Zp")
+               for character in text)
+
 
 def _is_derived_element(element):
     return (_same_key(getattr(element, "datakey", None), DATA_KEY) and

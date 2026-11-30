@@ -123,7 +123,8 @@ class StubCloud:
         # The Origin header of each request, kept apart from the body.
         self.origins = []
 
-    def request(self, method, url, data=None, headers=None, timeout=None):
+    def request(self, method, url, data=None, headers=None, timeout=None,
+                allow_redirects=True):
         data = dict(data or {})
         self.requests.append((url, data))
         self.origins.append(dict(headers or {}).get("Origin"))
