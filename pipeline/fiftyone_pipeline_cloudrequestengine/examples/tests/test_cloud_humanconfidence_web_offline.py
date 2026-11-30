@@ -925,3 +925,44 @@ def test_property_is_found_whichever_product_holds_it(cloud):
             "another": {"Properties": [{"Name": "humanconfidence"}]}}})
 
     assert example.carries_human_confidence(API, RESOURCE_KEY) is True
+
+
+# What the server's step 1 may answer, and what the page shows for each.
+# With the Resource Key the cloud seals HumanConfidence, so a sealed result
+# is shown as one and never as if it were a level.
+PASSIVE_ANSWERS = [
+    ({"humanConfidence": "Low", "source": "Passive"}, "Low"),
+    ({"humanConfidence": "x" * 54},
+     "sealed value, 54 characters, unreadable here"),
+    ({}, "not returned"),
+    ({"error": "HTTP 502"}, "HTTP 502"),
+]
+
+
+@pytest.mark.skipif(shutil.which("node") is None,
+                    reason="Node is not on the path")
+def test_page_shows_a_sealed_step_1_answer_as_sealed():
+    script = (
+        "var PASS = 'pass', FAIL = 'fail', PART = 'part', NONE = 'none';\n"
+        "var shown = {};\n"
+        "function show(id, text, cls) { shown[id] = text; }\n"
+        + "\n".join(page_functions("levelClass", "showPassive"))
+        + "\nconsole.log(JSON.stringify("
+        + json.dumps([answer for answer, _ in PASSIVE_ANSWERS])
+        + ".map(function (answer) { shown = {}; showPassive(answer); "
+        "return shown['passive-level']; })));\n")
+    finished = subprocess.run(
+        [shutil.which("node"), "-e", script], capture_output=True,
+        text=True, timeout=60)
+    assert finished.returncode == 0, finished.stderr
+
+    assert json.loads(finished.stdout) == [
+        expected for _, expected in PASSIVE_ANSWERS]
+
+
+def test_every_file_the_example_points_to_is_beside_it():
+    folder = os.path.dirname(example.__file__)
+    with open(os.path.join(folder, "app.py"), encoding="utf-8") as handle:
+        source = handle.read()
+    for name in re.findall(r"See (\S+) beside this file", source):
+        assert os.path.exists(os.path.join(folder, name)), name

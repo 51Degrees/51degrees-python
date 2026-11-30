@@ -53,7 +53,7 @@
     </thead>
     <tbody>
       <tr class="c-eg-table__row">
-        <td class="c-eg-table__cell c-eg-table__cell--key">1. Passive, asked by the server</td>
+        <td class="c-eg-table__cell c-eg-table__cell--key">1. Asked by the server with the Resource Key</td>
         <td class="c-eg-table__cell"><span id="passive-source"
           class="c-eg-status c-eg-status--none">waiting&#8230;</span></td>
         <td class="c-eg-table__cell"><span id="passive-level"
@@ -123,18 +123,29 @@
     return ((Date.now() - started) / 1000).toFixed(1) + " s";
   }
 
-  // Step 1. The server asks the cloud for the passive level.
+  // Step 1. The server asks the cloud with the Resource Key, which the
+  // cloud answers with a sealed result rather than a level. A level is
+  // shown as it is, and anything else as the sealed result it is.
+  function showPassive(answer) {
+    if (answer.error) {
+      show("passive-source", "failed", FAIL);
+      show("passive-level", answer.error, NONE);
+      return;
+    }
+    var value = answer.humanConfidence;
+    show("passive-source", answer.source || "not returned", NONE);
+    if (!value) {
+      show("passive-level", "not returned", NONE);
+    } else if (levelClass(value) !== NONE) {
+      show("passive-level", value, levelClass(value));
+    } else {
+      show("passive-level", "sealed value, " + String(value).length
+        + " characters, unreadable here", NONE);
+    }
+  }
+
   fetch("passive").then(function (r) { return r.json(); })
-    .then(function (answer) {
-      if (answer.error) {
-        show("passive-source", "failed", FAIL);
-        show("passive-level", answer.error, NONE);
-        return;
-      }
-      show("passive-source", answer.source || "not returned", NONE);
-      show("passive-level", answer.humanConfidence || "not returned",
-        levelClass(answer.humanConfidence));
-    })
+    .then(showPassive)
     .catch(function (error) { show("passive-level", String(error), FAIL); });
 
   // Step 3. The page always sends the sealed result and its page id to the

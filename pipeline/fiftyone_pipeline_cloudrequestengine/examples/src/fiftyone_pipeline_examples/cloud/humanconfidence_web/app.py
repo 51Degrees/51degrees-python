@@ -31,11 +31,15 @@
 # Human Confidence says how likely it is that a person is looking at the
 # page. It comes in two ways, and this demo shows both.
 #
-# 1. Passive. This server asks the cloud itself, sending the visitor's
-#    request headers and IP address. HumanConfidenceSource is Passive and
-#    HumanConfidence is a plain level.
-#    The server asks for it rather than reading it from the page, because
-#    a level a browser sends can be forged.
+# 1. Asked by the server. This server asks the cloud itself, sending the
+#    visitor's request headers and IP address with the Resource Key. A
+#    call with the Resource Key alone is the browser's route, so
+#    HumanConfidence comes back sealed, and the page shows it as sealed.
+#    Only a call with a License Key valid for Human Confidence that also
+#    sends the visitor's ja4, h2 and client-ip, the server route, gets a
+#    plain level on the first call. A web server like this one doesn't
+#    see ja4 or h2, which come from the visitor's TLS connection, so this
+#    example doesn't make that call.
 # 2. In the page. The page loads the 51Degrees client script, which runs
 #    the browser tests and sends the answers to the cloud. When the script
 #    completes, HumanConfidence holds a sealed result the browser can't
@@ -69,8 +73,6 @@
 # - _51DEGREES_CLOUD_ENDPOINT, the API base including the /api/v4/
 #   segment, defaults to https://cloud.51degrees.com/api/v4/
 # - _51DEGREES_EXAMPLE_HTTP_PORTS, the port to listen on, defaults to 5151
-#
-# See readme.md beside this file for the steps and what to expect.
 #
 # Required PyPI dependencies:
 # - [flask](https://pypi.org/project/flask/)
@@ -263,9 +265,10 @@ def create_app(resource_key, license_key, api):
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    # Passive: this server asks the cloud for the visitor, with the
-    # visitor's headers and IP address, and reads the plain level from the
-    # answer.
+    # Step 1: this server asks the cloud for the visitor, with the
+    # visitor's headers and IP address and the Resource Key. With the
+    # Resource Key alone the cloud seals HumanConfidence, so the answer
+    # holds a sealed result rather than a level.
     @app.route("/passive")
     def passive():
 
