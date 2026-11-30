@@ -32,6 +32,7 @@ from unittest import mock
 
 from fiftyone_ipintelligence_onpremise.ipintelligence_onpremise import \
     IpIntelligenceOnPremise
+from fiftyone_ipintelligence_onpremise.constants import RESULTS_CLOSED
 from fiftyone_ipintelligence_onpremise.swig_data import SwigData
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 
@@ -79,7 +80,13 @@ class ElementDataPoolTests(unittest.TestCase):
             first = flowdata.ip
             self.assertTrue(first.get("ip").has_value())
         with self.process(TestConstants.IPV6_ADDRESS) as flowdata:
-            self.assertIs(first, flowdata.ip)
+            self.assertIsNot(first, flowdata.ip)
+            # The reference kept from the first request raises, as it did
+            # before the data was pooled, rather than reading this
+            # request's results.
+            with self.assertRaises(Exception) as caught:
+                first.get("ip")
+            self.assertEqual(RESULTS_CLOSED, str(caught.exception))
             self.assertFalse(flowdata.ip.get("ip").has_value())
             self.assertEqual(TestConstants.IPV6_ADDRESS,
                              flowdata.ip.get("ipv6").value())

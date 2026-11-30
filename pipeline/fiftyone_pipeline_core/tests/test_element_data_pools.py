@@ -200,7 +200,7 @@ class ReuseTests(unittest.TestCase):
             first = flowdata.get("pooled")
         with process(pipeline, "second", 2) as flowdata:
             second = flowdata.get("pooled")
-            self.assertIs(first, second)
+            self.assertIsNot(first, second)
             self.assertIsNone(second.get("first"))
             self.assertEqual(2, second.get("second"))
             self.assertEqual("second", second.last_name)
@@ -220,7 +220,7 @@ class ReuseTests(unittest.TestCase):
             first = flowdata.sequence
             session = first.get("session-id")
         with process(pipeline) as flowdata:
-            self.assertIs(first, flowdata.sequence)
+            self.assertIsNot(first, flowdata.sequence)
             self.assertNotEqual(session, flowdata.sequence.get("session-id"))
             self.assertEqual(1, flowdata.sequence.get("sequence"))
 
@@ -254,6 +254,69 @@ class ReuseTests(unittest.TestCase):
         self.assertEqual({"pooled": REQUESTS}, counts)
         self.assertEqual(0, len(element._element_data_pool))
         self.assertEqual([], [ref for ref in made if ref() is not None])
+
+
+# Each core element that takes its ElementData from a pool, with a property
+# its data holds once processed.
+CORE_POOLED = [("sequence", "sequence"), ("jsonbundler", "json"),
+               ("javascriptbuilder", "javascript"),
+               ("set-headers", "responseheaderdictionary")]
+
+CLOSED = "has been closed"
+
+
+class ReadAfterCloseTests(unittest.TestCase):
+
+    """A reference to pooled ElementData kept after its FlowData closed
+    raises when read, and never reads a later request's values, which the
+    later FlowData reads as its own."""
+
+    def test_a_kept_reference_raises_once_its_flow_data_has_closed(self):
+        pipeline = build(PooledElement())
+        with process(pipeline, "first", 1) as flowdata:
+            kept = flowdata.pooled
+        with self.assertRaises(Exception) as caught:
+            kept.get("first")
+        self.assertIn(CLOSED, str(caught.exception))
+
+    def test_a_kept_reference_never_reads_the_next_request(self):
+        pipeline = build(PooledElement())
+        with process(pipeline, "first", 1) as flowdata:
+            kept = flowdata.pooled
+        with process(pipeline, "second", 2) as flowdata:
+            for read in (lambda: kept.get("second"),
+                         lambda: kept.get("first"), lambda: kept["second"],
+                         lambda: kept.second, kept.as_dictionary):
+                with self.assertRaises(Exception) as caught:
+                    read()
+                self.assertIn(CLOSED, str(caught.exception))
+            self.assertEqual(2, flowdata.pooled.get("second"))
+            self.assertIsNone(flowdata.pooled.get("first"))
+
+    def test_each_core_element_refuses_a_read_after_close(self):
+        pipeline = PipelineBuilder().build()
+        with process(pipeline, "first", 1) as flowdata:
+            kept = {key: flowdata.get(key) for key, _ in CORE_POOLED}
+        with process(pipeline, "second", 2) as flowdata:
+            for key, name in CORE_POOLED:
+                with self.subTest(key):
+                    with self.assertRaises(Exception) as caught:
+                        kept[key].get(name)
+                    self.assertIn(CLOSED, str(caught.exception))
+                    self.assertIsNot(kept[key], flowdata.get(key))
+                    self.assertIsNotNone(flowdata.get(key).get(name))
+
+    def test_data_a_full_pool_leaves_behind_still_refuses_reads(self):
+        pipeline = build(PooledElement(bound=1))
+        one = process(pipeline, "one", 1)
+        two = process(pipeline, "two", 2)
+        kept = (one.pooled, two.pooled)
+        one.close()
+        two.close()
+        for data in kept:
+            with self.assertRaises(Exception) as caught:
+                data.get("one")
+            self.assertIn(CLOSED, str(caught.exception))
 
 
 class PoolLookupTests(unittest.TestCase):
