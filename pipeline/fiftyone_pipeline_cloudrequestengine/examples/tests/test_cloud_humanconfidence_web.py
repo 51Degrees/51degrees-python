@@ -26,10 +26,10 @@ Flask's test client. The resource key has to carry HumanConfidence, which
 the example asks the cloud service about before anything else, and these
 tests skip themselves when no key is set or the key does not carry it.
 
-The passive tests check that HumanConfidenceSource comes back. The Pro and
-Bespoke products offer it, and the Bespoke key gets Passive, as no browser
-tests have run. The Basic product does not offer HumanConfidenceSource, so
-a Basic key gets no source.
+The passive tests call the cloud with the Resource Key alone, which is the
+browser route, so a key that carries HumanConfidence gets a sealed result.
+The Basic product does not offer HumanConfidenceSource, so a Basic key gets
+no source.
 
 The production cloud does not serve HumanConfidenceSource yet, so the two
 tests that check it are marked staging and call the staging cloud that
@@ -46,6 +46,7 @@ which only a browser runs.
 import pytest
 import requests
 
+from fiftyone_pipeline_cloudrequestengine.humanconfidence import is_blank
 from fiftyone_pipeline_examples.cloud.humanconfidence_web import (
     app as example)
 from fiftyone_pipeline_examples.example_utils import ExampleUtils
@@ -164,10 +165,13 @@ def test_page_is_served_and_never_kept(client, key):
 @pytest.mark.staging
 def test_passive_source_and_level_come_from_the_cloud(
         staging_client, naming_the_properties):
+    """A call with the Resource Key alone is the browser route, so the cloud
+    seals HumanConfidence whatever the source."""
     answer = staging_client.get("/passive", headers=HEADERS).get_json()
     assert "error" not in answer, answer
-    assert answer["source"] == "Passive", answer
-    assert answer["humanConfidence"] in LEVELS
+    sealed = answer["humanConfidence"]
+    assert isinstance(sealed, str) and not is_blank(sealed), answer
+    assert sealed not in LEVELS, answer
 
 
 @pytest.mark.staging

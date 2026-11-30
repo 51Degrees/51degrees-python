@@ -30,6 +30,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.parse
+import urllib.request
 import warnings
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -85,6 +86,7 @@ from .envelope import (
     signed_fod_id,
     since_of,
 )
+from .redirect_servers import RedirectServers
 
 RESOURCE = "AQAAAAAAAAA-resource"
 LICENCE = "licence-key-value"
@@ -1616,6 +1618,13 @@ HUMAN_CONFIDENCE_NULL_REASON = (
     "Human Confidence, presented on this call, to retrieve it. Visit "
     "https://51degrees.com/pricing for details")
 
+#: The package's reason for no Human Confidence Value where an answer that
+#: verified or redeemed a 51Did held neither humanConfidence nor
+#: humanConfidenceNullReason.
+NEITHER_MEMBER_REASON = (
+    "No value: the remote server returned no Human Confidence Value. Check "
+    "that the cloud endpoint supports Human Confidence.")
+
 #: The message the cloud adds for the obsolete name of the sealed result.
 OBSOLETE_RESULT_MESSAGE = "result is obsolete. Use sealedResult."
 
@@ -1873,7 +1882,7 @@ class NewRedeemAnswerTests(unittest.TestCase):
                 # A cloud from before the Value sends no field, and the
                 # package says so where the sealed result redeemed.
                 self.assertEqual(
-                    NO_HUMAN_CONFIDENCE_REASON
+                    NEITHER_MEMBER_REASON
                     if expected is RedeemStatus.SUCCESS else None,
                     result.human_confidence_null_reason)
         for body in ('{"context":"nocontext"}',
@@ -2025,6 +2034,79 @@ class RedeemArgumentTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             run(self.client.redeem(self.fod_id, transaction="t1"))
         self.assertEqual(0, len(self.transport.requests))
+
+
+class LicenseKeyArgumentTests(unittest.TestCase):
+    """The License Key is given as ``license_key``. The obsolete
+    ``licence_key`` and ``has_licence_key`` still work, with a
+    DeprecationWarning."""
+
+    def setUp(self):
+        self.transport = FakeTransport(
+            {"id/redeem": (200, REDEEMED_WITHOUT_FACTORS)})
+        self.fod_id = signed_fod_id(Crypto.new())
+
+    def client(self, *args, **kwargs):
+        """A client, and the warnings making it gave."""
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            client = DidClient(RESOURCE, *args, endpoint=ENDPOINT,
+                               transport=self.transport, **kwargs)
+        return client, caught
+
+    def license_sent(self, client):
+        run(client.redeem(self.fod_id, "sealed", "t1"))
+        return form_of(self.transport.last()).get("license")
+
+    def assert_obsolete(self, caught, name, replacement):
+        self.assertEqual(1, len(caught), [str(w.message) for w in caught])
+        self.assertIs(DeprecationWarning, caught[0].category)
+        self.assertIn(name, str(caught[0].message))
+        self.assertIn("obsolete. Use " + replacement + ".",
+                      str(caught[0].message))
+        self.assertEqual(
+            os.path.normcase(os.path.realpath(__file__)),
+            os.path.normcase(os.path.realpath(caught[0].filename)))
+
+    def test_license_key_by_keyword(self):
+        client, caught = self.client(license_key=LICENCE)
+        self.assertEqual([], caught)
+        self.assertTrue(client.has_license_key)
+        self.assertEqual(LICENCE, self.license_sent(client))
+
+    def test_license_key_by_position(self):
+        client, caught = self.client(LICENCE)
+        self.assertEqual([], caught)
+        self.assertEqual(LICENCE, self.license_sent(client))
+
+    def test_licence_key_still_works_and_warns(self):
+        client, caught = self.client(licence_key=LICENCE)
+        self.assert_obsolete(caught, "licence_key", "license_key")
+        self.assertTrue(client.has_license_key)
+        self.assertEqual(LICENCE, self.license_sent(client))
+
+    def test_license_key_wins_over_licence_key(self):
+        client, caught = self.client(license_key=LICENCE,
+                                     licence_key="an-older-key")
+        self.assert_obsolete(caught, "licence_key", "license_key")
+        self.assertEqual(LICENCE, self.license_sent(client))
+
+    def test_no_license_key_sends_none(self):
+        client, caught = self.client()
+        self.assertEqual([], caught)
+        self.assertFalse(client.has_license_key)
+        self.assertIsNone(self.license_sent(client))
+
+    def test_has_licence_key_still_works_and_warns(self):
+        for license_key, expected in ((LICENCE, True), (None, False)):
+            with self.subTest(license_key=license_key):
+                client, _ = self.client(license_key=license_key)
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    held = client.has_licence_key
+                self.assertIs(expected, held)
+                self.assert_obsolete(caught, "has_licence_key",
+                                     "has_license_key")
 
 
 class ObsoleteContextResultTests(unittest.TestCase):
@@ -2197,7 +2279,7 @@ class CloudVerifyHumanConfidenceTests(unittest.TestCase):
         for body, reason in (
                 (self.VERIFIED_WITHOUT_VALUE, HUMAN_CONFIDENCE_NULL_REASON),
                 ('{"valid":true,"humanConfidence":null}',
-                 NO_HUMAN_CONFIDENCE_REASON)):
+                 NEITHER_MEMBER_REASON)):
             with self.subTest(body=body):
                 self.transport.answers["id/verify/"] = (200, body)
                 self.assertEqual(
@@ -2209,8 +2291,9 @@ class CloudVerifyHumanConfidenceTests(unittest.TestCase):
         # package says so.
         self.transport.answers["id/verify/"] = (200, '{"valid":true}')
         self.assertEqual(CloudVerification(True, None,
-                                           NO_HUMAN_CONFIDENCE_REASON),
+                                           NEITHER_MEMBER_REASON),
                          run(self.client.verify_detailed(self.fod_id)))
+        self.assertEqual(NEITHER_MEMBER_REASON, NO_HUMAN_CONFIDENCE_REASON)
         self.transport.answers["id/verify/"] = (400, '{"valid":false}')
         self.assertEqual(CloudVerification(False),
                          run(self.client.verify_detailed(self.fod_id)))
@@ -2295,7 +2378,7 @@ class DefaultTransportTests(unittest.TestCase):
     urllib on a worker thread, passing the timeout it was given. urlopen
     is replaced for the test so nothing leaves the machine."""
 
-    def test_default_transport_is_urlopen_with_the_timeout(self):
+    def test_default_transport_opens_with_the_timeout(self):
         class Response:
             status = 200
 
@@ -2310,7 +2393,7 @@ class DefaultTransportTests(unittest.TestCase):
 
         calls = []
 
-        def fake_urlopen(request, timeout=None):
+        def fake_open(opener, request, timeout=None):
             calls.append((request, timeout, threading.current_thread()))
             return Response()
 
@@ -2318,7 +2401,8 @@ class DefaultTransportTests(unittest.TestCase):
         # asyncio.run drives the loop on the calling thread, so this is
         # the loop's thread.
         loop_thread = threading.current_thread()
-        with mock.patch("urllib.request.urlopen", fake_urlopen):
+        with mock.patch.object(urllib.request.OpenerDirector, "open",
+                               fake_open):
             self.assertTrue(run(client.verify(signed_fod_id(Crypto.new()))))
         self.assertEqual(1, len(calls))
         request, timeout, thread = calls[0]
@@ -2563,6 +2647,56 @@ class ErrorsHoldNoKeyTests(unittest.TestCase):
         self.assertEqual(
             '{"errors":["\'zzz\' is not a valid Base64-encoded 51Did."]}',
             raised.exception.body)
+
+
+class RedirectTests(unittest.TestCase):
+    """No call follows a redirect, whatever credential it carries. A
+    redirect is a failure whose error names the endpoint and the status
+    code and holds no credential, sealed result or transaction, and the
+    server it points to receives nothing. The client uses its default
+    transport against stand-in servers on local ports."""
+
+    SEALED = "sealed-result-value-0123"
+    TRANSACTION = "transaction-value-4567"
+
+    def test_no_call_follows_a_redirect(self):
+        fod_id = signed_fod_id(Crypto.new())
+        for status in (302, 307):
+            with RedirectServers(status) as servers:
+                endpoint = servers.first_url + "/api/v4/"
+                client = DidClient(RESOURCE, LICENCE, endpoint)
+                calls = {
+                    "public_keys": lambda: client.public_keys(),
+                    "verify": lambda: client.verify(fod_id),
+                    "verify_detailed": lambda: client.verify_detailed(fod_id),
+                    "redeem": lambda: client.redeem(
+                        fod_id, self.SEALED, self.TRANSACTION),
+                }
+                for name, call in calls.items():
+                    with self.subTest(status=status, call=name):
+                        with self.assertRaises(DidClientError) as raised:
+                            run(call())
+                        message = str(raised.exception)
+                        self.assertIn(endpoint + "id/", message)
+                        self.assertIn(str(status), message)
+                        self.assertEqual(status,
+                                         raised.exception.status_code)
+                        for secret in (RESOURCE, LICENCE, self.SEALED,
+                                       self.TRANSACTION):
+                            self.assertNotIn(secret, message)
+                self.assertEqual([], servers.second_requests)
+
+    def test_a_redirect_from_any_transport_is_a_failure(self):
+        for status in (301, 302, 303, 307, 308):
+            with self.subTest(status=status):
+                transport = FakeTransport({"id/verify/": (status, "")})
+                client = DidClient(RESOURCE, LICENCE, ENDPOINT,
+                                   transport=transport)
+                with self.assertRaises(DidClientError) as raised:
+                    run(client.verify(signed_fod_id(Crypto.new())))
+                self.assertIn(ENDPOINT + "id/verify/", str(raised.exception))
+                self.assertIn(str(status), str(raised.exception))
+                self.assertNotIn(RESOURCE, str(raised.exception))
 
 
 if __name__ == "__main__":

@@ -28,6 +28,7 @@ import math
 import os
 # Kept so that ``from ... import *`` of this module still gives it.
 import threading
+import urllib.parse
 import warnings
 from functools import cached_property
 from json import JSONDecodeError
@@ -81,6 +82,19 @@ def _takes_timeout(client):
     return parameter is not None and parameter.kind in (
         inspect.Parameter.POSITIONAL_OR_KEYWORD,
         inspect.Parameter.KEYWORD_ONLY)
+
+
+def _mark_request_made(error):
+
+    """!
+    Marks an error as raised by a request the engine made, so DerivedCloud
+    says the request failed rather than that none was made.
+    """
+
+    try:
+        setattr(error, humanconfidence.REQUEST_MADE_ATTRIBUTE, True)
+    except Exception:
+        pass
 
 
 # Engine that makes a call to the 51Degrees cloud service. It gives the raw
@@ -747,9 +761,36 @@ class CloudRequestEngine(Engine):
             cloudResponse = self.http_client.request(
                 type, url, content, self.cloud_request_origin)
 
+        # A redirect is never followed, whatever credential the request
+        # carries, and is a failure naming the endpoint and the status. See
+        # https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-request-engine.md#http-requests
+        status = getattr(cloudResponse, "status_code", None)
+        if status in Constants.REDIRECT_STATUS_CODES:
+            raise CloudRequestException(
+                Constants.MESSAGE_REDIRECT.format(
+                    self._endpoint_of(url), status),
+                status, {})
+
         self.validate_response(cloudResponse)
 
-        return cloudResponse.text           
+        return cloudResponse.text
+
+    def _endpoint_of(self, url):
+
+        """!
+        The address of a request with no credential in it, for a message.
+        The query string is left out, and the resource key, which a data
+        request carries in its route, and the licence key read as hidden.
+        """
+
+        endpoint = str(url).split("?", 1)[0]
+        for key in sorted({self.resource_key, self.license_key}, key=len,
+                          reverse=True):
+            if key:
+                endpoint = endpoint.replace(
+                    urllib.parse.quote(key, safe=""), Constants.HIDDEN_VALUE)
+                endpoint = endpoint.replace(key, Constants.HIDDEN_VALUE)
+        return self.masked(endpoint)
 
     def process_internal(self, flowdata):
 
@@ -769,7 +810,13 @@ class CloudRequestEngine(Engine):
 
         """
 
-        self._complete_discovery()
+        try:
+            self._complete_discovery()
+        except Exception as error:
+            # A discovery request that failed is a request that failed, so
+            # DerivedCloud says so.
+            _mark_request_made(error)
+            raise
 
         # A resource key names the route. A licence key
         # alone has no resource key to put there, so it uses the data
@@ -783,10 +830,11 @@ class CloudRequestEngine(Engine):
         # A request that carries a sealed result redeems it through this
         # call, with the transaction kept for its page, and only with a
         # licence key. Otherwise the sealed result is not sent, and
-        # DerivedCloud gives Medium. See
+        # DerivedCloud gives Medium with the reason kept here. See
         # https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#redeeming-through-the-json-call
         sealed = humanconfidence.sealed_result_of(flowdata.evidence)
         transaction = None
+        not_sent = None
         left_out = {
             humanconfidence.evidence_name(humanconfidence.PAGE_EVIDENCE)}
         if sealed is not None:
@@ -795,7 +843,11 @@ class CloudRequestEngine(Engine):
                 humanconfidence.evidence_value(
                     flowdata.evidence, humanconfidence.PAGE_EVIDENCE))
             left_out |= humanconfidence.TRANSACTION_SUFFIXES
-            if transaction is None or self.license_key == "":
+            if self.license_key == "":
+                not_sent = humanconfidence.NOT_REDEEMED_NO_LICENSE_KEY
+            elif transaction is None:
+                not_sent = humanconfidence.NOT_REDEEMED_NO_TRANSACTION
+            if not_sent is not None:
                 transaction = None
                 left_out.add(humanconfidence.evidence_name(
                     humanconfidence.SEALED_RESULT_EVIDENCE))
@@ -825,12 +877,19 @@ class CloudRequestEngine(Engine):
             values = list(self.requested_properties)
             if transaction is not None:
                 content[humanconfidence.TRANSACTION_PARAMETER] = transaction
-                if humanconfidence.HUMAN_CONFIDENCE_PROPERTY not in values:
-                    values.append(humanconfidence.HUMAN_CONFIDENCE_PROPERTY)
+                for name in humanconfidence.REDEEM_PROPERTIES:
+                    if name not in values:
+                        values.append(name)
             if len(values) > 0:
                 content[Constants.VALUES_PARAMETER] = ",".join(values)
 
-            result = self.make_cloud_request('POST', url, content)
+            try:
+                result = self.make_cloud_request('POST', url, content)
+            except Exception as error:
+                # DerivedCloud tells a request that failed from one that
+                # was never made by this mark.
+                _mark_request_made(error)
+                raise
         finally:
             self._hidden.values = ()
 
@@ -840,8 +899,9 @@ class CloudRequestEngine(Engine):
             self.report_properties_not_covered(result)
 
         data = AspectDataDictionary(self, {"cloud" : result})
-        # Read by DerivedCloud. Never the sealed result itself.
-        data._human_confidence_redeemed = transaction is not None
+        # Why the sealed result was not sent, or None. Read by DerivedCloud.
+        # Never the sealed result itself.
+        data._human_confidence_not_sent = not_sent
 
         flowdata.set_element_data(data)
 

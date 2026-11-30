@@ -36,19 +36,29 @@
 #    HumanConfidence is a plain level.
 #    The server asks for it rather than reading it from the page, because
 #    a level a browser sends can be forged.
-# 2. Active. The page loads the 51Degrees client script, which runs the
-#    browser tests and sends the answers to the cloud. When the script
-#    completes, HumanConfidenceSource is Active and HumanConfidence holds
-#    a sealed result the browser can't read or change. The package gives
-#    each page its own script address, which binds the sealed result to
-#    that page.
-# 3. Read on the server. The page sends the sealed result back to this
-#    server as humanconfidence. The server adds it to the evidence of a
+# 2. In the page. The page loads the 51Degrees client script, which runs
+#    the browser tests and sends the answers to the cloud. When the script
+#    completes, HumanConfidence holds a sealed result the browser can't
+#    read or change, whether HumanConfidenceSource is Active or Passive.
+#    The package gives each page its own script address, which binds the
+#    sealed result to that page.
+# 3. Read on the server. The page always sends the sealed result back to
+#    this server as humanconfidence, with its page id as
+#    humanconfidencepage, and never looks at HumanConfidenceSource to
+#    decide. The server adds them to the evidence of a
 #    pipeline holding the Cloud Request Engine, and reads the two
 #    properties from flowdata.derived. The package redeems the sealed
 #    result itself, with the License Key, so this server never redeems it
 #    and the browser never sees the License Key. A sealed result redeems
-#    once, so sending it again gives Medium.
+#    once, so sending it again gives Medium and no source, with the reason.
+#
+# The page code a consumer writes, once the client script completes:
+# ```
+# var body = new URLSearchParams();
+# body.set("humanconfidence", data.derived.humanconfidence || "");
+# body.set("humanconfidencepage", PAGE);
+# fetch("humanconfidence", { method: "POST", body: body });
+# ```
 #
 # This example is available in full on [GitHub](https://github.com/51Degrees/51degrees-python/blob/main/pipeline/fiftyone_pipeline_cloudrequestengine/examples/src/fiftyone_pipeline_examples/cloud/humanconfidence_web/app.py).
 #
@@ -79,6 +89,7 @@ from flask import request
 
 from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import \
     CloudRequestEngine
+from fiftyone_pipeline_cloudrequestengine.constants import Constants
 from fiftyone_pipeline_cloudrequestengine.humanconfidence import \
     DerivedCloud, HumanConfidenceTransactions
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
@@ -141,6 +152,24 @@ def api_base(endpoint):
     return (endpoint or DEFAULT_API).rstrip("/") + "/"
 
 
+def ask_cloud(method, url, endpoint, data=None):
+
+    """!
+    Send one request to the cloud and give its answer. A redirect is never
+    followed, whatever the request carries, as the Cloud Request Engine
+    follows none. It is a failure whose message names the endpoint, with
+    no key in it, and the status. See
+    https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-request-engine.md#http-requests
+    """
+
+    answer = requests.request(method, url, data=data, timeout=TIMEOUT,
+                              allow_redirects=False)
+    if 300 <= answer.status_code < 400:
+        raise ValueError(Constants.MESSAGE_REDIRECT.format(
+            endpoint, answer.status_code))
+    return answer
+
+
 def carries_human_confidence(api, resource_key):
 
     """!
@@ -148,11 +177,11 @@ def carries_human_confidence(api, resource_key):
     list of the properties the key carries.
     """
 
-    answer = requests.request(
+    answer = ask_cloud(
         "GET",
         api + "accessibleproperties?resource=" +
         urllib.parse.quote(resource_key, safe=""),
-        timeout=TIMEOUT)
+        api + "accessibleproperties")
     if answer.status_code != 200:
         raise ValueError(f"HTTP {answer.status_code}: {trim(answer.text)}")
     products = answer.json().get("Products") or {}
@@ -210,8 +239,8 @@ def create_app(resource_key, license_key, api):
 
     def cloud_headers():
         if not fetched:
-            answer = requests.request(
-                "GET", api + "evidencekeys", timeout=TIMEOUT)
+            answer = ask_cloud(
+                "GET", api + "evidencekeys", api + "evidencekeys")
             if answer.status_code != 200:
                 raise ValueError(
                     f"HTTP {answer.status_code}: {trim(answer.text)}")
@@ -250,9 +279,9 @@ def create_app(resource_key, license_key, api):
             # passes on. Set last, so no header can replace it.
             if request.remote_addr:
                 evidence["client-ip"] = client_ip(request.remote_addr)
-            answer = requests.request(
-                "POST", api + resource_key + ".json", data=evidence,
-                timeout=TIMEOUT)
+            answer = ask_cloud(
+                "POST", api + resource_key + ".json",
+                api + Constants.HIDDEN_VALUE + ".json", data=evidence)
             if answer.status_code >= 400:
                 return jsonify(
                     error=f"HTTP {answer.status_code}: {trim(answer.text)}")
@@ -279,10 +308,12 @@ def create_app(resource_key, license_key, api):
             flowdata.evidence.add(
                 "query." + name, request.form.get(name, ""))
         flowdata.process()
-        source, _ = property_of(flowdata, "humanconfidencesource")
+        source, source_reason = property_of(
+            flowdata, "humanconfidencesource")
         value, reason = property_of(flowdata, "humanconfidence")
         return jsonify(source=source, humanConfidence=value,
-                       humanConfidenceNullReason=reason)
+                       humanConfidenceNullReason=reason,
+                       humanConfidenceSourceNullReason=source_reason)
 
     return app
 

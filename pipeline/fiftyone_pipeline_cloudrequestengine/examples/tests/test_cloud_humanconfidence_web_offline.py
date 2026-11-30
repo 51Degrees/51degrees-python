@@ -32,7 +32,9 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 import requests
@@ -99,14 +101,18 @@ class StubCloud:
         # An answer to give in place of the usual one, by the end of the
         # address, as a StubResponse or an exception to raise.
         self.instead = {}
+        # Whether each request would follow a redirect, in order.
+        self.follows_redirects = []
 
     def sent_to(self, ending):
         """The requests sent to the addresses with the ending."""
         return [sent for sent in self.requests if sent[1].endswith(ending)]
 
-    def request(self, method, url, data=None, headers=None, timeout=None):
+    def request(self, method, url, data=None, headers=None, timeout=None,
+                allow_redirects=True):
         data = dict(data or {})
         self.requests.append((method, url, data))
+        self.follows_redirects.append(allow_redirects)
         assert url.startswith(API), url
         path = url[len(API):]
 
@@ -353,6 +359,125 @@ def test_passive_answers_when_the_cloud_cannot_be_reached(cloud):
     assert "cannot be reached" in response.get_json()["error"]
 
 
+# Redirects. No call the example makes to the cloud follows one.
+
+class RedirectingCloud:
+    """
+    Two stand-in servers on local ports. The first answers a request to an
+    address ending in redirect_path with a redirect to the same address on
+    the second, and any other request with the header list the cloud gives.
+    The second keeps each request that reaches it as method and path.
+    """
+
+    def __init__(self, status, redirect_path):
+        self.second_requests = []
+        cloud = self
+
+        def write(handler, status_code, body):
+            handler.send_response(status_code)
+            handler.send_header("Content-Type", "application/json")
+            handler.send_header("Content-Length", str(len(body)))
+            handler.end_headers()
+            handler.wfile.write(body)
+
+        class First(BaseHTTPRequestHandler):
+
+            def answer(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                if length:
+                    self.rfile.read(length)
+                if self.path.split("?")[0].endswith(redirect_path):
+                    self.send_response(status)
+                    self.send_header("Location", cloud.second_url + self.path)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                write(self, 200, b'["header.user-agent"]')
+
+            do_GET = do_POST = answer
+
+            def log_message(self, *args):
+                pass
+
+        class Second(BaseHTTPRequestHandler):
+
+            def answer(self):
+                cloud.second_requests.append((self.command, self.path))
+                length = int(self.headers.get("Content-Length") or 0)
+                if length:
+                    self.rfile.read(length)
+                write(self, 200, b"{}")
+
+            do_GET = do_POST = answer
+
+            def log_message(self, *args):
+                pass
+
+        self._servers = [ThreadingHTTPServer(("127.0.0.1", 0), First),
+                         ThreadingHTTPServer(("127.0.0.1", 0), Second)]
+        self.api = "http://127.0.0.1:{0}/api/v4/".format(
+            self._servers[0].server_address[1])
+        self.second_url = "http://127.0.0.1:{0}".format(
+            self._servers[1].server_address[1])
+
+    def __enter__(self):
+        for server in self._servers:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *args):
+        for server in self._servers:
+            server.shutdown()
+            server.server_close()
+        return False
+
+
+def assert_redirect_failure(message, endpoint, status):
+    """The failure names the endpoint and the status, and no key."""
+    assert endpoint in message
+    assert "'{0}'".format(status) in message
+    for key in (RESOURCE_KEY, LICENCE_KEY):
+        assert key not in message
+
+
+@pytest.mark.parametrize("status", [302, 307])
+def test_the_key_check_does_not_follow_a_redirect(status):
+    with RedirectingCloud(status, "accessibleproperties") as cloud:
+        with pytest.raises(ValueError) as raised:
+            example.carries_human_confidence(cloud.api, RESOURCE_KEY)
+
+    assert_redirect_failure(
+        str(raised.value), cloud.api + "accessibleproperties", status)
+    assert cloud.second_requests == []
+
+
+@pytest.mark.parametrize("status", [302, 307])
+@pytest.mark.parametrize("path, endpoint", [
+    ("evidencekeys", "evidencekeys"),
+    (RESOURCE_KEY + ".json", "(hidden).json")])
+def test_passive_does_not_follow_a_redirect(status, path, endpoint):
+    with RedirectingCloud(status, path) as cloud:
+        client = example.create_app(
+            RESOURCE_KEY, LICENCE_KEY, cloud.api).test_client()
+        answer = client.get(
+            "/passive", headers={"User-Agent": DESKTOP_CHROME}).get_json()
+
+    assert_redirect_failure(answer["error"], cloud.api + endpoint, status)
+    assert cloud.second_requests == []
+
+
+def test_no_call_to_the_cloud_follows_a_redirect(cloud):
+    stub = cloud()
+    example.carries_human_confidence(API, RESOURCE_KEY)
+    client = client_for()
+    client.get("/passive", headers={"User-Agent": DESKTOP_CHROME})
+    send(client)
+
+    # The example's own calls and the Cloud Request Engine's.
+    assert len(stub.follows_redirects) == len(stub.requests) > 3
+    assert not any(stub.follows_redirects)
+
+
 # Step 3, read on the server. The page sends the sealed result back, and the
 # example reads the two properties through its pipeline, whose Cloud
 # Request Engine redeems it. The example never redeems a sealed result
@@ -388,7 +513,8 @@ def test_the_package_redeems_through_the_json_call(cloud):
     answer, script_url = send(client_for())
 
     assert answer == {"source": "Active", "humanConfidence": "High",
-                      "humanConfidenceNullReason": None}
+                      "humanConfidenceNullReason": None,
+                      "humanConfidenceSourceNullReason": None}
     assert stub.sent_to("hc/redeem") == []
     method, url, data = stub.sent_to(".json?")[-1]
     assert method == "POST"
@@ -404,9 +530,27 @@ def test_the_package_redeems_through_the_json_call(cloud):
 def test_the_example_shows_the_value_the_package_gives(cloud):
     stub = cloud()
     stub.sealed_answer = {
-        "humanconfidence": "Low", "humanconfidencesource": "Active"}
+        "humanconfidence": "Low", "humanconfidencesource": "Passive"}
+    answer = send(client_for())[0]
 
-    assert send(client_for())[0]["humanConfidence"] == "Low"
+    assert answer["humanConfidence"] == "Low"
+    assert answer["source"] == "Passive"
+
+
+def test_a_sealed_result_the_cloud_did_not_redeem_gives_medium(cloud):
+    stub = cloud()
+    stub.sealed_answer = {
+        "humanconfidence": "Medium", "humanconfidencesource": None,
+        "humanconfidencesourcenullreason":
+            "No value: the sealed result expired. Redeem it within 10 "
+            "seconds of it being made."}
+    answer = send(client_for())[0]
+
+    assert answer["humanConfidence"] == "Medium"
+    assert answer["source"] is None
+    assert answer["humanConfidenceSourceNullReason"] == \
+        "No value: the sealed result expired. Redeem it within 10 seconds " \
+        "of it being made."
 
 
 def test_a_sealed_result_sent_again_is_not_redeemed_again(cloud):
@@ -419,8 +563,13 @@ def test_a_sealed_result_sent_again_is_not_redeemed_again(cloud):
     second = client.post("/humanconfidence", data=form).get_json()
 
     assert first["humanConfidence"] == "High"
-    assert second == {"source": "Active", "humanConfidence": "Medium",
-                      "humanConfidenceNullReason": None}
+    assert second == {
+        "source": None, "humanConfidence": "Medium",
+        "humanConfidenceNullReason": None,
+        "humanConfidenceSourceNullReason":
+            "No value: no transaction is kept for this page. Send the sealed "
+            "result once, with its page id, to the server that served the "
+            "page."}
     # The transaction was used, so the package did not send the sealed
     # result again.
     assert "humanconfidence" not in stub.sent_to(".json?")[-1][2]
@@ -430,7 +579,7 @@ def test_a_page_the_package_did_not_serve_is_not_redeemed(cloud):
     stub = cloud()
     answer, _ = send(client_for(), page_id="a-page-never-served")
 
-    assert answer["source"] == "Active"
+    assert answer["source"] is None
     assert answer["humanConfidence"] == "Medium"
     assert "humanconfidence" not in stub.sent_to(".json?")[-1][2]
 
@@ -455,7 +604,7 @@ def test_a_cloud_that_cannot_be_reached_gives_medium(cloud):
         "The stand-in service cannot be reached.")
     answer, _ = send(client, sealed="another-sealed-value")
 
-    assert answer["source"] == "Active"
+    assert answer["source"] is None
     assert answer["humanConfidence"] == "Medium"
 
 
@@ -464,8 +613,13 @@ def test_a_cloud_that_cannot_be_reached_gives_medium(cloud):
 READ_ANSWERS = [
     ({"source": "Active", "humanConfidence": "High",
       "humanConfidenceNullReason": None}, "High"),
-    ({"source": "Active", "humanConfidence": "Medium",
-      "humanConfidenceNullReason": None}, "Medium"),
+    ({"source": "Passive", "humanConfidence": "Low",
+      "humanConfidenceNullReason": None}, "Low"),
+    ({"source": None, "humanConfidence": "Medium",
+      "humanConfidenceNullReason": None,
+      "humanConfidenceSourceNullReason":
+          "No value: the sealed result expired. Redeem it within 10 seconds "
+          "of it being made."}, "Medium"),
     ({"source": None, "humanConfidence": None,
       "humanConfidenceNullReason": "The key does not carry this property."},
      "The key does not carry this property."),
@@ -503,6 +657,75 @@ def test_page_shows_the_null_reason_where_there_is_no_level():
 
     assert json.loads(finished.stdout) == [
         expected for _, expected in READ_ANSWERS]
+
+
+PAGE_TEMPLATE = os.path.join(
+    os.path.dirname(example.__file__), "templates", "index.html")
+
+
+def page_functions(*names):
+    """The functions of the page's own code named, as text."""
+    with open(PAGE_TEMPLATE, encoding="utf-8") as handle:
+        page = handle.read()
+    functions = []
+    for name in names:
+        found = re.search(
+            r"function " + name + r"\(.*?\n  \}", page, re.S)
+        assert found is not None, "the page has a " + name + " function"
+        functions.append(found.group(0))
+    return functions
+
+
+def test_the_page_never_reads_the_source_to_decide():
+    with open(PAGE_TEMPLATE, encoding="utf-8") as handle:
+        page = handle.read()
+    for compared in ('=== "Active"', '!== "Active"', '== "Active"',
+                     '!= "Active"', '=== "Passive"', '!== "Passive"'):
+        assert compared not in page
+
+
+# What the client script completes with, by its source. The page sends the
+# sealed result in each case.
+COMPLETED = [
+    {"derived": {"humanconfidence": "sealed-active",
+                 "humanconfidencesource": "Active"}},
+    {"derived": {"humanconfidence": "sealed-passive",
+                 "humanconfidencesource": "Passive"}},
+    {"derived": {"humanconfidence": "sealed-no-source"}},
+]
+
+
+@pytest.mark.skipif(shutil.which("node") is None,
+                    reason="Node is not on the path")
+def test_the_page_always_sends_the_sealed_result_and_page_id():
+    script = (
+        "var PASS = 'pass', FAIL = 'fail', PART = 'part', NONE = 'none';\n"
+        "var PAGE = 'a-page-id';\n"
+        "var sent = [];\n"
+        "function URLSearchParams() { this.values = {}; }\n"
+        "URLSearchParams.prototype.set = function (name, value) {\n"
+        "  this.values[name] = value; };\n"
+        "function fetch(url, options) {\n"
+        "  sent.push({url: url, body: options.body.values});\n"
+        "  return Promise.resolve({json: function () { return {}; }}); }\n"
+        "function show() {}\n"
+        "function seconds() { return '0.0 s'; }\n"
+        "function showRead() {}\n"
+        "function offerAgain() {}\n"
+        + "\n".join(page_functions("send", "completed"))
+        + "\nPromise.all(" + json.dumps(COMPLETED)
+        + ".map(completed)).then(function () {\n"
+        "  console.log(JSON.stringify(sent)); });\n")
+    finished = subprocess.run(
+        [shutil.which("node"), "-e", script], capture_output=True,
+        text=True, timeout=60)
+    assert finished.returncode == 0, finished.stderr
+
+    assert json.loads(finished.stdout) == [
+        {"url": "humanconfidence",
+         "body": {"humanconfidence": completed["derived"]["humanconfidence"],
+                  "humanconfidencepage": "a-page-id"}}
+        for completed in COMPLETED]
 
 
 def test_the_licence_key_never_reaches_the_page_after_a_read(cloud):

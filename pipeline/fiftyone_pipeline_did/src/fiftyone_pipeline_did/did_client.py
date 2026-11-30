@@ -166,8 +166,8 @@ _LICENCE_HEADER = "X-51D-License-Key"
 #: ``humanConfidenceNullReason``, as an answer from a cloud from before the
 #: Value was added does.
 NO_HUMAN_CONFIDENCE_REASON = (
-    "The cloud did not return a Human Confidence Value. A cloud from "
-    "before the Value was added returns none.")
+    "No value: the remote server returned no Human Confidence Value. Check "
+    "that the cloud endpoint supports Human Confidence.")
 
 # Marks a redeem argument that was not given, so that an explicit None
 # still reads as it always has.
@@ -778,8 +778,8 @@ class DidClient:
     :param resource_key: the page's resource key. Required. Public by
         nature, it travels in the route of the key and verify requests and
         in the form body of the redeem request.
-    :param licence_key: a licence key of the same account. Server side
-        only. Needed to redeem where the account holds licence keys, and
+    :param license_key: a License Key of the same account. Server side
+        only. Needed to redeem where the account holds License Keys, and
         sent only in the body of the redeem request, never in a URL.
     :param endpoint: the API base including the ``/api/v4/`` segment.
         Defaults to the ``_51DEGREES_CLOUD_ENDPOINT`` environment variable,
@@ -788,26 +788,39 @@ class DidClient:
     :param transport: the HTTP transport, either an async callable taking
         the prepared :class:`urllib.request.Request` and answering
         ``(status, body_bytes)``, or an
-        :class:`urllib.request.OpenerDirector`. The default runs
-        :func:`urllib.request.urlopen` on a worker thread through
+        :class:`urllib.request.OpenerDirector`. The default opens the
+        request with urllib on a worker thread through
         :func:`asyncio.to_thread`, which is blocking I/O kept off the
         event loop rather than non-blocking I/O, so supply an ``aiohttp``
         or ``httpx`` based transport for a fully non-blocking one. Tests
-        inject one.
+        inject one. No call follows a redirect: the default refuses one,
+        and a redirect any transport answers with raises
+        :class:`DidClientError` naming the endpoint and the status code.
+        A transport given here should not follow redirects either.
     :param now: the clock, returning an aware UTC datetime. Defaults to
         :meth:`datetime.now` in UTC. Tests inject one.
     :param timeout: seconds the default transport waits for the cloud.
+    :param licence_key: obsolete. Use ``license_key``. Still works, with a
+        :class:`DeprecationWarning`, and ``license_key`` wins when both are
+        given.
     """
 
-    def __init__(self, resource_key: str, licence_key: Optional[str] = None,
+    def __init__(self, resource_key: str, license_key: Optional[str] = None,
                  endpoint: Optional[str] = None,
                  transport: Optional[Any] = None,
                  now: Optional[Callable[[], datetime]] = None,
-                 timeout: float = DEFAULT_TIMEOUT) -> None:
+                 timeout: float = DEFAULT_TIMEOUT, *,
+                 licence_key: Optional[str] = _NOT_GIVEN) -> None:
+        if licence_key is not _NOT_GIVEN:
+            warnings.warn(
+                "The licence_key argument of DidClient is obsolete. Use "
+                "license_key.", DeprecationWarning, stacklevel=2)
+            if not license_key:
+                license_key = licence_key
         if not isinstance(resource_key, str) or resource_key == "":
             raise ValueError("resource_key is required")
         self._resource_key = resource_key
-        self._licence_key = licence_key if licence_key else None
+        self._license_key = license_key if license_key else None
         base = endpoint or _endpoint_from_environment() or \
             DEFAULT_ENDPOINT
         # Normalised to end in exactly one slash so every URL is the base
@@ -842,11 +855,20 @@ class DidClient:
         return self._resource_key
 
     @property
-    def has_licence_key(self) -> bool:
-        """Whether the client was given a licence key. A licence key is
+    def has_license_key(self) -> bool:
+        """Whether the client was given a License Key. A License Key is
         needed only by :meth:`redeem`, so a client without one still
         reads keys and verifies signatures."""
-        return self._licence_key is not None
+        return self._license_key is not None
+
+    @property
+    def has_licence_key(self) -> bool:
+        """Obsolete. Use :attr:`has_license_key`. Still works, with a
+        :class:`DeprecationWarning`."""
+        warnings.warn(
+            "DidClient.has_licence_key is obsolete. Use has_license_key.",
+            DeprecationWarning, stacklevel=2)
+        return self.has_license_key
 
     # ----- Public keys and key selection -----
 
@@ -971,12 +993,12 @@ class DidClient:
             self._endpoint, urllib.parse.quote(self._resource_key, safe=""),
             encoded)
         headers = {"User-Agent": USER_AGENT}
-        if with_licence and self._licence_key is not None:
-            headers[_LICENCE_HEADER] = self._licence_key
+        if with_licence and self._license_key is not None:
+            headers[_LICENCE_HEADER] = self._license_key
         status, body = await self._send(urllib.request.Request(
             url, headers=headers, method="GET"))
         parsed = _try_parse_json(body)
-        hidden = (self._licence_key,)
+        hidden = (self._license_key,)
         # Only a 200 can verify, and only a 200 carries the Human
         # Confidence fields. A 400 is invalid whatever its body says.
         # Every other status is an error, whatever its body says.
@@ -1087,8 +1109,8 @@ class DidClient:
             ("result", sealed_text),
             ("challenge", transaction_text),
         ]
-        if self._licence_key is not None:
-            form.append(("license", self._licence_key))
+        if self._license_key is not None:
+            form.append(("license", self._license_key))
         url = self._endpoint + "id/redeem"
         status, body = await self._send(urllib.request.Request(
             url,
@@ -1100,59 +1122,19 @@ class DidClient:
             method="POST"))
         if status in (200, 503):
             return RedeemResult.from_response(status, body)
-        hidden = (self._licence_key, sealed_text, transaction_text)
-        parsed = _try_parse_json(body)
-        body = _hidden(body, hidden)
-        if status == 400:
-            errors = parsed.get("errors") if isinstance(parsed, dict) \
-                else None
-            message = _hidden(" ".join(str(e) for e in errors), hidden) \
-                if isinstance(errors, list) else body
-            raise DidArgumentError(message, status, body)
-        if status == 404:
-            raise DidNotSupportedError(
-                "The remote server at " + url + " does not offer the "
-                "creator context: " + body,
-                status, body)
-        raise DidClientError(
-            "Redeem answered HTTP {0}: {1}".format(status, body), status,
-            body)
+        raise _redeem_error(
+            status, body, url,
+            (self._license_key, sealed_text, transaction_text),
+            "the creator context")
 
     # ----- Internals -----
 
     async def _send(self, request: urllib.request.Request) \
             -> Tuple[int, str]:
-        """Sends the request through the transport and answers the status
-        and the body as text, whatever the status. A non-2xx answer is an
-        answer, not an exception, so each caller can read what the cloud
-        said. Only a failure to reach the cloud raises, as the
-        :class:`OSError` the transport raised.
-
-        The default transport and an opener both block, so they run on a
-        worker thread through :func:`asyncio.to_thread` and the event loop
-        stays free while the cloud answers. An injected callable must be
-        an async one, and a plain callable is refused by name rather than
-        left to fail on the await, so the mistake reads as what it is."""
-        transport = self._transport
-        if transport is None:
-            status, body = await asyncio.to_thread(
-                _urlopen,
-                lambda: urllib.request.urlopen(request,
-                                               timeout=self._timeout))
-        elif hasattr(transport, "open"):
-            status, body = await asyncio.to_thread(
-                _urlopen,
-                lambda: transport.open(request, timeout=self._timeout))
-        else:
-            answer = transport(request)
-            if not inspect.isawaitable(answer):
-                raise TypeError(
-                    "transport must be an async callable answering "
-                    "(status, body), or an object with an open method")
-            status, body = await answer
-        if isinstance(body, bytes):
-            body = body.decode("utf-8", errors="replace")
-        return int(status), body
+        """Sends the request as :func:`_send` does, with the resource key
+        and licence key left out of any error."""
+        return await _send(self._transport, self._timeout, request,
+                           (self._resource_key, self._license_key))
 
     def _loop_lock(self) -> asyncio.Lock:
         """The lock guarding the key cache, for the running event loop.
@@ -1295,6 +1277,93 @@ class DidClient:
             keys.append(PublicKeyEntry(starts_at, public_key, ends_at))
         keys.sort(key=lambda key: key.starts_at)
         return keys
+
+
+def _redeem_error(status: int, body: str, url: str,
+                  hidden: Tuple[Optional[str], ...],
+                  offering: str) -> DidClientError:
+    """The error for a redeem answer whose status is neither 200 nor 503,
+    with each of ``hidden`` left out of its message and body. A 400 is an
+    input the remote server refused, with its message, a 404 says the
+    remote server at the URL does not offer ``offering``, and any other
+    status is named with the body. Shared by every redeem call."""
+    parsed = _try_parse_json(body)
+    body = _hidden(body, hidden)
+    if status == 400:
+        errors = parsed.get("errors") if isinstance(parsed, dict) \
+            else None
+        message = _hidden(" ".join(str(e) for e in errors), hidden) \
+            if isinstance(errors, list) else body
+        return DidArgumentError(message, status, body)
+    if status == 404:
+        return DidNotSupportedError(
+            "The remote server at " + url + " does not offer " + offering
+            + ": " + body, status, body)
+    return DidClientError(
+        "Redeem answered HTTP {0}: {1}".format(status, body), status, body)
+
+
+#: The status codes of a redirect, which no call to the cloud follows.
+_REDIRECT_STATUS_CODES = frozenset((301, 302, 303, 307, 308))
+
+
+async def _send(transport: Optional[Any], timeout: float,
+                request: urllib.request.Request,
+                hidden: Tuple[Optional[str], ...]) -> Tuple[int, str]:
+    """Sends the request through the transport and answers the status and
+    the body as text, whatever the status. A non-2xx answer is an answer,
+    not an exception, so each caller can read what the cloud said. Only a
+    failure to reach the cloud raises, as the :class:`OSError` the
+    transport raised, and a redirect, which is never followed, whatever
+    credential the call carries. A redirect raises
+    :class:`DidClientError` naming the endpoint and the status code, with
+    each of ``hidden`` left out. See
+    https://github.com/51Degrees/specifications/blob/main/did-specification/package-surface.md#calls-to-the-remote-server
+
+    The default transport and an opener both block, so they run on a
+    worker thread through :func:`asyncio.to_thread` and the event loop
+    stays free while the cloud answers. An injected callable must be an
+    async one, and a plain callable is refused by name rather than left to
+    fail on the await, so the mistake reads as what it is."""
+    if transport is None:
+        status, body = await asyncio.to_thread(
+            _urlopen,
+            lambda: _NO_REDIRECT_OPENER.open(request, timeout=timeout))
+    elif hasattr(transport, "open"):
+        status, body = await asyncio.to_thread(
+            _urlopen,
+            lambda: transport.open(request, timeout=timeout))
+    else:
+        answer = transport(request)
+        if not inspect.isawaitable(answer):
+            raise TypeError(
+                "transport must be an async callable answering "
+                "(status, body), or an object with an open method")
+        status, body = await answer
+    status = int(status)
+    if status in _REDIRECT_STATUS_CODES:
+        # The body and the Location header are left out, as either can
+        # repeat what the call sent.
+        endpoint = _hidden(request.full_url.split("?", 1)[0], hidden)
+        raise DidClientError(
+            "The remote server at {0} answered HTTP {1}, a redirect, "
+            "which is not followed.".format(endpoint, status), status)
+    if isinstance(body, bytes):
+        body = body.decode("utf-8", errors="replace")
+    return status, body
+
+
+class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
+    """Follows no redirect, so urllib gives the redirect back as an
+    :class:`urllib.error.HTTPError` holding its status."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+#: The opener the default transport uses, being urllib's own with
+#: redirects refused.
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_RefuseRedirect)
 
 
 def _urlopen(open_call: Callable[[], Any]) -> Tuple[int, bytes]:

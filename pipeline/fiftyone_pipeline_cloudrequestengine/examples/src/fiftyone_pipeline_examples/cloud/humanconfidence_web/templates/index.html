@@ -137,12 +137,13 @@
     })
     .catch(function (error) { show("passive-level", String(error), FAIL); });
 
-  // Step 3. The page sends the sealed result and its page id to the
+  // Step 3. The page always sends the sealed result and its page id to the
   // server, which reads the two properties through its pipeline. The
-  // package redeems the sealed result there.
+  // package redeems the sealed result there. These are the lines of page
+  // code a consumer writes.
   function send(value) {
     var body = new URLSearchParams();
-    body.set("humanconfidence", value);
+    body.set("humanconfidence", value || "");
     body.set("humanconfidencepage", PAGE);
     return fetch("humanconfidence", { method: "POST", body: body })
       .then(function (r) { return r.json(); });
@@ -154,7 +155,10 @@
       show("redeem-level", "no level", NONE);
       return;
     }
-    show("redeem-detail", answer.source || "not returned", NONE);
+    // With no source, the sealed result wasn't redeemed, and the server
+    // says why.
+    show("redeem-detail", answer.source
+      || answer.humanConfidenceSourceNullReason || "not returned", NONE);
     if (answer.humanConfidence) {
       show("redeem-level", answer.humanConfidence,
         levelClass(answer.humanConfidence));
@@ -164,6 +168,38 @@
       show("redeem-level", answer.humanConfidenceNullReason || "no level",
         NONE);
     }
+  }
+
+  // A sealed result redeems once, so the package can't redeem it a second
+  // time.
+  function offerAgain(value) {
+    var again = document.getElementById("again");
+    again.style.display = "";
+    again.onclick = function () {
+      send(value).then(function (second) {
+        document.getElementById("again-result").textContent =
+          " Second time: " + (second.humanConfidence
+            || second.humanConfidenceNullReason || second.error);
+      });
+    };
+  }
+
+  // Step 2 ends here. HumanConfidence is sealed whatever its source, so the
+  // page sends it on every time. The source is only shown, and never
+  // decides whether to send.
+  function completed(data) {
+    var derived = (data && data.derived) || {};
+    var value = derived.humanconfidence;
+    show("active-source", (derived.humanconfidencesource || "not returned")
+      + " after " + seconds(), NONE);
+    show("active-value", "sealed value, " + String(value || "").length
+      + " characters, unreadable here", NONE);
+    return send(value).then(function (answer) {
+      showRead(answer);
+      offerAgain(value);
+    }).catch(function (error) {
+      show("redeem-detail", String(error), FAIL);
+    });
   }
 
   // Step 2. The client script runs the browser tests, sends the answers,
@@ -179,40 +215,7 @@
       show("active-source", "no fod object on the page", FAIL);
       return;
     }
-    window.fod.complete(function (data) {
-      var derived = (data && data.derived) || {};
-      var source = derived.humanconfidencesource;
-      var value = derived.humanconfidence;
-      if (source !== "Active") {
-        show("active-source", (source || "not returned") + " after "
-          + seconds(), NONE);
-        show("active-value", value || "not returned", levelClass(value));
-        show("redeem-detail", "nothing sealed to send", NONE);
-        show("redeem-level", "", NONE);
-        document.getElementById("note").textContent = "The source isn't "
-          + "Active, so there's no sealed value to send.";
-        return;
-      }
-      show("active-source", "Active after " + seconds(), PASS);
-      show("active-value", "sealed value, " + String(value).length
-        + " characters, unreadable here", NONE);
-      send(value).then(function (answer) {
-        showRead(answer);
-        var again = document.getElementById("again");
-        again.style.display = "";
-        again.onclick = function () {
-          // A sealed result redeems once, so the package can't redeem it
-          // a second time.
-          send(value).then(function (second) {
-            document.getElementById("again-result").textContent =
-              " Second time: " + (second.humanConfidence
-                || second.humanConfidenceNullReason || second.error);
-          });
-        };
-      }).catch(function (error) {
-        show("redeem-detail", String(error), FAIL);
-      });
-    });
+    window.fod.complete(completed);
   };
   document.head.appendChild(script);
 })();

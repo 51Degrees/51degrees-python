@@ -23,10 +23,10 @@
 """!
 A request that carries a sealed Human Confidence result, being a non-empty
 query.humanconfidence, gives HumanConfidence Medium and
-HumanConfidenceSource Active. The element can't redeem the sealed result,
-so it never gives a High or Low worked out from other properties, as the
-Human Confidence page of the pipeline specification asks. Every other
-request is unchanged.
+HumanConfidenceSource no value, with a message that says why. The element
+can't redeem the sealed result, so it never gives a High or Low worked out
+from other properties, and never chooses a source, as the Human Confidence
+page of the pipeline specification asks. Every other request is unchanged.
 """
 
 import os
@@ -39,6 +39,11 @@ from fiftyone_pipeline_derivedproperty.parse import parse
 from .helpers import SUBMODULE, SourceElement, band_script, pipeline_of
 
 SEALED = "sealed-result-0123456789"
+
+NOTHING_REDEEMS = (
+    "No value: nothing in the Pipeline redeems the sealed result. Add a "
+    "Cloud Request Engine with a License Key valid for Human Confidence, as "
+    "the package documentation shows.")
 
 
 def _cases_giving_high_or_low():
@@ -76,15 +81,17 @@ def _built_in(case, evidence):
     return _process(sources + [element], evidence)
 
 
-def _assert_medium_and_active(flowdata):
+def _assert_medium_and_no_source(flowdata):
     assert flowdata.derived.HumanConfidence.value() == "Medium"
-    assert flowdata.derived.get("HumanConfidenceSource").value() == "Active"
+    source = flowdata.derived.get("HumanConfidenceSource")
+    assert not source.has_value()
+    assert source.no_value_message() == NOTHING_REDEEMS
     assert dict(flowdata.errors) == {}
 
 
 @pytest.mark.parametrize("case", _cases_giving_high_or_low())
-def test_a_sealed_result_gives_medium_and_active(case):
-    _assert_medium_and_active(
+def test_a_sealed_result_gives_medium_and_no_source(case):
+    _assert_medium_and_no_source(
         _built_in(case, {"query.humanconfidence": SEALED}))
 
 
@@ -109,7 +116,7 @@ def test_a_value_dotnet_does_not_count_as_white_space_is_sealed():
                    .add_script("HumanConfidence",
                                band_script("HumanConfidence", "source.Count"))
                    .build())
-        _assert_medium_and_active(_process(
+        _assert_medium_and_no_source(_process(
             [SourceElement("source", {"Count": 12}), element],
             {"query.humanconfidence": sealed}))
 
@@ -119,9 +126,23 @@ def test_the_evidence_key_is_matched_without_regard_to_case():
                .add_script("HumanConfidence",
                            band_script("HumanConfidence", "source.Count"))
                .build())
-    _assert_medium_and_active(_process(
+    _assert_medium_and_no_source(_process(
         [SourceElement("source", {"Count": 12}), element],
         {"Query.HumanConfidence": SEALED}))
+
+
+def test_beside_a_cloud_request_engine_nothing_redeems():
+    # An element under the Cloud Request Engine's data key stands in for
+    # it. This element redeems nothing, so nothing in the pipeline redeems
+    # the sealed result, as with no Cloud Request Engine.
+    element = (DerivedPropertyElementBuilder()
+               .add_script("HumanConfidence",
+                           band_script("HumanConfidence", "source.Count"))
+               .build())
+    _assert_medium_and_no_source(_process(
+        [SourceElement("cloud", {"cloud": "{}"}),
+         SourceElement("source", {"Count": 12}), element],
+        {"query.humanconfidence": SEALED}))
 
 
 def test_an_element_without_human_confidence_is_unchanged():

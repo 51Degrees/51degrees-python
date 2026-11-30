@@ -48,6 +48,40 @@ LICENCE = "LICENCEKEY1234567890"
 SEALED = "sealed-result-0123456789"
 API = "https://cloud.example/api/v4/"
 
+# Why HumanConfidenceSource has no value, for each case where the sealed
+# result is not redeemed.
+NOTHING_REDEEMS = (
+    "No value: nothing in the Pipeline redeems the sealed result. Add a "
+    "Cloud Request Engine with a License Key valid for Human Confidence, as "
+    "the package documentation shows.")
+NO_LICENSE_KEY = (
+    "No value: the Cloud Request Engine has no License Key. Give it a "
+    "License Key valid for Human Confidence.")
+NO_TRANSACTION = (
+    "No value: no transaction is kept for this page. Send the sealed result "
+    "once, with its page id, to the server that served the page.")
+REQUEST_FAILED = (
+    "No value: the request to the remote server failed or timed out. Check "
+    "the connection to the remote server and try again.")
+NOT_COVERED = (
+    "No value: the License Key does not cover HumanConfidence. Use a "
+    "License Key valid for Human Confidence.")
+NO_VALUE = (
+    "No value: the remote server returned no HumanConfidence. Check that the "
+    "cloud endpoint supports Human Confidence.")
+VALUE_NOT_KNOWN = (
+    "No value: the remote server returned a HumanConfidence this package "
+    "does not know. Update the package.")
+NO_SOURCE = (
+    "No value: the remote server returned a HumanConfidenceSource this "
+    "package does not know. Update the package.")
+
+# A null reason as the cloud service gives it for a sealed result it did
+# not redeem, recorded here as an answer.
+EXPIRED_REASON = (
+    "No value: the sealed result expired. Redeem it within 10 seconds of it "
+    "being made.")
+
 
 def reply(body, status=200):
     text = body if isinstance(body, str) else json.dumps(body)
@@ -66,7 +100,7 @@ class StandIn(object):
 
     def __init__(self):
         self.answer = reply({"derived": {
-            "humanconfidence": "High", "humanconfidencesource": "Active"}})
+            "humanconfidence": "High", "humanconfidencesource": "Passive"}})
         self.data_requests = []
 
     def request(self, type, url, content, origin):
@@ -127,24 +161,30 @@ class HumanConfidenceTests(unittest.TestCase):
         query = urllib.parse.urlparse(self.page.script_url(API, RESOURCE))
         return urllib.parse.parse_qs(query.query)["transaction"][0]
 
-    def assert_values(self, data, value, source="Active"):
+    def assert_values(self, data, value, source):
         self.assertEqual(value, data.derived.humanconfidence.value())
         self.assertEqual(source, data.derived.humanconfidencesource.value())
 
     def assert_no_derived_error(self, data):
         self.assertNotIn("derived", data.errors)
 
+    def assert_no_status_property(self, data):
+        self.assertEqual(
+            [], [name for name in data.derived.contents
+                 if "status" in name or "redeemed" in name])
+
     # A sealed result that redeems.
 
-    def test_a_redeemed_value_is_human_confidence_with_source_active(self):
+    def test_a_redeemed_value_and_source_are_the_response_ones(self):
         for value in ("High", "Medium", "Low"):
-            with self.subTest(value=value):
-                self.cloud.answer = reply({"derived": {
-                    "humanconfidence": value,
-                    "humanconfidencesource": "Passive"}})
-                data = self.process(self.pipeline())
-                self.assert_values(data, value)
-                self.assertEqual({}, dict(data.errors))
+            for source in ("Passive", "Active"):
+                with self.subTest(value=value, source=source):
+                    self.cloud.answer = reply({"derived": {
+                        "humanconfidence": value,
+                        "humanconfidencesource": source}})
+                    data = self.process(self.pipeline())
+                    self.assert_values(data, value, source)
+                    self.assertEqual({}, dict(data.errors))
 
     def test_the_call_holds_the_sealed_result_and_the_kept_transaction(self):
         self.process(self.pipeline())
@@ -152,9 +192,19 @@ class HumanConfidenceTests(unittest.TestCase):
         self.assertEqual(SEALED, sent["humanconfidence"])
         self.assertEqual(self.kept_transaction(), sent["transaction"])
         self.assertEqual(LICENCE, sent["license"])
-        self.assertIn("derived.humanconfidence", sent["values"].split(","))
+        values = sent["values"].split(",")
+        self.assertIn("derived.humanconfidence", values)
+        self.assertIn("derived.humanconfidencesource", values)
         # The page handle is the package's own and goes nowhere.
         self.assertNotIn("humanconfidencepage", sent)
+
+    def test_a_configured_name_is_not_added_twice(self):
+        self.process(self.pipeline(requested=[
+            "derived.HumanConfidenceSource", "device.ismobile"]))
+        self.assertEqual(
+            "derived.humanconfidencesource,device.ismobile,"
+            "derived.humanconfidence",
+            self.cloud.data_requests[-1]["values"])
 
     def test_the_call_holds_only_the_kept_transaction(self):
         self.process(self.pipeline(), query_transaction="from-the-page",
@@ -178,18 +228,23 @@ class HumanConfidenceTests(unittest.TestCase):
         self.assertEqual([], [str(w.message) for w in caught
                               if "humanconfidence" in str(w.message)])
         sent = self.cloud.data_requests[-1]
-        self.assertEqual("device.ismobile,derived.humanconfidence",
-                         sent["values"])
+        self.assertEqual(
+            "device.ismobile,derived.humanconfidence,"
+            "derived.humanconfidencesource", sent["values"])
 
     # Each case where the sealed result is not redeemed.
 
-    def assert_not_redeemed(self, data):
-        self.assert_values(data, "Medium")
+    def assert_not_redeemed(self, data, message):
+        self.assertEqual("Medium", data.derived.humanconfidence.value())
+        source = data.derived.humanconfidencesource
+        self.assertFalse(source.has_value())
+        self.assertEqual(message, source.no_value_message())
         self.assert_no_derived_error(data)
+        self.assert_no_status_property(data)
 
     def test_no_licence_key_gives_medium_and_sends_no_sealed_result(self):
         data = self.process(self.pipeline(license_key=None))
-        self.assert_not_redeemed(data)
+        self.assert_not_redeemed(data, NO_LICENSE_KEY)
         sent = self.cloud.data_requests[-1]
         self.assertNotIn("humanconfidence", sent)
         self.assertNotIn("transaction", sent)
@@ -199,7 +254,7 @@ class HumanConfidenceTests(unittest.TestCase):
         for page in (None, Mock(id="never-issued")):
             with self.subTest(page=page):
                 data = self.process(pipeline, page=page)
-                self.assert_not_redeemed(data)
+                self.assert_not_redeemed(data, NO_TRANSACTION)
                 self.assertNotIn("humanconfidence",
                                  self.cloud.data_requests[-1])
 
@@ -207,7 +262,7 @@ class HumanConfidenceTests(unittest.TestCase):
         pipeline = self.pipeline()
         self.process(pipeline)
         data = self.process(pipeline, page=self.page)
-        self.assert_not_redeemed(data)
+        self.assert_not_redeemed(data, NO_TRANSACTION)
         self.assertNotIn("humanconfidence", self.cloud.data_requests[-1])
 
     def test_a_failed_request_gives_medium_and_one_error(self):
@@ -217,36 +272,85 @@ class HumanConfidenceTests(unittest.TestCase):
             with self.subTest(failure=failure):
                 self.cloud.answer = failure
                 data = self.process(self.pipeline())
-                self.assert_not_redeemed(data)
+                self.assert_not_redeemed(data, REQUEST_FAILED)
                 self.assertEqual(["cloud"], list(data.errors))
 
-    def test_an_errors_list_gives_medium(self):
-        self.cloud.answer = reply({"errors": [
-            "HumanConfidence is not covered by the license key."]}, 400)
+    def test_an_errors_list_naming_human_confidence_gives_medium(self):
+        for status in (200, 400):
+            with self.subTest(status=status):
+                self.cloud.answer = reply({"errors": [
+                    "HumanConfidence is not covered by the license key."]},
+                    status)
+                data = self.process(self.pipeline())
+                self.assert_not_redeemed(data, NOT_COVERED)
+                self.assertEqual(["cloud"], list(data.errors))
+
+    def test_another_errors_list_gives_medium(self):
+        self.cloud.answer = reply({"errors": ["The service is busy."]}, 400)
         data = self.process(self.pipeline())
-        self.assert_not_redeemed(data)
+        self.assert_not_redeemed(data, REQUEST_FAILED)
         self.assertEqual(["cloud"], list(data.errors))
 
     def test_no_value_in_the_response_gives_medium(self):
         for body in ({"device": {"ismobile": True}},
                      {"derived": {"humanconfidencesource": "Active"}},
-                     {"derived": {"humanconfidence": None,
-                                  "humanconfidencenullreason": "Not here."}},
-                     {"derived": {"humanconfidence": "Unknown"}},
-                     {"derived": {"humanconfidence": "high"}},
-                     {"derived": {"humanconfidence": 3}},
+                     {"derived": {
+                         "humanconfidencesource": None,
+                         "humanconfidencesourcenullreason": EXPIRED_REASON}},
                      {"derived": "High"}):
             with self.subTest(body=body):
                 self.cloud.answer = reply(body)
                 data = self.process(self.pipeline())
-                self.assert_not_redeemed(data)
+                self.assert_not_redeemed(data, NO_VALUE)
                 self.assertEqual({}, dict(data.errors))
 
-    def test_no_request_for_the_flow_data_gives_medium(self):
+    def test_a_value_not_high_medium_or_low_gives_medium(self):
+        for body in ({"derived": {"humanconfidence": None,
+                                  "humanconfidencenullreason": "Not here.",
+                                  "humanconfidencesource": "Active"}},
+                     {"derived": {"humanconfidence": "Unknown",
+                                  "humanconfidencesource": "Passive"}},
+                     {"derived": {"humanconfidence": "high"}},
+                     {"derived": {"humanconfidence": 3}},
+                     {"derived": {
+                         "humanconfidence": None,
+                         "humanconfidencesource": None,
+                         "humanconfidencesourcenullreason": EXPIRED_REASON}}):
+            with self.subTest(body=body):
+                self.cloud.answer = reply(body)
+                data = self.process(self.pipeline())
+                self.assert_not_redeemed(data, VALUE_NOT_KNOWN)
+                self.assertEqual({}, dict(data.errors))
+
+    def test_no_source_in_the_response_gives_medium(self):
+        for body in ({"derived": {"humanconfidence": "High"}},
+                     {"derived": {"humanconfidence": "High",
+                                  "humanconfidencesource": "active"}},
+                     {"derived": {"humanconfidence": "Low",
+                                  "humanconfidencesource": "Sealed"}},
+                     {"derived": {"humanconfidence": "Medium",
+                                  "humanconfidencesource": None}}):
+            with self.subTest(body=body):
+                self.cloud.answer = reply(body)
+                data = self.process(self.pipeline())
+                self.assert_not_redeemed(data, NO_SOURCE)
+                self.assertEqual({}, dict(data.errors))
+
+    def test_a_null_source_gives_the_cloud_null_reason_unchanged(self):
+        self.cloud.answer = reply({"derived": {
+            "humanconfidence": "Medium",
+            "humanconfidencesource": None,
+            "humanconfidencesourcenullreason": EXPIRED_REASON}})
+        data = self.process(self.pipeline())
+        self.assert_not_redeemed(data, EXPIRED_REASON)
+        self.assertEqual({}, dict(data.errors))
+
+    def test_a_failed_discovery_request_gives_medium(self):
         # Discovery fails when the engine is built, and again while
         # processing, so the engine makes no request for the Flow Data. A
         # request for the Flow Data still reaches the stand-in, which keeps
-        # it and would redeem the sealed result as High.
+        # it and would redeem the sealed result as High. The discovery
+        # request failed, so the message says the request failed.
         answer = self.cloud.request
 
         def discovery_fails(type, url, content, origin):
@@ -259,8 +363,24 @@ class HumanConfidenceTests(unittest.TestCase):
             warnings.simplefilter("ignore")
             data = self.process(self.pipeline())
         self.assertEqual([], self.cloud.data_requests)
-        self.assert_not_redeemed(data)
+        self.assert_not_redeemed(data, REQUEST_FAILED)
         # The failure is the Cloud Request Engine's own error.
+        self.assertIn("cloud", data.errors)
+
+    def test_an_engine_error_before_any_request_gives_medium(self):
+        # The Cloud Request Engine fails before it sends anything, and it
+        # has no recovery period, so nothing in the pipeline redeems the
+        # sealed result.
+        pipeline = self.pipeline()
+        engine = pipeline.flow_elements_list["cloud"]
+
+        def get_content(flowdata, left_out=None):
+            raise ValueError("evidence could not be read")
+
+        engine.get_content = get_content
+        data = self.process(pipeline)
+        self.assertEqual([], self.cloud.data_requests)
+        self.assert_not_redeemed(data, NOTHING_REDEEMS)
         self.assertIn("cloud", data.errors)
 
     def no_engine_pipeline(self):
@@ -270,13 +390,13 @@ class HumanConfidenceTests(unittest.TestCase):
         self.addCleanup(pipeline.close)
         return pipeline
 
-    def test_no_cloud_request_engine_gives_medium_and_active(self):
+    def test_no_cloud_request_engine_gives_medium_and_no_source(self):
         data = self.process(self.no_engine_pipeline())
-        self.assert_not_redeemed(data)
+        self.assert_not_redeemed(data, NOTHING_REDEEMS)
         self.assertEqual("Medium",
                          data.derived.get("HumanConfidence").value())
-        self.assertEqual("Active",
-                         data.derived.get("HumanConfidenceSource").value())
+        self.assertFalse(
+            data.derived.get("HumanConfidenceSource").has_value())
         self.assertEqual({}, dict(data.errors))
         self.assertEqual([], self.cloud.data_requests)
 
@@ -444,7 +564,7 @@ class HumanConfidenceTests(unittest.TestCase):
                 sent = self.cloud.data_requests[-1]
                 self.assertEqual(SEALED, sent["humanconfidence"])
                 self.assertEqual(self.kept_transaction(), sent["transaction"])
-                self.assert_values(data, "Low")
+                self.assert_values(data, "Low", "Passive")
 
     def test_a_real_looking_sealed_result_is_redeemed(self):
         sealed = "hc1.eyJ2IjoxfQ.c2VhbGVk"
@@ -453,7 +573,7 @@ class HumanConfidenceTests(unittest.TestCase):
         sent = self.cloud.data_requests[-1]
         self.assertEqual(sealed, sent["humanconfidence"])
         self.assertEqual(self.kept_transaction(), sent["transaction"])
-        self.assert_values(data, "Low")
+        self.assert_values(data, "Low", "Passive")
         self.assertEqual({}, dict(data.errors))
 
     def test_white_space_is_what_dotnet_counts_as_white_space(self):
@@ -474,7 +594,7 @@ class HumanConfidenceTests(unittest.TestCase):
                 self.assertEqual(value, sent["humanconfidence"])
                 self.assertEqual(self.kept_transaction(), sent["transaction"])
                 self.assertEqual(
-                    "Active", data.derived.humanconfidencesource.value())
+                    "Passive", data.derived.humanconfidencesource.value())
 
     def test_no_cloud_request_engine_reads_blank_as_no_sealed_result(self):
         for blank in self.BLANK:
@@ -498,13 +618,14 @@ class HumanConfidenceTests(unittest.TestCase):
 
     def test_a_sealed_request_gives_medium_for_any_other_text(self):
         for value in self.OTHER_TEXT + ("Unknown",):
-            for page in (True, None):
+            for page, message in ((True, VALUE_NOT_KNOWN),
+                                  (None, NO_TRANSACTION)):
                 with self.subTest(value=value, page=page):
                     self.cloud.answer = reply({"derived": {
                         "humanconfidence": value,
                         "humanconfidencesource": "Passive"}})
                     data = self.process(self.pipeline(), page=page)
-                    self.assert_values(data, "Medium")
+                    self.assert_not_redeemed(data, message)
                     self.assertEqual({}, dict(data.errors))
 
     def test_without_a_sealed_result_other_text_gives_no_value(self):

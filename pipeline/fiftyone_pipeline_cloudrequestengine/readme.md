@@ -105,6 +105,14 @@ A client given as `http_client` is passed the timeout when its `request`
 method has a `timeout_seconds` parameter, as `RequestClient.request` does,
 and is called without it otherwise.
 
+## Redirects
+
+No request to the cloud service follows a redirect, whatever credential it
+carries. An answer of 301, 302, 303, 307 or 308 fails with a
+`CloudRequestException` that names the endpoint and the status code and
+shows no key. A client given as `http_client` should not follow redirects
+either.
+
 ## Reading the answer
 
 The engine's data holds the raw JSON answer of the cloud service as its
@@ -122,16 +130,38 @@ browser leaves the engine's data out as before.
 Add `DerivedCloud` after the engine to read `HumanConfidence` and
 `HumanConfidenceSource` as `flowdata.derived`. On a request whose evidence
 holds a non-empty `query.humanconfidence`, the engine redeems that sealed
-result in its one call, and `DerivedCloud` gives the redeemed value with the
-source `Active`. Where the sealed result isn't redeemed, it gives `Medium`
-and `Active`, adds no error of its own, and a read doesn't raise.
+result in its one call, asking for both properties, and `DerivedCloud`
+gives the value and the source, `Passive` or `Active`, that the cloud
+service's response holds. Where the sealed result isn't redeemed, it gives
+`Medium`, and `HumanConfidenceSource` has no value, with a message that says
+why. It adds no error of its own, and a read doesn't raise.
 
 `DerivedCloud` also works in a pipeline with no Cloud Request Engine, such
 as an on-premise one. There, nothing is redeemed: a request carrying a
-sealed result gives `Medium` and `Active`, and any other request gives the
+sealed result gives `Medium` and no source, and any other request gives the
 two properties with no value and a reason. `DerivedCloud` is in
 `fiftyone_pipeline_cloudrequestengine.humanconfidence`, and is added as any
 other element, e.g. `PipelineBuilder().add(DerivedCloud()).build()`.
+
+The page loads the client script from the address the package gives it,
+`page.script_url(...)` from `HumanConfidenceTransactions.issue()`, and its
+own code always sends the sealed result and the page id back to the
+server, whatever HumanConfidenceSource is. These are the lines a consumer
+writes, where `PAGE` is the page's `id`:
+
+```javascript
+fod.complete(function (data) {
+  var body = new URLSearchParams();
+  body.set("humanconfidence", data.derived.humanconfidence || "");
+  body.set("humanconfidencepage", PAGE);
+  fetch("humanconfidence", { method: "POST", body: body });
+});
+```
+
+The server adds both as `query.` evidence and reads the two properties
+from `flowdata.derived`. A server that works outside a Pipeline can redeem
+a sealed result with `HumanConfidenceClient` in `fiftyone_pipeline_did`
+instead.
 
 A page whose request names HumanConfidence also gets the browser tests, so the
 client script's complete handlers run later than they otherwise would, by the
