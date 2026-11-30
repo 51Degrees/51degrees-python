@@ -26,18 +26,23 @@ Flask's test client. The resource key has to carry HumanConfidence, which
 the example asks the cloud service about before anything else, and these
 tests skip themselves when no key is set or the key does not carry it.
 
-The passive tests call the cloud with the Resource Key alone, which is the
-browser route, so a key that carries HumanConfidence gets a sealed result.
-The Basic product does not offer HumanConfidenceSource, so a Basic key gets
-no source.
+The example's passive call presents the Resource Key, which is the
+browser's route, so the cloud seals HumanConfidence and the example gives
+the sealed result. A source given beside it is Passive, as no browser
+tests have run. The Basic product does not offer HumanConfidenceSource, so
+a Basic key gets no source.
 
-The production cloud does not serve HumanConfidenceSource yet, so the two
-tests that check it are marked staging and call the staging cloud that
-CLOUD_STAGING_ENDPOINT names, with the Bespoke key in
-RESOURCE_KEY_BESPOKE_STAGING and the Basic key in
-_51DEGREES_RESOURCE_KEY_BASIC. Only the Cloud Human Confidence workflow sets
-the two staging names, and without them these tests skip. The other tests
-call the cloud _51DEGREES_CLOUD_ENDPOINT names.
+A server's call presents a License Key valid for Human Confidence, read
+from _51DEGREES_LICENSE_KEY, requests HumanConfidence and supplies the
+visitor's ja4, h2 and client-ip, and gets High, Medium or Low itself.
+Without those three it gets no value and the reason.
+
+The production cloud does not seal a Resource Key call yet, so these tests
+are marked staging and call the staging cloud that CLOUD_STAGING_ENDPOINT
+names, with the Bespoke key in RESOURCE_KEY_BESPOKE_STAGING and the Basic
+key in _51DEGREES_RESOURCE_KEY_BASIC. Only the Cloud Human Confidence
+workflow sets the two staging names, and without them these tests skip.
+The other tests call the cloud _51DEGREES_CLOUD_ENDPOINT names.
 
 Only the passive step is run here. The active step needs the browser tests,
 which only a browser runs.
@@ -60,9 +65,18 @@ DESKTOP_CHROME = (
 
 HEADERS = {"User-Agent": DESKTOP_CHROME}
 
-# Every value the property has. Unknown is the one the cloud gives when it
-# has too little to rate the request.
-LEVELS = ("High", "Medium", "Low", "Unknown")
+# The values HumanConfidence takes as a level. Any other text is a sealed
+# result.
+LEVELS = ("High", "Medium", "Low")
+
+# A visitor's JA4, in the form a TLS terminator reports it, the visitor's
+# HTTP/2 SETTINGS, WINDOW_UPDATE, PRIORITY and pseudo-header order, and a
+# public address the cloud can look up.
+VISITOR = {
+    "ja4": "t13d1516h2_8daaf6152771_02713d6af862",
+    "h2": "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p",
+    "client-ip": "8.8.8.8",
+}
 
 # The variable holding a resource key of the Basic product.
 BASIC_KEY_NAME = "_51DEGREES_RESOURCE_KEY_BASIC"
@@ -162,16 +176,84 @@ def test_page_is_served_and_never_kept(client, key):
     assert key in response.get_data(as_text=True)
 
 
+def is_sealed(value):
+    """Whether value is a sealed result, being text that is not a level."""
+    return isinstance(value, str) and not is_blank(value) \
+        and value not in LEVELS
+
+
 @pytest.mark.staging
-def test_passive_source_and_level_come_from_the_cloud(
+def test_passive_call_with_the_resource_key_gets_a_sealed_result(
         staging_client, naming_the_properties):
-    """A call with the Resource Key alone is the browser route, so the cloud
-    seals HumanConfidence whatever the source."""
+    """The example's passive call presents the Resource Key, which is the
+    browser's route, so the cloud seals HumanConfidence whatever the
+    source."""
     answer = staging_client.get("/passive", headers=HEADERS).get_json()
     assert "error" not in answer, answer
-    sealed = answer["humanConfidence"]
-    assert isinstance(sealed, str) and not is_blank(sealed), answer
-    assert sealed not in LEVELS, answer
+    assert is_sealed(answer["humanConfidence"]), answer
+    assert answer["source"] in (None, "Passive"), answer
+
+
+@pytest.fixture(scope="module")
+def license_key():
+    value = ExampleUtils.get_license_key()
+    if not value:
+        pytest.skip(
+            f"{ExampleUtils.LICENSE_KEY_ENV_VAR} is not set. Set it to a "
+            "License Key valid for Human Confidence to check a server's "
+            "call.")
+    return value
+
+
+def servers_call(staging_api, license_key, visitor):
+    """The derived member of the staging cloud's answer to a server's call,
+    which presents the License Key alone, in the body and never the URL,
+    and requests HumanConfidence. visitor holds the visitor's values the
+    call supplies."""
+
+    def redact(text):
+        return str(text).replace(license_key, "<License Key>")
+
+    failure = None
+    try:
+        answer = requests.request(
+            "POST", staging_api + "json",
+            data=dict(visitor, **{
+                "license": license_key, "values": PROPERTIES,
+                "user-agent": DESKTOP_CHROME}),
+            timeout=example.TIMEOUT)
+    except requests.RequestException as error:
+        failure = "The server's call failed: " + redact(error)
+    if failure:
+        pytest.fail(failure)
+    assert answer.status_code == 200, (
+        "The server's call did not succeed: " + redact(answer.text))
+    derived = answer.json().get("derived")
+    assert isinstance(derived, dict), (
+        "The answer has no derived object: " + redact(answer.text))
+    return derived
+
+
+@pytest.mark.staging
+def test_a_servers_call_with_the_visitors_values_gets_a_level(
+        staging_api, license_key):
+    """A server's call with a License Key valid for Human Confidence and the
+    visitor's ja4, h2 and client-ip gets the level itself, with the source
+    Passive."""
+    derived = servers_call(staging_api, license_key, VISITOR)
+    assert derived.get("humanconfidence") in LEVELS, derived
+    assert derived.get("humanconfidencesource") == "Passive", derived
+
+
+@pytest.mark.staging
+def test_a_servers_call_without_the_visitors_values_gets_no_value(
+        staging_api, license_key):
+    """The same call without the visitor's ja4, h2 and client-ip gets no
+    value, and the reason."""
+    derived = servers_call(staging_api, license_key, {})
+    assert derived.get("humanconfidence") is None, derived
+    reason = derived.get("humanconfidencenullreason")
+    assert isinstance(reason, str) and reason.strip(), derived
 
 
 @pytest.mark.staging
