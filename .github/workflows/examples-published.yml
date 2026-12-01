@@ -97,13 +97,13 @@ jobs:
         with:
           python-version: '3.14'
 
-      # The free data files, from the assets common-ci fetches and keeps in
-      # the Actions cache for the day, so nothing follows the links here.
-      - name: Fetch the free data files
+      # The free data files, from the one shared copy that common-ci's
+      # Nightly Shared Assets workflow downloads each day, so nothing follows
+      # the links here.
+      - name: Restore the free data files
         if: steps.keys.outputs.run == 'true'
         uses: 51Degrees/common-ci/actions/fetch-assets@main
         with:
-          cache: 'true'
           assets: |
             51Degrees-LiteV4.1.hash
             20000 Evidence Records.yml
@@ -111,15 +111,14 @@ jobs:
             51Degrees-LiteIpiV41.ipi
 
       # The Device Detection tests of the data file update example serve a
-      # copy of the TAC data file. It comes from the Distributor with the
-      # data license, which common-ci's fetch reads as
-      # _51DEGREES_LICENSE_KEY and fails without. The file is licensed, so
-      # it is not kept in the Actions cache.
-      - name: Fetch the TAC data file
+      # copy of the TAC data file. It comes from the same shared copy,
+      # decrypted with CACHE_ENCRYPTION_KEY, which common-ci's step reads
+      # from this step's environment. Nothing here keeps it.
+      - name: Restore the TAC data file
         if: steps.keys.outputs.run == 'true'
         uses: 51Degrees/common-ci/actions/fetch-assets@main
         env:
-          _51DEGREES_LICENSE_KEY: ${{ secrets.LICENSE_KEY_V4TAC_IPIV4ENTERPRISE }}
+          CACHE_ENCRYPTION_KEY: ${{ secrets.CACHE_ENCRYPTION_KEY }}
         with:
           assets: TAC-HashV41.hash
 

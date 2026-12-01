@@ -1,7 +1,8 @@
 # Tests that .github/workflows/free-threaded-python.yml takes the free Lite
-# data files from the assets common-ci fetches for each run, in one job, and
-# that the jobs that test restore them from that job's cache, rather than any
-# job downloading them from the links in the data submodule.
+# data files from the one shared copy that common-ci's Nightly Shared Assets
+# workflow downloads each day, restored in each job that tests by common-ci's
+# fetch-assets step, rather than any job downloading them from the links in
+# the data submodule or keeping them in this repository's Actions cache.
 # The workflow is read as text, as the runners have no YAML module.
 
 BeforeAll {
@@ -52,10 +53,10 @@ BeforeAll {
         }
     }
 
-    $script:Fetching = @($script:Jobs.Keys | Where-Object {
-            ($script:Jobs[$_] -join "`n") -match 'uses:\s*\S*prefetch_assets' })
     $script:Testing = @($script:Jobs.Keys | Where-Object {
             ($script:Jobs[$_] -join "`n") -match 'pytest' })
+    $script:FreeFiles = @('51Degrees-LiteV4.1.hash', '20000 Evidence Records.yml',
+        '51Degrees-IPIV4AsnIpiV41.ipi', '51Degrees-LiteIpiV41.ipi')
 }
 
 Describe 'free-threaded-python.yml' {
@@ -63,73 +64,32 @@ Describe 'free-threaded-python.yml' {
         $script:Text | Should -Not -Match 'get-data-files'
     }
 
-    It 'finds or fetches the assets in one job only' {
-        $script:Fetching.Count | Should -Be 1
-    }
-
-    It 'names that job Configure, so every product''s assets are fetched' {
-        # ci/fetch-assets.ps1 fetches every product's assets only in a job of
-        # that name, and the cache it fills is shared with the other
-        # workflows.
-        $script:Fetching[0] | Should -BeExactly 'Configure'
-        Get-Content -Raw (Join-Path $PSScriptRoot 'fetch-assets.ps1') |
-            Should -Match "GITHUB_JOB\s+-eq\s+'Configure'"
-    }
-
-    It 'fetches with common-ci''s action, run from common-ci''s checkout' {
-        $job = $script:Fetching[0]
-        $prefetch = @(Get-Step $job './.github/actions/prefetch_assets')
-        $prefetch.Count | Should -Be 1
-        Get-Value $prefetch[0] 'id' | Should -Not -BeNullOrEmpty
-        Get-Value $prefetch[0] 'license-key' | Should -Not -BeNullOrEmpty
-        $checkouts = @(Get-Step $job 'actions/checkout')
-        @($checkouts | Where-Object {
-                (Get-Value $_ 'repository') -eq '51Degrees/common-ci' -and
-                -not (Get-Value $_ 'path') }).Count | Should -Be 1
-        $own = @($checkouts | Where-Object { -not (Get-Value $_ 'repository') })
-        $own.Count | Should -Be 1
-        Get-Value $own[0] 'path' | Should -Be (Get-Value $prefetch[0] 'repo')
-        Get-Value $own[0] 'submodules' | Should -Be 'recursive'
+    It 'keeps nothing in the Actions cache and runs no prefetch' {
+        $script:Text | Should -Not -Match 'actions/cache|prefetch_assets'
     }
 
     It 'hands no step every secret, so GitHub does not hold its runs' {
         # GitHub holds each run of a workflow that hands every secret to a
         # step for approval, and the run never starts on its own.
         $script:Text | Should -Not -Match 'toJSON\(\s*secrets\s*\)'
-        $prefetch = @(Get-Step $script:Fetching[0] './.github/actions/prefetch_assets')
-        Get-Value $prefetch[0] 'secrets' | Should -BeExactly "'{}'"
     }
 
-    It 'gives the cache key to the jobs that test' {
-        $job = $script:Fetching[0]
-        $id = Get-Value (@(Get-Step $job './.github/actions/prefetch_assets')[0]) 'id'
-        ($script:Jobs[$job] -join "`n") | Should -Match (
-            '\n    outputs:\s*\n\s+key:\s*' +
-            [regex]::Escape('${{ steps.' + $id + '.outputs.cache-key }}'))
-    }
-
-    It 'never fetches in a job that runs the tests' {
+    It 'restores the free files from the shared copy in each job that runs the tests' {
         $script:Testing.Count | Should -BeGreaterThan 0
-        foreach ($job in $script:Testing) {
-            $script:Fetching | Should -Not -Contain $job
-        }
-    }
-
-    It 'restores the assets in each job that runs the tests, as prefetch_assets saves them' {
-        $job = $script:Fetching[0]
         foreach ($testing in $script:Testing) {
-            $text = $script:Jobs[$testing] -join "`n"
-            $text | Should -Match "\n    needs:\s*\[?\s*$([regex]::Escape($job))\b"
-            $restore = @(Get-Step $testing 'actions/cache/restore')
+            $restore = @(Get-Step $testing '51Degrees/common-ci/actions/fetch-assets')
             $restore.Count | Should -Be 1
-            Get-Value $restore[0] 'path' | Should -Be 'assets'
-            Get-Value $restore[0] 'key' |
-                Should -Be ('${{ needs.' + $job + '.outputs.key }}')
-            Get-Value $restore[0] 'fail-on-cache-miss' | Should -Be 'true'
-            Get-Value $restore[0] 'enableCrossOsArchive' | Should -Be 'true'
+            $text = $restore[0] -join "`n"
+            foreach ($file in $script:FreeFiles) {
+                $text | Should -Match "(?m)^\s+$([regex]::Escape($file))\s*$"
+            }
+            # The free files need no key, and nothing is downloaded or kept.
+            $text | Should -Not -Match 'encryption-key|cache:|lazy:'
+            $jobText = $script:Jobs[$testing] -join "`n"
+            $jobText.IndexOf('common-ci/actions/fetch-assets') |
+                Should -BeLessThan $jobText.IndexOf('- name: Put the free data files where the tests look for them')
         }
     }
-
     It 'puts each free data file the tests use in place from the assets' {
         foreach ($testing in $script:Testing) {
             $text = $script:Jobs[$testing] -join "`n"
