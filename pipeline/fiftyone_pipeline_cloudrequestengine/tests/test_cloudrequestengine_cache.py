@@ -24,7 +24,8 @@
 A cache never stores or serves a Cloud Request Engine response made for one
 visitor. That is a response holding a 51Did, being a top-level member named
 fodid in any case, a sealed Human Confidence result, or the browser tests'
-script.
+script, and a response to a request carrying a session id, a sequence, a JA4
+or HTTP/2 settings, under any prefix in any letter case.
 """
 
 import json
@@ -46,6 +47,17 @@ SEALED = "3z|q7Lx0aB-mN2vR8sT4uW6yZ1cE5gI9kO"
 
 # The browser tests' script the page runs.
 SCRIPT = "(function(){/* the browser tests */})();"
+
+# The values that make a request one made for one visitor, by the name the
+# cloud service gets each under. The service lists none of them among its
+# evidence keys, so a request carrying one has the same cache key as one
+# carrying only the User-Agent.
+PER_VISITOR_VALUES = {
+    "session-id": "6f0c1a52-3d4e-4b8a-9c27-5e1f0a3b7d64",
+    "sequence": "2",
+    "ja4": "t13d1516h2_8daaf6152771_02713d6af862",
+    "h2": "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p",
+}
 
 
 def human_confidence(value, source):
@@ -102,12 +114,15 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
         self.addCleanup(pipeline.close)
         return engine, pipeline
 
-    def answer_for(self, pipeline):
-        """One request through the pipeline. Gives the response text the
-        request ended with."""
+    def answer_for(self, pipeline, extra=()):
+        """One request through the pipeline, with the evidence in extra
+        beside the User-Agent. Gives the response text the request ended
+        with."""
 
         data = pipeline.create_flowdata()
         data.evidence.add("query.User-Agent", "iPhone")
+        for key, value in extra:
+            data.evidence.add(key, value)
         data.process()
         return data.get("cloud").get("cloud")
 
@@ -248,3 +263,54 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
                 "browsertestsjavascript": value,
                 "browsertestsjavascriptnullreason": "Not covered."}})
             self.assertEqual(1, self.requests_for(answer), repr(value))
+
+    def assert_sent_and_never_cached(self, name, keys):
+        """A request carrying the value PER_VISITOR_VALUES gives for name,
+        under each of the keys in turn and with no other value made for one
+        visitor, goes to the cloud service carrying it. The request is not
+        answered from a cache that holds an entry for its evidence, and its
+        answer is not stored, so the same request again goes to the cloud
+        service too."""
+
+        value = PER_VISITOR_VALUES[name]
+        answer = json.dumps({"device": {"ismobile": False}})
+        for key in keys:
+            with self.subTest(key=key):
+                extra = ((key, value),)
+
+                client = CountingClient(answer)
+                cache = AlwaysHitCache()
+                engine, pipeline = self.pipeline_for(client, cache)
+                cache.entry = AspectDataDictionary(engine, {
+                    "cloud": json.dumps({"device": {"ismobile": True}})})
+                self.assertEqual(answer, self.answer_for(pipeline, extra))
+                self.assertEqual(1, client.data_requests)
+                body = [content for (_, url, content) in client.requests
+                        if "resource_key.json" in url][0]
+                self.assertEqual(value, body[key.partition(".")[2]])
+                self.assertEqual(
+                    {name},
+                    {sent.lower() for sent in body} & set(PER_VISITOR_VALUES))
+
+                client = CountingClient(answer)
+                cache = BasicDictionaryCache()
+                _, pipeline = self.pipeline_for(client, cache)
+                for _ in range(2):
+                    self.assertEqual(
+                        answer, self.answer_for(pipeline, extra))
+                self.assertEqual(2, client.data_requests)
+                self.assertEqual({}, cache.cache)
+
+    def test_a_session_id_alone_is_sent_and_never_cached(self):
+        self.assert_sent_and_never_cached(
+            "session-id", ("query.session-id", "cookie.Session-Id"))
+
+    def test_a_sequence_alone_is_sent_and_never_cached(self):
+        self.assert_sent_and_never_cached(
+            "sequence", ("query.sequence", "header.SEQUENCE"))
+
+    def test_a_ja4_alone_is_sent_and_never_cached(self):
+        self.assert_sent_and_never_cached("ja4", ("query.ja4", "header.JA4"))
+
+    def test_http2_settings_alone_are_sent_and_never_cached(self):
+        self.assert_sent_and_never_cached("h2", ("query.h2", "server.H2"))
