@@ -19,10 +19,6 @@
 # in the end user terms of the application under an appropriate heading,
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
-
-# The key the web integration gives the web request itself, which the usage
-# sharing element reads. No element uses it as evidence, so filter() always
-# sets it aside, whatever the elements' filters accept.
 HTTP_REQUEST_KEY = "server.http-request"
 
 

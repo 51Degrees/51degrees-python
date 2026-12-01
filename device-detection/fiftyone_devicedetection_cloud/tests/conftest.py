@@ -20,10 +20,6 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
-# The marker that keeps the live cloud tests out of the unit test run, which
-# device-detection/ci/run-unit-tests.ps1 deselects. The tests against fixed
-# cloud responses carry no marker, so they run in both steps.
-
 
 def pytest_configure(config):
     config.addinivalue_line(

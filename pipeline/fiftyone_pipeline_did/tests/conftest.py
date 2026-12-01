@@ -20,12 +20,6 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
-# The markers that keep the live cloud tests out of the unit test run.
-# pipeline/ci/run-unit-tests.ps1 deselects "live", and
-# pipeline/ci/run-integration-tests.ps1 runs "live and not tier", because no
-# key for another tier reaches it. The Cloud 51Did workflow runs the tier
-# tests with the Basic key.
-
 
 def pytest_configure(config):
     config.addinivalue_line(

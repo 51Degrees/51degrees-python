@@ -19,11 +19,6 @@
 # in the end user terms of the application under an appropriate heading,
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
-
-# Example IP addresses to use as evidence. The cloud engine expects the
-# address under "query.client-ip-51d", the on-premise engine accepts
-# "query.client-ip" or "server.client-ip" (and other parseable evidence).
-# These values mirror the .NET examples' ExampleUtils.EvidenceValues.
 EVIDENCE_VALUES = [
         # An IPv4 address.
         { "query.client-ip": "116.154.188.222" },
