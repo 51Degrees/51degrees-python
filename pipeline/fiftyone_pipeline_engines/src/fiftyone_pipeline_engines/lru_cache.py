@@ -33,6 +33,11 @@ class LRUEngineCache(DataKeyedCache):
     one thread at a time reads or writes the cache, which lets requests
     processed on several threads share it.
     """
+
+    # Held only while a cache makes its own lock, for a subclass whose
+    # constructor sets the cache without calling this constructor.
+    _making_lock = threading.Lock()
+
     def __init__(self, size = 1000):
         """!
         Constructor for LRUCache
@@ -43,12 +48,25 @@ class LRUEngineCache(DataKeyedCache):
         self.cache = LRUCache(maxsize=size)
         self._lock = threading.Lock()
 
+    def _get_lock(self):
+
+        # A subclass may not have called the constructor, so the lock is
+        # made on first use, once, however many threads ask at the same time.
+        lock = getattr(self, "_lock", None)
+        if lock is None:
+            with LRUEngineCache._making_lock:
+                lock = getattr(self, "_lock", None)
+                if lock is None:
+                    lock = threading.Lock()
+                    self._lock = lock
+        return lock
+
     def get_cache_value (self, cache_key):
 
-        with self._lock:
+        with self._get_lock():
             return self.cache.get(cache_key)
 
     def set_cache_value(self, key, value):
 
-        with self._lock:
+        with self._get_lock():
             self.cache[key] = value
