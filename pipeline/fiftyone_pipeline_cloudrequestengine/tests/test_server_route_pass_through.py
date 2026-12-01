@@ -33,11 +33,15 @@ import re
 import unittest
 import warnings
 from unittest import mock
+from urllib.parse import parse_qs
 
+import requests
 from flask import Flask, request
+from requests.adapters import HTTPAdapter
 
 from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import \
     CloudRequestEngine
+from fiftyone_pipeline_cloudrequestengine.requestclient import RequestClient
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_pipeline_core import web
 from fiftyone_pipeline_core.web import javascript_response, json_response
@@ -57,15 +61,50 @@ VISITOR_H2 = "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p"
 
 # Browser test answers are sent under a name that starts 51D_ and changes
 # with each script, and their value starts with a schema and a bar. Real
-# answers are long, so one here is too.
+# answers are long, so one here is too. Both values carry the characters a
+# form body encodes, being +, %, =, a space and characters outside ASCII,
+# so the tests show each one reaches the cloud unchanged.
 ANSWER_NAME = "51D_k3Jq9xT"
-ANSWER_VALUE = "3z|" + "aB0-_" * 12000
+ANSWER_VALUE = "3z|a+b%2Bc=d eé€|" + "aB0-_" * 12000
 # A value a snippet stored as a cookie, which the script does not post.
 COOKIE_NAME = "51D_Pos_m8Rt"
-COOKIE_VALUE = "3|cookie-answer"
+COOKIE_VALUE = "3|cookie+answer%2B=x yé€"
+
+# The content type of a form body, which the cloud service reads as UTF-8.
+FORM_CONTENT_TYPE = "application/x-www-form-urlencoded"
 
 SESSION_ID = re.compile(r'var sessionId = "([^"]*)";')
 SEQUENCE = re.compile(r"var sequence = ([0-9]+);")
+
+
+class WireClient(MockRequestClient):
+    """Answers as MockRequestClient does, and also gives every request to
+    RequestClient, the client the engine uses by default, with the network
+    replaced, keeping the URL, the content type and the body it would have
+    sent."""
+
+    def __init__(self):
+        super(WireClient, self).__init__()
+        self.sent = []
+
+    def request(self, type, url, content, originHeader):
+        answer = super(WireClient, self).request(
+            type, url, content, originHeader)
+
+        def send(adapter, prepared, **kwargs):
+            self.sent.append((prepared.url,
+                              prepared.headers.get("Content-Type"),
+                              prepared.body))
+            response = requests.Response()
+            response.status_code = answer.status_code
+            response._content = answer.content
+            response.url = prepared.url
+            response.request = prepared
+            return response
+
+        with mock.patch.object(HTTPAdapter, "send", send):
+            RequestClient().request(type, url, content, originHeader)
+        return answer
 
 
 def make_app(engine, supply_connection):
@@ -110,7 +149,7 @@ def make_app(engine, supply_connection):
 class ServerRoutePassThroughTests(unittest.TestCase):
 
     def setUp(self):
-        self.http = MockRequestClient()
+        self.http = WireClient()
         self.engine = CloudRequestEngine({
             "resource_key": "resource_key",
             "http_client": self.http,
@@ -120,6 +159,29 @@ class ServerRoutePassThroughTests(unittest.TestCase):
         """The body of every data request the engine made, in order."""
         return [content for (_, url, content) in self.http.requests
                 if "resource_key.json" in url]
+
+    def wire_bodies(self):
+        """The body RequestClient would have sent with every data request,
+        in order, as the text that goes on the wire. Each is checked to be
+        a form body, which the cloud service reads as UTF-8."""
+
+        bodies = []
+        for url, content_type, body in self.http.sent:
+            if "resource_key.json" in url:
+                self.assertEqual(FORM_CONTENT_TYPE, content_type)
+                self.assertIsInstance(body, str)
+                # Every character outside ASCII is percent encoded.
+                self.assertTrue(body.isascii())
+                bodies.append(body)
+        return bodies
+
+    @staticmethod
+    def read_form(body):
+        """A form body read as the cloud service reads it, as each name with
+        every value it was given."""
+
+        return parse_qs(body, keep_blank_values=True, strict_parsing=True,
+                        encoding="utf-8", errors="strict")
 
     def script_values(self, response):
         """The session id and the sequence the script was written with."""
@@ -155,7 +217,9 @@ class ServerRoutePassThroughTests(unittest.TestCase):
     def test_session_id_sequence_and_answers_reach_the_cloud(self):
         """Every iteration sends the cloud the session id the script was
         written with, a sequence one more than the iteration before, and
-        the answers the page posted and stored as cookies, unchanged."""
+        the answers the page posted and stored as cookies, unchanged. That
+        is checked in the body RequestClient would send, which the cloud
+        service reads back to the values the page gave."""
 
         session_id = self.run_iterations(make_app(self.engine, False))
         bodies = self.data_requests()
@@ -171,6 +235,24 @@ class ServerRoutePassThroughTests(unittest.TestCase):
             self.assertEqual(ANSWER_VALUE, body[ANSWER_NAME])
             self.assertEqual(COOKIE_VALUE, body[COOKIE_NAME])
         self.assertNotIn(ANSWER_NAME, bodies[0])
+
+        sent = self.wire_bodies()
+        self.assertEqual(3, len(sent))
+        for body in sent[1:]:
+            form = self.read_form(body)
+            self.assertEqual([ANSWER_VALUE], form[ANSWER_NAME])
+            self.assertEqual([COOKIE_VALUE], form[COOKIE_NAME])
+            self.assertEqual([session_id], form["session-id"])
+            # The form encoding of each value, with + as %2B, % as %25, =
+            # as %3D, a space as + and each byte of the UTF-8 of a
+            # character outside ASCII percent encoded.
+            self.assertIn(
+                ANSWER_NAME + "=3z%7Ca%2Bb%252Bc%3Dd+e%C3%A9%E2%82%AC%7CaB0",
+                body)
+            self.assertIn(
+                COOKIE_NAME + "=3%7Ccookie%2Banswer%252B%3Dx+y%C3%A9%E2%82%AC",
+                body)
+        self.assertNotIn(ANSWER_NAME, self.read_form(sent[0]))
 
     def test_the_server_supplies_the_visitors_connection(self):
         """A server supplies the visitor's IP address, JA4 and H2 as query
