@@ -104,8 +104,13 @@ class CachedElementDataTests(unittest.TestCase):
         with process(pipeline, "first") as flowdata:
             first = flowdata.pooled
         with process(pipeline, "second") as flowdata:
-            self.assertIs(first, flowdata.pooled)
+            self.assertIsNot(first, flowdata.pooled)
             self.assertEqual("second", flowdata.pooled.get("name"))
+            # The reference kept from the first request refuses reads
+            # rather than reading the second request's values.
+            with self.assertRaises(Exception) as caught:
+                first.get("name")
+            self.assertIn("has been closed", str(caught.exception))
 
 
 if __name__ == "__main__":

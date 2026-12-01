@@ -32,6 +32,7 @@ from unittest import mock
 
 from fiftyone_devicedetection_onpremise.devicedetection_onpremise import \
     DeviceDetectionOnPremise
+from fiftyone_devicedetection_onpremise.constants import RESULTS_CLOSED
 from fiftyone_devicedetection_onpremise.swig_data import SwigData
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 
@@ -82,9 +83,15 @@ class ElementDataPoolTests(unittest.TestCase):
             first = flowdata.device
             self.assertTrue(first.ismobile.value())
         with self.process(DESKTOP) as flowdata:
-            self.assertIs(first, flowdata.device)
+            self.assertIsNot(first, flowdata.device)
             self.assertFalse(flowdata.device.ismobile.value())
             self.assertEqual({}, flowdata.errors)
+            # The reference kept from the first request raises, as it did
+            # before the data was pooled, rather than reading this
+            # request's results.
+            with self.assertRaises(Exception) as caught:
+                first.get("ismobile")
+            self.assertEqual(RESULTS_CLOSED, str(caught.exception))
 
 
 if __name__ == "__main__":

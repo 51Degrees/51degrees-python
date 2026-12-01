@@ -31,7 +31,9 @@ class RequestClient:
     Sends the cloud request engine's requests with the requests library.
     A request waits at most its timeout to connect, and at most that long
     again for each part of the answer, so a cloud service that takes the
-    connection and never answers cannot hold the caller.
+    connection and never answers cannot hold the caller. A redirect is
+    never followed, whatever credential the request carries. Its answer is
+    given back as it is, and the engine reads it as a failure.
     """
 
     # The timeout of a subclass whose constructor does not call this one.
@@ -61,4 +63,4 @@ class RequestClient:
             timeout_seconds = self.timeout_seconds
         return requests.request(
             type, url, data=content, headers={"Origin": originHeader},
-            timeout=timeout_seconds)
+            timeout=timeout_seconds, allow_redirects=False)

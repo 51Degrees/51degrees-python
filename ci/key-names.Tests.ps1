@@ -18,6 +18,8 @@
 # RESOURCE_KEY_BESPOKE_STAGING, an organization secret, is a Bespoke key it
 # knows. Only the Cloud Human Confidence workflow sets them, for the tests
 # marked staging, which check what the production cloud does not serve yet.
+# The Cloud 51Did workflow gives CLOUD_STAGING_ENDPOINT as
+# _51DEGREES_CLOUD_ENDPOINT, as its tests check what the staging cloud does.
 
 BeforeDiscovery {
     $script:DiscoveryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -31,7 +33,8 @@ BeforeAll {
     $script:Saved = @(
         '_51DEGREES_RESOURCE_KEY', '_51DEGREES_RESOURCE_KEY_BESPOKE',
         '_51DEGREES_LICENSE_KEY', 'TEMP', 'GITHUB_ENV',
-        'GITHUB_JOB', 'PYTEST_ADDOPTS')
+        'GITHUB_JOB', 'PYTEST_ADDOPTS', '_51DEGREES_IPI_PATH',
+        '_51DEGREES_DD_PATH')
 
     function New-TempFolder {
         $path = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
@@ -123,7 +126,7 @@ foreach ($asset in $Assets) { Set-Content -LiteralPath "assets/$asset" '' }
         @($python + @(Get-StepScript 'cloud-human-confidence.yml' 'Human Confidence tests against the staging cloud')) |
             Set-Content $stepFile
         $all = 'CLOUD_STAGING_ENDPOINT', 'RESOURCE_KEY_BESPOKE_STAGING',
-            '_51DEGREES_RESOURCE_KEY_BASIC'
+            '_51DEGREES_RESOURCE_KEY_BASIC', '_51DEGREES_LICENSE_KEY'
         $saved = @{}
         foreach ($name in $all) {
             $saved[$name] = [Environment]::GetEnvironmentVariable($name)
@@ -146,6 +149,7 @@ foreach ($asset in $Assets) { Set-Content -LiteralPath "assets/$asset" '' }
         CLOUD_STAGING_ENDPOINT = 'https://cloud.example.test/api/v4/'
         RESOURCE_KEY_BESPOKE_STAGING = 'staging-bespoke-key'
         _51DEGREES_RESOURCE_KEY_BASIC = 'basic-key'
+        _51DEGREES_LICENSE_KEY = 'bespoke-license-key'
     }
 
     # A junit report of the two staging tests, as pytest writes it.
@@ -301,9 +305,23 @@ Describe 'Keys under their _51DEGREES_ names' {
             @($calls.Others | Where-Object { $_ }) | Should -BeNullOrEmpty
         }
 
-        It 'asks common-ci for the Enterprise data file with no key or address, and points the tests at it, in ip-intelligence' {
+        It 'points the examples at the Lite data file it fetched, in device-detection' {
+            $repoName = New-ProductRepo 'device-detection' 'fetch-assets.ps1'
+            Push-Location $script:CommonCi
+            try {
+                & (Join-Path $repoName 'ci' 'fetch-assets.ps1')
+            } finally {
+                Pop-Location
+            }
+
+            # common-ci runs the tests in the same process as the script, so
+            # the variable is set in this process.
+            $env:_51DEGREES_DD_PATH | Should -Be (Join-Path $script:CommonCi 'assets' '51Degrees-LiteV4.1.hash')
+            $env:_51DEGREES_DD_PATH | Should -Exist
+        }
+
+        It 'asks common-ci for the Enterprise data file with no key or address, in ip-intelligence' {
             $repoName = New-ProductRepo 'ip-intelligence' 'fetch-assets.ps1'
-            $env:GITHUB_ENV = Join-Path $script:CommonCi 'github.env'
             Push-Location $script:CommonCi
             try {
                 & (Join-Path $repoName 'ci' 'fetch-assets.ps1')
@@ -314,7 +332,39 @@ Describe 'Keys under their _51DEGREES_ names' {
             $calls = @(Get-Content -Raw (Join-Path $script:CommonCi 'fetch.json') | ConvertFrom-Json)
             $calls.Assets | Should -Contain '51Degrees-EnterpriseIpiV41.ipi'
             @($calls.Others | Where-Object { $_ }) | Should -BeNullOrEmpty
-            Get-Content $env:GITHUB_ENV | Should -Match '^_51DEGREES_IPI_PATH=.*51Degrees-EnterpriseIpiV41\.ipi$'
+        }
+
+        It 'points the tests at the Lite data file it fetched, in ip-intelligence' {
+            $repoName = New-ProductRepo 'ip-intelligence' 'fetch-assets.ps1'
+            Push-Location $script:CommonCi
+            try {
+                & (Join-Path $repoName 'ci' 'fetch-assets.ps1')
+            } finally {
+                Pop-Location
+            }
+
+            # The tests and examples accept the Lite file, so they use it.
+            # common-ci runs the tests in the same process as the script, so
+            # the variable is set in this process, to the file it fetched.
+            $calls = @(Get-Content -Raw (Join-Path $script:CommonCi 'fetch.json') | ConvertFrom-Json)
+            $calls.Assets | Should -Contain '51Degrees-LiteIpiV41.ipi'
+            $env:_51DEGREES_IPI_PATH | Should -Be (Join-Path $script:CommonCi 'assets' '51Degrees-LiteIpiV41.ipi')
+            $env:_51DEGREES_IPI_PATH | Should -Exist
+        }
+
+        It 'fetches the device detection Lite data file for the mixed examples, and points them at it, in ip-intelligence' {
+            $repoName = New-ProductRepo 'ip-intelligence' 'fetch-assets.ps1'
+            Push-Location $script:CommonCi
+            try {
+                & (Join-Path $repoName 'ci' 'fetch-assets.ps1')
+            } finally {
+                Pop-Location
+            }
+
+            $calls = @(Get-Content -Raw (Join-Path $script:CommonCi 'fetch.json') | ConvertFrom-Json)
+            $calls.Assets | Should -Contain '51Degrees-LiteV4.1.hash'
+            $env:_51DEGREES_DD_PATH | Should -Be (Join-Path $script:CommonCi 'assets' '51Degrees-LiteV4.1.hash')
+            $env:_51DEGREES_DD_PATH | Should -Exist
         }
     }
 
@@ -483,9 +533,8 @@ Describe 'Keys under their _51DEGREES_ names' {
         }
 
         # Only the workflow that runs the tests marked staging sets the
-        # staging names, so no other workflow's tests call the staging cloud.
+        # staging key, so no other workflow's tests use it.
         It 'are given <Variable> from the organization <Kind> of the same name by the Cloud Human Confidence workflow alone' -ForEach @(
-            @{ Variable = 'CLOUD_STAGING_ENDPOINT'; Kind = 'variable'; Context = 'vars' }
             @{ Variable = 'RESOURCE_KEY_BESPOKE_STAGING'; Kind = 'secret'; Context = 'secrets' }
         ) {
             $lines = @(Get-ChildItem (Join-Path $script:Root '.github/workflows') -Include *.yml, *.yaml -Recurse |
@@ -499,6 +548,29 @@ Describe 'Keys under their _51DEGREES_ names' {
             $given[0] | Should -Match ":\s*$Variable\s*:\s*\$\{\{\s*$Context\.$Variable\s*\}\}\s*$"
         }
 
+        # The Cloud Human Confidence workflow gives the staging cloud under
+        # its own name, and the Cloud 51Did workflow gives it as
+        # _51DEGREES_CLOUD_ENDPOINT, the name the 51Did client reads. No
+        # other workflow's tests call the staging cloud.
+        It 'are given CLOUD_STAGING_ENDPOINT from the organization variable by the Cloud Human Confidence and Cloud 51Did workflows alone' {
+            $lines = @(Get-ChildItem (Join-Path $script:Root '.github/workflows') -Include *.yml, *.yaml -Recurse |
+                Select-String -Pattern '\bCLOUD_STAGING_ENDPOINT\b' |
+                Where-Object { $_.Line.Trim() -notmatch '^#' } |
+                ForEach-Object { "$($_.Filename):$($_.LineNumber): $($_.Line.Trim())" })
+            $lines | Where-Object {
+                $_ -notmatch '^(cloud-human-confidence|cloud-51did)\.yml:'
+            } | Should -BeNullOrEmpty
+            $given = @($lines | Where-Object { $_ -match ':\s*CLOUD_STAGING_ENDPOINT\s*:' })
+            $given.Count | Should -Be 1
+            $given[0] | Should -Match '^cloud-human-confidence\.yml:.*:\s*CLOUD_STAGING_ENDPOINT\s*:\s*\$\{\{\s*vars\.CLOUD_STAGING_ENDPOINT\s*\}\}\s*$'
+            $endpoint = @($lines | Where-Object {
+                $_ -match '^cloud-51did\.yml:' -and $_ -match '\$\{\{' })
+            $endpoint.Count | Should -BeGreaterThan 0
+            $endpoint | Where-Object {
+                $_ -notmatch ':\s*_51DEGREES_CLOUD_ENDPOINT\s*:\s*\$\{\{\s*vars\.CLOUD_STAGING_ENDPOINT\s*\}\}\s*$'
+            } | Should -BeNullOrEmpty
+        }
+
         It 'read the staging cloud and its key from CLOUD_STAGING_ENDPOINT and RESOURCE_KEY_BESPOKE_STAGING in the Human Confidence live test' {
             $text = Get-Content -Raw (Join-Path $script:Root 'pipeline/fiftyone_pipeline_cloudrequestengine/examples/tests/test_cloud_humanconfidence_web.py')
             $text | Should -Match '"CLOUD_STAGING_ENDPOINT"'
@@ -510,6 +582,7 @@ Describe 'Keys under their _51DEGREES_ names' {
             @{ Missing = 'CLOUD_STAGING_ENDPOINT' }
             @{ Missing = 'RESOURCE_KEY_BESPOKE_STAGING' }
             @{ Missing = '_51DEGREES_RESOURCE_KEY_BASIC' }
+            @{ Missing = '_51DEGREES_LICENSE_KEY' }
         ) {
             $names = $script:StagingNames.Clone()
             $names[$Missing] = $null

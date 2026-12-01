@@ -74,9 +74,12 @@ class ElementDataDictionary(ElementData):
 
         @rtype: dict
         @return: Returns a dictionary of items in an ElementData
+        @raise Exception: when the FlowData has been closed and the data
+        has gone back to its FlowElement's pool
 
         """
 
+        self._check_readable("as_dictionary")
         return self.contents
 
     def get_internal(self, key):
