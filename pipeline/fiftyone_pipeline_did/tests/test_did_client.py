@@ -23,12 +23,14 @@
 import asyncio
 import base64
 import json
+import logging
 import os
 import struct
 import threading
 import unittest
 import urllib.error
 import urllib.parse
+import urllib.request
 import warnings
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -37,6 +39,7 @@ from owid import Crypto, Version
 
 from fiftyone_pipeline_did import (
     DEFAULT_ENDPOINT,
+    CloudVerification,
     ContextResult,
     DidArgumentError,
     DidClient,
@@ -45,9 +48,12 @@ from fiftyone_pipeline_did import (
     FactorResult,
     FodId,
     FodIdParseStatus,
+    HumanConfidenceValue,
+    NO_HUMAN_CONFIDENCE_REASON,
     OwidError,
     PublicKeyEntry,
     RedeemResult,
+    RedeemStatus,
     SignatureReason,
     SignatureResult,
 )
@@ -58,6 +64,7 @@ from fiftyone_pipeline_did.did_client import (
 # build payloads byte by byte, so they read it from the private module, as
 # https://github.com/51Degrees/specifications/blob/main/did-specification/package-surface.md
 # says the package's own tests may.
+from fiftyone_pipeline_did import _layout
 from fiftyone_pipeline_did._layout import (
     MATCH_KEY_LENGTH,
     MATCH_KEY_OFFSET,
@@ -79,6 +86,7 @@ from .envelope import (
     signed_fod_id,
     since_of,
 )
+from .redirect_servers import RedirectServers
 
 RESOURCE = "AQAAAAAAAAA-resource"
 LICENCE = "licence-key-value"
@@ -173,34 +181,17 @@ class ClientConstructionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             DidClient(None)
 
-    # The two names of the endpoint environment variable, written out so
-    # that these tests pin the names themselves. The old one is still read
-    # when the new one is not set.
+    # The name of the endpoint environment variable, written out so that
+    # these tests pin the name itself.
     NEW_VARIABLE = "_51DEGREES_CLOUD_ENDPOINT"
-    OLD_VARIABLE = "FOD_CLOUD_API_URL"
 
     def setUp(self):
-        # Each test starts with neither name set and with the old name not
-        # yet reported as deprecated, and what it sets is put back
-        # afterwards.
+        # Each test starts with the variable not set, and what it sets is
+        # put back afterwards.
         environment = mock.patch.dict(os.environ)
         environment.start()
         self.addCleanup(environment.stop)
         os.environ.pop(self.NEW_VARIABLE, None)
-        os.environ.pop(self.OLD_VARIABLE, None)
-        reported = mock.patch.object(
-            did_client, "_old_endpoint_reported", False)
-        reported.start()
-        self.addCleanup(reported.stop)
-
-    def old_name_reports(self, caught):
-        """The warnings in a recorded list that say the old endpoint
-        variable is deprecated and name the one that replaces it."""
-        return [
-            warning for warning in caught
-            if issubclass(warning.category, FutureWarning)
-            and self.OLD_VARIABLE in str(warning.message)
-            and self.NEW_VARIABLE in str(warning.message)]
 
     def test_endpoint_defaults_to_the_public_cloud(self):
         self.assertEqual(DEFAULT_ENDPOINT, DidClient(RESOURCE).endpoint)
@@ -210,95 +201,207 @@ class ClientConstructionTests(unittest.TestCase):
         self.assertEqual("https://private.example/api/v4/",
                          DidClient(RESOURCE).endpoint)
 
-    def test_endpoint_read_from_the_old_variable(self):
-        os.environ[self.OLD_VARIABLE] = "https://old.example/api/v4"
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", FutureWarning)
-            client = DidClient(RESOURCE)
-        self.assertEqual("https://old.example/api/v4/", client.endpoint)
-
-    def test_old_variable_read_when_the_new_one_is_empty(self):
-        os.environ[self.NEW_VARIABLE] = ""
-        os.environ[self.OLD_VARIABLE] = "https://old.example/api/v4"
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", FutureWarning)
-            client = DidClient(RESOURCE)
-        self.assertEqual("https://old.example/api/v4/", client.endpoint)
-
-    def test_empty_old_variable_gives_the_public_cloud(self):
-        os.environ[self.OLD_VARIABLE] = ""
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            client = DidClient(RESOURCE)
-        self.assertEqual(DEFAULT_ENDPOINT, client.endpoint)
-        self.assertEqual([], self.old_name_reports(caught))
-
-    def test_new_variable_wins_over_the_old_one(self):
-        os.environ[self.NEW_VARIABLE] = "https://private.example/api/v4"
-        os.environ[self.OLD_VARIABLE] = "https://old.example/api/v4"
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            client = DidClient(RESOURCE)
-        self.assertEqual("https://private.example/api/v4/", client.endpoint)
-        # The old name was not used, so it is not reported.
-        self.assertEqual([], self.old_name_reports(caught))
-
-    def test_old_variable_is_reported_as_deprecated_once(self):
-        os.environ[self.OLD_VARIABLE] = "https://old.example/api/v4"
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            first = DidClient(RESOURCE)
-            second = DidClient(RESOURCE)
-        self.assertEqual("https://old.example/api/v4/", first.endpoint)
-        self.assertEqual("https://old.example/api/v4/", second.endpoint)
-        self.assertEqual(1, len(self.old_name_reports(caught)))
-
     def test_endpoint_argument_wins_and_is_normalised(self):
         self.assertEqual(ENDPOINT, DidClient(
             RESOURCE, endpoint="https://cloud.example/api/v4").endpoint)
         self.assertEqual(ENDPOINT, DidClient(
             RESOURCE, endpoint="https://cloud.example/api/v4//").endpoint)
 
-    def test_endpoint_argument_wins_over_the_old_variable(self):
-        os.environ[self.OLD_VARIABLE] = "https://old.example/api/v4"
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            client = DidClient(RESOURCE, endpoint=ENDPOINT)
-        self.assertEqual(ENDPOINT, client.endpoint)
-        self.assertEqual([], self.old_name_reports(caught))
-
-    def test_old_constant_keeps_its_old_value(self):
-        # Code that passes ENDPOINT_VARIABLE to the environment has to keep
-        # reading the variable it read before.
-        self.assertEqual(self.OLD_VARIABLE, did_client.ENDPOINT_VARIABLE)
-
-    def test_old_constant_is_given_by_dir_and_a_star_import(self):
-        # The old constant is a plain attribute of the module, so every
-        # way of finding it still does.
-        self.assertIn("ENDPOINT_VARIABLE", dir(did_client))
+    def test_constant_holds_the_name(self):
         self.assertEqual(
-            self.OLD_VARIABLE, vars(did_client).get("ENDPOINT_VARIABLE"))
+            self.NEW_VARIABLE, did_client.CLOUD_ENDPOINT_VARIABLE)
+
+    def test_constant_is_given_by_a_star_import(self):
         names = {}
         exec("from fiftyone_pipeline_did.did_client import *", names)
-        self.assertEqual(self.OLD_VARIABLE, names.get("ENDPOINT_VARIABLE"))
         self.assertEqual(
             self.NEW_VARIABLE, names.get("CLOUD_ENDPOINT_VARIABLE"))
 
-    def test_client_reads_the_variable_the_old_constant_names(self):
-        # The client reads the old name through the constant, as it did
-        # before, so code that points the constant at another variable
-        # still decides what is read.
-        os.environ["ANOTHER_VARIABLE"] = "https://other.example/api/v4"
-        with mock.patch.object(
-                did_client, "ENDPOINT_VARIABLE", "ANOTHER_VARIABLE"):
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", FutureWarning)
-                client = DidClient(RESOURCE)
-        self.assertEqual("https://other.example/api/v4/", client.endpoint)
+    def test_one_constant_names_the_endpoint_variable(self):
+        named = [name for name in vars(did_client)
+                 if name.endswith("_VARIABLE")]
+        self.assertEqual(["CLOUD_ENDPOINT_VARIABLE"], named)
 
-    def test_new_constant_holds_the_new_name(self):
+
+#: The layout names the did_client module held, which it still gives with
+#: a warning until they are removed.
+DID_CLIENT_LAYOUT_NAMES = ("GUID_LENGTH", "HEADER_LENGTH", "MATCH_KEY_LENGTH")
+
+#: Every name a star import of the did_client module gives other than the
+#: layout names, being each name the module binds without a leading
+#: underscore, imported names included. A patch release removes none.
+DID_CLIENT_STAR_NAMES = (
+    "annotations",
+    "asyncio",
+    "inspect",
+    "json",
+    "os",
+    "re",
+    "threading",
+    "urllib",
+    "warnings",
+    "dataclass",
+    "datetime",
+    "timedelta",
+    "timezone",
+    "Enum",
+    "Any",
+    "Awaitable",
+    "Callable",
+    "Dict",
+    "List",
+    "Optional",
+    "Tuple",
+    "Union",
+    "Version",
+    "DATE_EPOCH",
+    "FodId",
+    "IdType",
+    "DEFAULT_ENDPOINT",
+    "CLOUD_ENDPOINT_VARIABLE",
+    "KEY_LIST_MAX_AGE",
+    "SUPPORTED_VERSION",
+    "DEFAULT_TIMEOUT",
+    "USER_AGENT",
+    "ContextResult",
+    "RedeemStatus",
+    "HumanConfidenceValue",
+    "SignatureResult",
+    "FactorResult",
+    "SignatureReason",
+    "DidClientError",
+    "DidArgumentError",
+    "DidNotSupportedError",
+    "PublicKeyEntry",
+    "SignatureCheck",
+    "CloudVerification",
+    "FactorValue",
+    "Transport",
+    "parse_iso8601",
+    "RedeemResult",
+    "DidClient",
+)
+
+#: What the warning for a layout name says about the name.
+NOT_SURFACE = "is not part of the package's surface"
+WILL_BE_REMOVED = "will be removed"
+
+
+def surface_warnings(caught):
+    """The recorded warnings that say a layout name is not part of the
+    package's surface."""
+    return [warning for warning in caught
+            if NOT_SURFACE in str(warning.message)]
+
+
+class DidClientLayoutNameTests(unittest.TestCase):
+    """The layout names the did_client module held. No 51Did package makes
+    the offsets or the lengths public, and a patch release keeps every
+    public name, so each name still reads, with a DeprecationWarning, and
+    the client itself never reads one that way."""
+
+    def setUp(self):
+        schedule = KeySchedule()
+        self.client = DidClient(
+            RESOURCE, endpoint=ENDPOINT,
+            transport=FakeTransport({"id/key/": (200, schedule.json())}))
+        self.date = schedule.start(1) + timedelta(days=2)
+        self.crypto = schedule.crypto(1)
+
+    def assert_layout_warning(self, caught, name):
+        """One warning was recorded for the name, a DeprecationWarning
+        saying the name is not part of the surface and will be removed,
+        and it points at the line in this file that read the name."""
+        found = surface_warnings(caught)
+        self.assertEqual(1, len(found), [str(w.message) for w in caught])
+        warning = found[0]
+        self.assertIs(DeprecationWarning, warning.category)
+        message = str(warning.message)
+        self.assertIn("fiftyone_pipeline_did.did_client." + name, message)
+        self.assertIn(WILL_BE_REMOVED, message)
         self.assertEqual(
-            self.NEW_VARIABLE, did_client.CLOUD_ENDPOINT_VARIABLE)
+            os.path.normcase(os.path.realpath(__file__)),
+            os.path.normcase(os.path.realpath(warning.filename)))
+
+    def test_each_name_warns_and_keeps_its_value(self):
+        for name in DID_CLIENT_LAYOUT_NAMES:
+            with self.subTest(name=name):
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    value = getattr(did_client, name)
+                self.assertEqual(getattr(_layout, name), value)
+                self.assert_layout_warning(caught, name)
+
+    def test_a_from_import_warns_and_keeps_its_value(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            from fiftyone_pipeline_did.did_client import (
+                HEADER_LENGTH as header_length)
+        self.assertEqual(_layout.HEADER_LENGTH, header_length)
+        self.assert_layout_warning(caught, "HEADER_LENGTH")
+
+    def test_the_module_holds_none_of_them(self):
+        # Only the private _layout module holds them, so dir(), vars() and
+        # the tools that list a module's names do not offer them.
+        for name in DID_CLIENT_LAYOUT_NAMES:
+            with self.subTest(name=name):
+                self.assertNotIn(name, vars(did_client))
+                self.assertNotIn(name, dir(did_client))
+
+    def star_import(self):
+        """The names a star import of the did_client module gives, and the
+        warnings recorded while it ran."""
+        names = {}
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            exec("from fiftyone_pipeline_did.did_client import *", names)
+        return names, caught
+
+    def test_a_star_import_brings_none_of_them(self):
+        names, caught = self.star_import()
+        self.assertEqual(
+            [], [name for name in DID_CLIENT_LAYOUT_NAMES if name in names])
+        self.assertEqual([], surface_warnings(caught))
+
+    def test_a_star_import_still_brings_every_other_name(self):
+        names, _ = self.star_import()
+        self.assertEqual(
+            [], [name for name in DID_CLIENT_STAR_NAMES if name not in names])
+        for name in DID_CLIENT_STAR_NAMES:
+            self.assertIs(getattr(did_client, name), names[name], name)
+
+    def test_a_name_it_never_held_is_still_missing(self):
+        # The fod_id module held these and the did_client module did not,
+        # so they gain no route here.
+        for name in ("FLAGS_OFFSET", "SUPPORTED_PAYLOAD_VERSION",
+                     "PAYLOAD_LENGTH", "NOT_A_NAME"):
+            with self.subTest(name=name):
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    with self.assertRaises(AttributeError):
+                        getattr(did_client, name)
+                self.assertEqual([], surface_warnings(caught))
+
+    def test_verifying_gives_no_warning(self):
+        # Before it verifies, the client checks that the payload is long
+        # enough for its type, so each of these passes through that check,
+        # and the last one fails it.
+        cases = (
+            (probabilistic_payload(), SignatureReason.VERIFIED),
+            (random_payload(), SignatureReason.VERIFIED),
+            (context_payload(), SignatureReason.VERIFIED),
+            (bytes([0b1100_0001, 0, 0, 0, 0]), SignatureReason.LENGTH),
+        )
+        reasons = []
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            for payload, _ in cases:
+                fod_id = signed_fod_id(
+                    self.crypto, payload=payload, date=self.date)
+                reasons.append(run(
+                    self.client.verify_signature_detailed(fod_id)).reason)
+        self.assertEqual([reason for _, reason in cases], reasons)
+        self.assertEqual([], surface_warnings(caught))
 
 
 class PublicKeyTests(unittest.TestCase):
@@ -1123,6 +1226,24 @@ class CloudVerifyTests(unittest.TestCase):
         self.assertEqual(500, raised.exception.status_code)
         self.assertEqual("boom", raised.exception.body)
 
+    def test_only_a_200_can_be_valid(self):
+        body = '{"valid":true,"humanConfidence":"High"}'
+        # A 400 is invalid whatever its body says.
+        self.transport.answers["id/verify/"] = (400, body)
+        self.assertIs(False, run(self.client.verify(self.fod_id)))
+        self.assertEqual(CloudVerification(False),
+                         run(self.client.verify_detailed(self.fod_id)))
+        # Any other status is an error whatever its body says.
+        for status in (201, 403, 404, 500, 503):
+            with self.subTest(status=status):
+                self.transport.answers["id/verify/"] = (status, body)
+                for call in (self.client.verify, self.client.verify_detailed):
+                    with self.assertRaises(DidClientError) as raised:
+                        run(call(self.fod_id))
+                    self.assertEqual(status, raised.exception.status_code)
+                    self.assertNotIsInstance(raised.exception,
+                                             DidArgumentError)
+
     def test_transport_failure_propagates_as_the_io_error(self):
         self.transport.answers["id/verify/"] = urllib.error.URLError(
             "no route to host")
@@ -1214,6 +1335,10 @@ class RedeemTests(unittest.TestCase):
         self.assertEqual({
             "resource": RESOURCE,
             "51did": self.fod_id.as_base64_url(),
+            "sealedResult": "sealed-result",
+            "transaction": "abc123",
+            # The obsolete names carry the same values, for a cloud that
+            # reads only those.
             "result": "sealed-result",
             "challenge": "abc123",
             "license": LICENCE,
@@ -1244,7 +1369,8 @@ class RedeemTests(unittest.TestCase):
             "device": FactorResult.MISMATCH,
             "browserip": FactorResult.VERIFIED,
             "connectionip": FactorResult.VERIFIED,
-            "asn": None,
+            # A null is not one of the four words, so it is a mismatch.
+            "asn": FactorResult.MISMATCH,
             "platformname": FactorResult.VERIFIED,
             "platformversion": FactorResult.MISMATCH,
             "browsername": FactorResult.VERIFIED,
@@ -1299,12 +1425,16 @@ class RedeemTests(unittest.TestCase):
         self.assertIs(FactorResult.MISMATCH, result.factors["transport"])
         self.assertEqual("mismatch", result.to_dict()["factors"]["transport"])
 
-    def test_a_factor_that_was_not_compared_is_still_none(self):
+    # A null is not one of the four words either, so it is a mismatch too,
+    # and never reads as a factor that matched or one that could not be
+    # compared.
+    def test_a_null_factor_is_a_mismatch(self):
         body = json.dumps({
             "signature": "verified", "context": "mismatch",
             "factors": {"transport": None}})
         result = self.redeem(200, body)
-        self.assertIsNone(result.factors["transport"])
+        self.assertIs(FactorResult.MISMATCH, result.factors["transport"])
+        self.assertEqual("mismatch", result.to_dict()["factors"]["transport"])
 
     def test_each_listed_factor_word_is_read_only_from_its_own_word(self):
         for word, expected in (
@@ -1346,7 +1476,11 @@ class RedeemTests(unittest.TestCase):
         self.assertEqual(1, result.seconds_since_verified)
 
     def test_to_dict_is_the_cloud_shape(self):
-        self.assertEqual(json.loads(REDEEMED_WITH_FACTORS),
+        # Each factor is written as this package read it, so the null for
+        # asn comes back as a mismatch.
+        expected = json.loads(REDEEMED_WITH_FACTORS)
+        expected["factors"]["asn"] = "mismatch"
+        self.assertEqual(expected,
                          self.redeem(200, REDEEMED_WITH_FACTORS).to_dict())
         self.assertEqual(json.loads(REDEEMED_WITHOUT_FACTORS),
                          self.redeem(200, REDEEMED_WITHOUT_FACTORS).to_dict())
@@ -1409,6 +1543,15 @@ class RedeemTests(unittest.TestCase):
         self.assertEqual(404, raised.exception.status_code)
         self.assertEqual("Not Found", raised.exception.body)
 
+    def test_404_names_the_endpoint_without_keys(self):
+        with self.assertRaises(DidNotSupportedError) as raised:
+            self.redeem(404, "Not Found")
+        message = str(raised.exception)
+        self.assertIn(ENDPOINT + "id/redeem", message)
+        self.assertIn("does not offer the creator context", message)
+        self.assertNotIn(RESOURCE, message)
+        self.assertNotIn(LICENCE, message)
+
     def test_other_status_raises_the_client_error(self):
         with self.assertRaises(DidClientError) as raised:
             self.redeem(500, "boom")
@@ -1416,9 +1559,29 @@ class RedeemTests(unittest.TestCase):
         self.assertNotIsInstance(raised.exception, DidNotSupportedError)
         self.assertNotIsInstance(raised.exception, DidArgumentError)
 
-    def test_200_that_is_not_a_json_object_raises(self):
-        with self.assertRaises(DidClientError):
-            self.redeem(200, "<html>")
+    def test_200_that_is_not_a_json_object_reads_as_unreadable(self):
+        # Neither raised nor read as a pass: the redemption and the context
+        # are unreadable and the signature unknown.
+        for body in ("<html>", "", "null", "[]", '"verified"', "7"):
+            with self.subTest(body=body):
+                result = self.redeem(200, body)
+                self.assertIs(RedeemStatus.UNREADABLE, result.status)
+                self.assertEqual(ContextResult("unreadable"), result.context)
+                self.assertIs(SignatureResult.UNKNOWN, result.signature)
+                self.assertEqual(body, result.raw)
+                self.assertEqual(200, result.status_code)
+
+    def test_200_with_neither_status_nor_context_reads_as_unreadable(self):
+        # A signature member in such an answer is not read.
+        for body in ('{"signature":"verified"}',
+                     '{"signature":"invalid","humanConfidence":"High"}',
+                     '{"status":null,"context":null,'
+                     '"signature":"verified"}', '{}'):
+            with self.subTest(body=body):
+                result = self.redeem(200, body)
+                self.assertIs(RedeemStatus.UNREADABLE, result.status)
+                self.assertEqual(ContextResult("unreadable"), result.context)
+                self.assertIs(SignatureResult.UNKNOWN, result.signature)
 
     def test_transport_failure_propagates_as_the_io_error(self):
         self.transport.answers["id/redeem"] = urllib.error.URLError(
@@ -1435,6 +1598,7 @@ class RedeemTests(unittest.TestCase):
         run(self.client.redeem(text, "sealed-result", None))
         form = form_of(self.transport.last())
         self.assertEqual(text, form["51did"])
+        self.assertEqual("", form["transaction"])
         self.assertEqual("", form["challenge"])
 
     def test_redeem_refuses_far_too_long_text_before_the_form(self):
@@ -1445,6 +1609,704 @@ class RedeemTests(unittest.TestCase):
     def test_result_class_can_be_built_from_a_response_directly(self):
         result = RedeemResult.from_response(200, REDEEMED_WITHOUT_FACTORS)
         self.assertEqual(ContextResult.VERIFIED, result.context)
+
+
+#: The reason the cloud gives in place of the Human Confidence Value to a
+#: call whose licence key is not valid for Human Confidence.
+HUMAN_CONFIDENCE_NULL_REASON = (
+    "humanConfidence is a paid feature. You need a License Key valid for "
+    "Human Confidence, presented on this call, to retrieve it. Visit "
+    "https://51degrees.com/pricing for details")
+
+#: The package's reason for no Human Confidence Value where an answer that
+#: verified or redeemed a 51Did held neither humanConfidence nor
+#: humanConfidenceNullReason.
+NEITHER_MEMBER_REASON = (
+    "No value: the remote server returned no Human Confidence Value. Check "
+    "that the cloud endpoint supports Human Confidence.")
+
+#: The message the cloud adds for the obsolete name of the sealed result.
+OBSOLETE_RESULT_MESSAGE = "result is obsolete. Use sealedResult."
+
+
+def with_new_fields(body, **fields):
+    """A recorded answer from before ``status`` and ``humanConfidence``
+    were added, with the fields the cloud now adds beside it."""
+    answer = json.loads(body)
+    answer.update(fields)
+    return json.dumps(answer)
+
+
+#: Each answer the redeem endpoint gave before ``status`` and
+#: ``humanConfidence`` were added, with the HTTP status, paired with the
+#: same answer as the cloud gives it now. The new answers are recorded with
+#: the Value for a licence key valid for Human Confidence, the reason for
+#: one that is not, and the ``obsolete`` messages a call using an obsolete
+#: name gets.
+TODAY_AND_NEW_REDEEM_ANSWERS = (
+    (200, REDEEMED_WITH_FACTORS, with_new_fields(
+        REDEEMED_WITH_FACTORS, humanConfidence="High", status="success")),
+    (200, REDEEMED_WITHOUT_FACTORS, with_new_fields(
+        REDEEMED_WITHOUT_FACTORS,
+        humanConfidenceNullReason=HUMAN_CONFIDENCE_NULL_REASON,
+        status="success")),
+    (200, REDEEMED_WITH_NOT_RECORDED_FACTORS, with_new_fields(
+        REDEEMED_WITH_NOT_RECORDED_FACTORS, humanConfidence="Absent",
+        status="success", obsolete=[OBSOLETE_RESULT_MESSAGE])),
+    (200, '{"context":"expired","verifiedAt":"2026-08-07T09:15:32Z",'
+          '"secondsSinceVerified":14}',
+     '{"context":"expired","status":"expired",'
+     '"verifiedAt":"2026-08-07T09:15:32Z","secondsSinceVerified":14}'),
+    (200, '{"context":"replayed"}',
+     '{"context":"replayed","status":"replayed"}'),
+    (200, '{"context":"unreadable"}',
+     '{"context":"unreadable","status":"unreadable","obsolete":'
+     '["result is obsolete. Use sealedResult.",'
+     '"challenge is obsolete. Use transaction."]}'),
+    (503, '{"context":"unconfirmed"}',
+     '{"context":"unconfirmed","status":"unconfirmed"}'),
+)
+
+
+def members_today(result):
+    """Every member a redeem answer had before ``status`` and
+    ``humanConfidence`` were added, read as a caller reads them."""
+    return {
+        "status_code": result.status_code,
+        "context": result.context,
+        "context_raw": result.context_raw,
+        "signature": result.signature,
+        "factors": result.factors,
+        "verified_at": result.verified_at,
+        "seconds_since_verified": result.seconds_since_verified,
+        "to_dict": result.to_dict(),
+        "repr": repr(result),
+    }
+
+
+class NewRedeemAnswerTests(unittest.TestCase):
+    """The redeem answers now carry ``status``, and on success the Human
+    Confidence Value or the reason it is left out, beside the fields they
+    always had. Every member a caller read before reads the same, and the
+    new members read the new fields."""
+
+    def setUp(self):
+        self.transport = FakeTransport()
+        self.client = DidClient(RESOURCE, LICENCE, ENDPOINT,
+                                transport=self.transport)
+        self.fod_id = signed_fod_id(Crypto.new())
+
+    def redeem(self, status, body):
+        self.transport.answers["id/redeem"] = (status, body)
+        return run(self.client.redeem(self.fod_id, "sealed-result", "abc"))
+
+    def test_every_member_reads_a_new_answer_as_it_reads_today_s(self):
+        for status, today, new in TODAY_AND_NEW_REDEEM_ANSWERS:
+            with self.subTest(answer=today):
+                self.assertEqual(
+                    members_today(self.redeem(status, today)),
+                    members_today(self.redeem(status, new)))
+
+    def test_reading_a_new_answer_gives_no_warning(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            for status, _, new in TODAY_AND_NEW_REDEEM_ANSWERS:
+                self.redeem(status, new)
+        self.assertEqual([], [str(w.message) for w in caught])
+
+    def test_success_with_the_value(self):
+        result = self.redeem(200, TODAY_AND_NEW_REDEEM_ANSWERS[0][2])
+        self.assertIs(RedeemStatus.SUCCESS, result.status)
+        self.assertEqual("success", result.status_raw)
+        self.assertIs(HumanConfidenceValue.HIGH, result.human_confidence)
+        self.assertIsNone(result.human_confidence_null_reason)
+
+    def test_success_without_a_key_valid_for_human_confidence(self):
+        result = self.redeem(200, TODAY_AND_NEW_REDEEM_ANSWERS[1][2])
+        self.assertIs(RedeemStatus.SUCCESS, result.status)
+        self.assertIsNone(result.human_confidence)
+        self.assertEqual(HUMAN_CONFIDENCE_NULL_REASON,
+                         result.human_confidence_null_reason)
+
+    def test_success_for_a_51did_that_carries_no_value(self):
+        result = self.redeem(200, TODAY_AND_NEW_REDEEM_ANSWERS[2][2])
+        self.assertIs(RedeemStatus.SUCCESS, result.status)
+        self.assertIs(HumanConfidenceValue.ABSENT, result.human_confidence)
+
+    def test_each_value_is_read_from_its_own_word(self):
+        for word, expected in (
+                ("High", HumanConfidenceValue.HIGH),
+                ("Medium", HumanConfidenceValue.MEDIUM),
+                ("Low", HumanConfidenceValue.LOW),
+                ("Absent", HumanConfidenceValue.ABSENT),
+                # The words are compared without regard to case.
+                ("high", HumanConfidenceValue.HIGH),
+                ("ABSENT", HumanConfidenceValue.ABSENT),
+                # Any other value the cloud sends is Absent, never High,
+                # Medium or Low.
+                ("Unknown", HumanConfidenceValue.ABSENT),
+                ("Highest", HumanConfidenceValue.ABSENT),
+                ("", HumanConfidenceValue.ABSENT),
+                (7, HumanConfidenceValue.ABSENT),
+                (True, HumanConfidenceValue.ABSENT),
+                # A null is no Value at all.
+                (None, None)):
+            with self.subTest(word=word):
+                body = with_new_fields(REDEEMED_WITHOUT_FACTORS,
+                                       humanConfidence=word,
+                                       status="success")
+                self.assertIs(expected,
+                              self.redeem(200, body).human_confidence)
+
+    def test_an_unknown_value_keeps_the_word_as_sent(self):
+        result = self.redeem(200, with_new_fields(
+            REDEEMED_WITHOUT_FACTORS, humanConfidence="Highest",
+            status="success"))
+        self.assertIs(HumanConfidenceValue.ABSENT, result.human_confidence)
+        self.assertEqual("Highest", result.human_confidence_raw)
+        self.assertEqual(
+            "High", self.redeem(
+                200, TODAY_AND_NEW_REDEEM_ANSWERS[0][2]).human_confidence_raw)
+
+    def test_a_missing_value_is_none_not_absent(self):
+        # Told apart from an unknown word: no field means no Value, with
+        # the cloud's reason where it gave one.
+        result = self.redeem(200, TODAY_AND_NEW_REDEEM_ANSWERS[1][2])
+        self.assertIsNone(result.human_confidence)
+        self.assertIsNone(result.human_confidence_raw)
+        self.assertEqual(HUMAN_CONFIDENCE_NULL_REASON,
+                         result.human_confidence_null_reason)
+        result = self.redeem(200, with_new_fields(
+            REDEEMED_WITHOUT_FACTORS, status="success"))
+        self.assertIsNone(result.human_confidence)
+        self.assertIsNone(result.human_confidence_raw)
+
+    def test_503_is_unconfirmed_whatever_the_body_says(self):
+        for body in ("", "Service Unavailable", "[]",
+                     '{"context":"unconfirmed"}',
+                     with_new_fields(REDEEMED_WITH_FACTORS,
+                                     humanConfidence="High",
+                                     status="success"),
+                     '{"context":"verified","signature":"verified"}'):
+            with self.subTest(body=body):
+                result = self.redeem(503, body)
+                self.assertEqual(503, result.status_code)
+                self.assertIs(RedeemStatus.UNCONFIRMED, result.status)
+                self.assertEqual("unconfirmed", result.context.value)
+                self.assertEqual("unconfirmed", result.context_raw)
+                self.assertEqual("unconfirmed", result.status_raw)
+                self.assertEqual(body, result.raw)
+                # Nothing else is read from the body of a 503.
+                self.assertIsNone(result.human_confidence)
+                self.assertIsNone(result.human_confidence_raw)
+                self.assertIsNone(result.human_confidence_null_reason)
+                self.assertIs(SignatureResult.UNKNOWN, result.signature)
+                self.assertIsNone(result.factors)
+                self.assertIsNone(result.verified_at)
+                self.assertIsNone(result.seconds_since_verified)
+                self.assertEqual({"context": "unconfirmed"},
+                                 result.to_dict())
+
+    def test_the_result_class_reads_a_503_directly(self):
+        result = RedeemResult.from_response(503, "")
+        self.assertIs(RedeemStatus.UNCONFIRMED, result.status)
+        body = json.dumps({
+            "status": "success", "context": "verified",
+            "signature": "verified", "humanConfidence": "High",
+            "humanConfidenceNullReason": HUMAN_CONFIDENCE_NULL_REASON,
+            "factors": {"transport": "verified"},
+            "verifiedAt": "2026-08-07T09:15:32Z",
+            "secondsSinceVerified": 3})
+        result = RedeemResult.from_response(503, body)
+        self.assertIs(RedeemStatus.UNCONFIRMED, result.status)
+        self.assertIs(ContextResult("unconfirmed"), result.context)
+        self.assertEqual("unconfirmed", result.context_raw)
+        self.assertEqual("unconfirmed", result.status_raw)
+        self.assertIsNone(result.human_confidence)
+        self.assertIsNone(result.human_confidence_raw)
+        self.assertIsNone(result.human_confidence_null_reason)
+        self.assertIs(SignatureResult.UNKNOWN, result.signature)
+        self.assertIsNone(result.factors)
+        self.assertIsNone(result.verified_at)
+        self.assertIsNone(result.seconds_since_verified)
+        self.assertEqual(body, result.raw)
+
+    def test_the_values_are_the_words_the_cloud_writes(self):
+        self.assertEqual(
+            ["High", "Medium", "Low", "Absent"],
+            [member.value for member in HumanConfidenceValue])
+
+    def test_each_failure_status(self):
+        for status, _, new in TODAY_AND_NEW_REDEEM_ANSWERS[3:]:
+            word = json.loads(new)["status"]
+            with self.subTest(status=word):
+                result = self.redeem(status, new)
+                self.assertIs(RedeemStatus(word), result.status)
+                self.assertEqual(word, result.status_raw)
+                # A sealed result that did not redeem has no unsealed
+                # result, so no Value either.
+                self.assertIsNone(result.human_confidence)
+                self.assertIsNone(result.human_confidence_null_reason)
+
+    def test_the_statuses_are_the_words_the_cloud_writes(self):
+        self.assertEqual(
+            ["success", "expired", "replayed", "unconfirmed", "unreadable"],
+            [member.value for member in RedeemStatus])
+
+    def test_a_status_this_package_does_not_know_reads_as_unreadable(self):
+        result = self.redeem(
+            200, '{"context":"somethingnew","status":"somethingnew"}')
+        self.assertIs(RedeemStatus.UNREADABLE, result.status)
+        self.assertEqual("somethingnew", result.status_raw)
+
+    def test_the_status_is_read_from_status_rather_than_context(self):
+        result = self.redeem(200, with_new_fields(
+            REDEEMED_WITHOUT_FACTORS, status="replayed"))
+        self.assertIs(RedeemStatus.REPLAYED, result.status)
+
+    def test_an_answer_without_status_is_read_from_context(self):
+        # A cloud from before status was added writes the failure word to
+        # context, and a verdict only when the sealed result redeemed.
+        for status, today, _ in TODAY_AND_NEW_REDEEM_ANSWERS:
+            context = json.loads(today)["context"]
+            expected = RedeemStatus(context) if context in (
+                "expired", "replayed", "unreadable", "unconfirmed") \
+                else RedeemStatus.SUCCESS
+            with self.subTest(context=context):
+                result = self.redeem(status, today)
+                self.assertIs(expected, result.status)
+                # A 503 is read as unconfirmed without reading its body.
+                self.assertEqual("unconfirmed" if status == 503 else "",
+                                 result.status_raw)
+                self.assertIsNone(result.human_confidence)
+                # A cloud from before the Value sends no field, and the
+                # package says so where the sealed result redeemed.
+                self.assertEqual(
+                    NEITHER_MEMBER_REASON
+                    if expected is RedeemStatus.SUCCESS else None,
+                    result.human_confidence_null_reason)
+        for body in ('{"context":"nocontext"}',
+                     '{"context":"misconfigured"}',
+                     '{"context":"invaliddate"}'):
+            with self.subTest(body=body):
+                self.assertIs(RedeemStatus.SUCCESS,
+                              self.redeem(200, body).status)
+        for body in ('{"context":"somethingnew"}', '{"context":"success"}',
+                     '{"context":"notcheckable"}', '{}', '{"status":7}'):
+            with self.subTest(body=body):
+                self.assertIs(RedeemStatus.UNREADABLE,
+                              self.redeem(200, body).status)
+
+    def test_without_status_only_the_five_verdicts_read_as_success(self):
+        # A word outside the five verdicts and the four reasons is never
+        # read as a pass. notcheckable is a ContextResult member but not a
+        # verdict the check reaches, so it is no exception.
+        verdicts = ("verified", "mismatch", "nocontext", "misconfigured",
+                    "invaliddate")
+        reasons = ("expired", "replayed", "unreadable", "unconfirmed")
+        for word in verdicts:
+            with self.subTest(context=word):
+                self.assertIs(RedeemStatus.SUCCESS, self.redeem(
+                    200, json.dumps({"context": word})).status)
+        for word in reasons:
+            with self.subTest(context=word):
+                self.assertIs(RedeemStatus(word), self.redeem(
+                    200, json.dumps({"context": word})).status)
+        for word in ("notcheckable", "NotCheckable", "Verified", "success",
+                     "pending"):
+            with self.subTest(context=word):
+                self.assertIs(RedeemStatus.UNREADABLE, self.redeem(
+                    200, json.dumps({"context": word})).status)
+
+    def test_to_dict_leaves_out_the_status_and_the_value(self):
+        # The Value is for the server holding the licence key, never for
+        # the page a server answers with to_dict.
+        result = self.redeem(200, TODAY_AND_NEW_REDEEM_ANSWERS[0][2])
+        body = result.to_dict()
+        self.assertNotIn("status", body)
+        self.assertNotIn("humanConfidence", body)
+        self.assertNotIn("High", json.dumps(body))
+
+    def test_the_result_class_reads_a_new_answer_directly(self):
+        result = RedeemResult.from_response(
+            200, TODAY_AND_NEW_REDEEM_ANSWERS[0][2])
+        self.assertIs(RedeemStatus.SUCCESS, result.status)
+        self.assertIs(HumanConfidenceValue.HIGH, result.human_confidence)
+
+
+class RedeemArgumentTests(unittest.TestCase):
+    """The redeem arguments ``sealed_result`` and ``transaction``, sent to
+    the cloud under those names, and the obsolete ``result`` and
+    ``challenge``, which still work with a DeprecationWarning."""
+
+    def setUp(self):
+        self.transport = FakeTransport(
+            {"id/redeem": (200, REDEEMED_WITHOUT_FACTORS)})
+        self.client = DidClient(RESOURCE, LICENCE, ENDPOINT,
+                                transport=self.transport)
+        self.fod_id = signed_fod_id(Crypto.new())
+
+    def redeem(self, *args, **kwargs):
+        """Redeems, and answers the form sent and the warnings given. The
+        call is awaited from a coroutine in this file, as a server awaits
+        it from its own, so a warning points at the line that awaited."""
+        async def call():
+            return await self.client.redeem(self.fod_id, *args, **kwargs)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            run(call())
+        return form_of(self.transport.last()), caught
+
+    def assert_sent(self, form, sealed_result, transaction):
+        self.assertEqual(sealed_result, form["sealedResult"])
+        self.assertEqual(transaction, form["transaction"])
+        # The obsolete names carry the same values, for a cloud that reads
+        # only those.
+        self.assertEqual(sealed_result, form["result"])
+        self.assertEqual(transaction, form["challenge"])
+
+    def assert_obsolete(self, caught, *replacements):
+        """One DeprecationWarning for each obsolete argument, naming its
+        replacement and pointing at the line in this file that called."""
+        self.assertEqual(len(replacements), len(caught),
+                         [str(w.message) for w in caught])
+        for warning, replacement in zip(caught, replacements):
+            self.assertIs(DeprecationWarning, warning.category)
+            self.assertIn("obsolete. Use " + replacement + ".",
+                          str(warning.message))
+            self.assertEqual(
+                os.path.normcase(os.path.realpath(__file__)),
+                os.path.normcase(os.path.realpath(warning.filename)))
+
+    def test_the_new_names_by_keyword(self):
+        form, caught = self.redeem(sealed_result="sealed", transaction="t1")
+        self.assert_sent(form, "sealed", "t1")
+        self.assertEqual([], caught)
+
+    def test_the_new_names_by_position(self):
+        form, caught = self.redeem("sealed", "t1")
+        self.assert_sent(form, "sealed", "t1")
+        self.assertEqual([], caught)
+
+    def test_no_transaction_sends_an_empty_one(self):
+        form, caught = self.redeem("sealed")
+        self.assert_sent(form, "sealed", "")
+        self.assertEqual([], caught)
+
+    def test_an_explicit_none_sends_an_empty_sealed_result(self):
+        form, caught = self.redeem(None)
+        self.assert_sent(form, "", "")
+        self.assertEqual([], caught)
+
+    def test_result_still_works_and_warns(self):
+        form, caught = self.redeem(result="sealed")
+        self.assert_sent(form, "sealed", "")
+        self.assert_obsolete(caught, "sealed_result")
+
+    def test_challenge_still_works_and_warns(self):
+        form, caught = self.redeem("sealed", challenge="t1")
+        self.assert_sent(form, "sealed", "t1")
+        self.assert_obsolete(caught, "transaction")
+
+    def test_both_obsolete_names_still_work_and_warn(self):
+        form, caught = self.redeem(result="sealed", challenge="t1")
+        self.assert_sent(form, "sealed", "t1")
+        self.assert_obsolete(caught, "sealed_result", "transaction")
+
+    def test_the_new_names_win_over_the_obsolete_ones(self):
+        form, caught = self.redeem("sealed", "t1", result="old",
+                                   challenge="old")
+        self.assert_sent(form, "sealed", "t1")
+        self.assert_obsolete(caught, "sealed_result", "transaction")
+
+    def test_an_explicit_transaction_wins_over_challenge_none_included(self):
+        form, caught = self.redeem("sealed", None, challenge="old")
+        self.assert_sent(form, "sealed", "")
+        self.assert_obsolete(caught, "transaction")
+        form, caught = self.redeem("sealed", transaction=None,
+                                   challenge="old")
+        self.assert_sent(form, "sealed", "")
+        self.assert_obsolete(caught, "transaction")
+
+    def test_no_sealed_result_raises_before_transport(self):
+        with self.assertRaises(TypeError):
+            run(self.client.redeem(self.fod_id))
+        with self.assertRaises(TypeError):
+            run(self.client.redeem(self.fod_id, transaction="t1"))
+        self.assertEqual(0, len(self.transport.requests))
+
+
+class LicenseKeyArgumentTests(unittest.TestCase):
+    """The License Key is given as ``license_key``. The obsolete
+    ``licence_key`` and ``has_licence_key`` still work, with a
+    DeprecationWarning."""
+
+    def setUp(self):
+        self.transport = FakeTransport(
+            {"id/redeem": (200, REDEEMED_WITHOUT_FACTORS)})
+        self.fod_id = signed_fod_id(Crypto.new())
+
+    def client(self, *args, **kwargs):
+        """A client, and the warnings making it gave."""
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            client = DidClient(RESOURCE, *args, endpoint=ENDPOINT,
+                               transport=self.transport, **kwargs)
+        return client, caught
+
+    def license_sent(self, client):
+        run(client.redeem(self.fod_id, "sealed", "t1"))
+        return form_of(self.transport.last()).get("license")
+
+    def assert_obsolete(self, caught, name, replacement):
+        self.assertEqual(1, len(caught), [str(w.message) for w in caught])
+        self.assertIs(DeprecationWarning, caught[0].category)
+        self.assertIn(name, str(caught[0].message))
+        self.assertIn("obsolete. Use " + replacement + ".",
+                      str(caught[0].message))
+        self.assertEqual(
+            os.path.normcase(os.path.realpath(__file__)),
+            os.path.normcase(os.path.realpath(caught[0].filename)))
+
+    def test_license_key_by_keyword(self):
+        client, caught = self.client(license_key=LICENCE)
+        self.assertEqual([], caught)
+        self.assertTrue(client.has_license_key)
+        self.assertEqual(LICENCE, self.license_sent(client))
+
+    def test_license_key_by_position(self):
+        client, caught = self.client(LICENCE)
+        self.assertEqual([], caught)
+        self.assertEqual(LICENCE, self.license_sent(client))
+
+    def test_licence_key_still_works_and_warns(self):
+        client, caught = self.client(licence_key=LICENCE)
+        self.assert_obsolete(caught, "licence_key", "license_key")
+        self.assertTrue(client.has_license_key)
+        self.assertEqual(LICENCE, self.license_sent(client))
+
+    def test_license_key_wins_over_licence_key(self):
+        client, caught = self.client(license_key=LICENCE,
+                                     licence_key="an-older-key")
+        self.assert_obsolete(caught, "licence_key", "license_key")
+        self.assertEqual(LICENCE, self.license_sent(client))
+
+    def test_no_license_key_sends_none(self):
+        client, caught = self.client()
+        self.assertEqual([], caught)
+        self.assertFalse(client.has_license_key)
+        self.assertIsNone(self.license_sent(client))
+
+    def test_has_licence_key_still_works_and_warns(self):
+        for license_key, expected in ((LICENCE, True), (None, False)):
+            with self.subTest(license_key=license_key):
+                client, _ = self.client(license_key=license_key)
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    held = client.has_licence_key
+                self.assertIs(expected, held)
+                self.assert_obsolete(caught, "has_licence_key",
+                                     "has_license_key")
+
+
+class ObsoleteContextResultTests(unittest.TestCase):
+    """The four ContextResult members that say what happened to the sealed
+    result are obsolete, because RedeemResult.status says it. Each keeps
+    its value and still works, with a DeprecationWarning when read by
+    name."""
+
+    OBSOLETE = {
+        "EXPIRED": ("expired", "RedeemStatus.EXPIRED"),
+        "REPLAYED": ("replayed", "RedeemStatus.REPLAYED"),
+        "UNREADABLE": ("unreadable", "RedeemStatus.UNREADABLE"),
+        "UNCONFIRMED": ("unconfirmed", "RedeemStatus.UNCONFIRMED"),
+    }
+
+    def test_each_obsolete_member_warns_and_keeps_its_value(self):
+        for name, (value, replacement) in self.OBSOLETE.items():
+            with self.subTest(name=name):
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    member = getattr(ContextResult, name)
+                self.assertEqual(value, member.value)
+                self.assertIs(ContextResult(value), member)
+                self.assertEqual(1, len(caught))
+                self.assertIs(DeprecationWarning, caught[0].category)
+                message = str(caught[0].message)
+                self.assertIn("ContextResult." + name + " is obsolete",
+                              message)
+                self.assertIn(replacement, message)
+
+    def test_the_warning_points_at_the_caller(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            ContextResult.EXPIRED
+        self.assertEqual(1, len(caught))
+        self.assertEqual(
+            os.path.normcase(os.path.realpath(__file__)),
+            os.path.normcase(os.path.realpath(caught[0].filename)))
+
+    def test_the_other_members_and_lookups_give_no_warning(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            ContextResult.VERIFIED
+            ContextResult.MISMATCH
+            ContextResult.NO_CONTEXT
+            ContextResult.NOT_CHECKABLE
+            ContextResult.MISCONFIGURED
+            ContextResult.INVALID_DATE
+            ContextResult("expired")
+            ContextResult["REPLAYED"]
+            members = list(ContextResult)
+        self.assertEqual([], [str(w.message) for w in caught])
+        self.assertEqual(10, len(members))
+
+    def test_the_cloud_still_writes_the_obsolete_words_to_context(self):
+        transport = FakeTransport(
+            {"id/redeem": (200, '{"context":"replayed",'
+                                '"status":"replayed"}')})
+        client = DidClient(RESOURCE, LICENCE, ENDPOINT, transport=transport)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = run(client.redeem(signed_fod_id(Crypto.new()), "s"))
+        self.assertEqual([], [str(w.message) for w in caught])
+        self.assertEqual("replayed", result.context.value)
+        self.assertIs(RedeemStatus.REPLAYED, result.status)
+
+
+class CloudVerifyHumanConfidenceTests(unittest.TestCase):
+    """The verify endpoint now adds the Human Confidence Value a 51Did
+    carries, or the reason it is left out, for a 51Did whose signature
+    verifies. verify still answers a bool and sends no licence key, and
+    verify_detailed sends the licence key in a header and reads the
+    Value."""
+
+    VERIFIED_WITH_VALUE = '{"valid":true,"humanConfidence":"Medium"}'
+    VERIFIED_WITHOUT_VALUE = json.dumps(
+        {"valid": True,
+         "humanConfidenceNullReason": HUMAN_CONFIDENCE_NULL_REASON})
+
+    def setUp(self):
+        self.transport = FakeTransport()
+        self.client = DidClient(RESOURCE, LICENCE, ENDPOINT,
+                                transport=self.transport)
+        self.fod_id = signed_fod_id(Crypto.new())
+
+    def test_verify_reads_the_new_answers_as_it_reads_today_s(self):
+        for body in (self.VERIFIED_WITH_VALUE, self.VERIFIED_WITHOUT_VALUE):
+            with self.subTest(body=body):
+                self.transport.answers["id/verify/"] = (200, body)
+                self.assertIs(True, run(self.client.verify(self.fod_id)))
+
+    def test_verify_sends_no_licence_key(self):
+        self.transport.answers["id/verify/"] = (200, self.VERIFIED_WITH_VALUE)
+        run(self.client.verify(self.fod_id))
+        request = self.transport.last()
+        self.assertIsNone(request.get_header("X-51d-license-key"))
+        self.assertNotIn(LICENCE, request.full_url)
+
+    def test_verify_detailed_sends_the_licence_key_in_a_header(self):
+        self.transport.answers["id/verify/"] = (200, self.VERIFIED_WITH_VALUE)
+        run(self.client.verify_detailed(self.fod_id))
+        request = self.transport.last()
+        self.assertEqual("GET", request.get_method())
+        self.assertEqual(LICENCE, request.get_header("X-51d-license-key"))
+        # Never in the URL, because a query string is written to access
+        # logs.
+        self.assertNotIn(LICENCE, request.full_url)
+        parsed = urllib.parse.urlparse(request.full_url)
+        self.assertEqual("/api/v4/id/verify/" + RESOURCE, parsed.path)
+
+    def test_verify_detailed_without_a_licence_key_sends_none(self):
+        client = DidClient(RESOURCE, endpoint=ENDPOINT,
+                           transport=self.transport)
+        self.transport.answers["id/verify/"] = (
+            200, self.VERIFIED_WITHOUT_VALUE)
+        answer = run(client.verify_detailed(self.fod_id))
+        self.assertIsNone(
+            self.transport.last().get_header("X-51d-license-key"))
+        self.assertEqual(CloudVerification(
+            True, None, HUMAN_CONFIDENCE_NULL_REASON), answer)
+
+    def test_verify_detailed_reads_the_value(self):
+        self.transport.answers["id/verify/"] = (200, self.VERIFIED_WITH_VALUE)
+        self.assertEqual(
+            CloudVerification(True, HumanConfidenceValue.MEDIUM, None,
+                              "Medium"),
+            run(self.client.verify_detailed(self.fod_id)))
+
+    def test_verify_detailed_reads_an_unknown_value_as_absent(self):
+        # The word is kept as sent where it is a string.
+        for word, raw in (("Highest", "Highest"), ("", ""), (7, None)):
+            with self.subTest(word=word):
+                self.transport.answers["id/verify/"] = (
+                    200, json.dumps({"valid": True, "humanConfidence": word}))
+                self.assertEqual(
+                    CloudVerification(True, HumanConfidenceValue.ABSENT,
+                                      None, raw),
+                    run(self.client.verify_detailed(self.fod_id)))
+
+    def test_verify_and_redeem_read_the_fields_the_same_way(self):
+        for fields in ({"humanConfidence": "High"},
+                       {"humanConfidence": "low"},
+                       {"humanConfidence": "Highest"},
+                       {"humanConfidence": 7},
+                       {"humanConfidence": None},
+                       {"humanConfidenceNullReason":
+                        HUMAN_CONFIDENCE_NULL_REASON},
+                       {"humanConfidenceNullReason": 7},
+                       {}):
+            with self.subTest(fields=fields):
+                self.transport.answers["id/verify/"] = (
+                    200, json.dumps(dict(fields, valid=True)))
+                verified = run(self.client.verify_detailed(self.fod_id))
+                self.transport.answers["id/redeem"] = (
+                    200, json.dumps(dict(fields, status="success",
+                                         context="verified")))
+                redeemed = run(self.client.redeem(
+                    self.fod_id, "sealed-result", "abc"))
+                self.assertEqual(
+                    (redeemed.human_confidence,
+                     redeemed.human_confidence_raw,
+                     redeemed.human_confidence_null_reason),
+                    (verified.human_confidence,
+                     verified.human_confidence_raw,
+                     verified.human_confidence_null_reason))
+
+    def test_verify_detailed_reads_a_missing_value_as_none(self):
+        # Told apart from an unknown word: no field means no Value, with
+        # the cloud's reason where it gave one.
+        for body, reason in (
+                (self.VERIFIED_WITHOUT_VALUE, HUMAN_CONFIDENCE_NULL_REASON),
+                ('{"valid":true,"humanConfidence":null}',
+                 NEITHER_MEMBER_REASON)):
+            with self.subTest(body=body):
+                self.transport.answers["id/verify/"] = (200, body)
+                self.assertEqual(
+                    CloudVerification(True, None, reason),
+                    run(self.client.verify_detailed(self.fod_id)))
+
+    def test_verify_detailed_reads_today_s_answers(self):
+        # A cloud from before the Value sends neither field, and the
+        # package says so.
+        self.transport.answers["id/verify/"] = (200, '{"valid":true}')
+        self.assertEqual(CloudVerification(True, None,
+                                           NEITHER_MEMBER_REASON),
+                         run(self.client.verify_detailed(self.fod_id)))
+        self.assertEqual(NEITHER_MEMBER_REASON, NO_HUMAN_CONFIDENCE_REASON)
+        self.transport.answers["id/verify/"] = (400, '{"valid":false}')
+        self.assertEqual(CloudVerification(False),
+                         run(self.client.verify_detailed(self.fod_id)))
+
+    def test_verify_detailed_raises_what_verify_raises(self):
+        self.transport.answers["id/verify/"] = (
+            400, '{"errors":["Value for 51did is not a 51Did this service '
+                 'issued."]}')
+        with self.assertRaises(DidArgumentError):
+            run(self.client.verify_detailed(self.fod_id))
+        self.transport.answers["id/verify/"] = (500, "boom")
+        with self.assertRaises(DidClientError):
+            run(self.client.verify_detailed(self.fod_id))
 
 
 class OpenerTransportTests(unittest.TestCase):
@@ -1516,7 +2378,7 @@ class DefaultTransportTests(unittest.TestCase):
     urllib on a worker thread, passing the timeout it was given. urlopen
     is replaced for the test so nothing leaves the machine."""
 
-    def test_default_transport_is_urlopen_with_the_timeout(self):
+    def test_default_transport_opens_with_the_timeout(self):
         class Response:
             status = 200
 
@@ -1531,7 +2393,7 @@ class DefaultTransportTests(unittest.TestCase):
 
         calls = []
 
-        def fake_urlopen(request, timeout=None):
+        def fake_open(opener, request, timeout=None):
             calls.append((request, timeout, threading.current_thread()))
             return Response()
 
@@ -1539,7 +2401,8 @@ class DefaultTransportTests(unittest.TestCase):
         # asyncio.run drives the loop on the calling thread, so this is
         # the loop's thread.
         loop_thread = threading.current_thread()
-        with mock.patch("urllib.request.urlopen", fake_urlopen):
+        with mock.patch.object(urllib.request.OpenerDirector, "open",
+                               fake_open):
             self.assertTrue(run(client.verify(signed_fod_id(Crypto.new()))))
         self.assertEqual(1, len(calls))
         request, timeout, thread = calls[0]
@@ -1662,6 +2525,178 @@ class MalformedIdentifierTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run(self.client.verify_signature(text))
         self.assertEqual(0, len(self.transport.requests))
+
+
+class ErrorsHoldNoKeyTests(unittest.TestCase):
+    """A stand-in cloud that repeats the licence key, the sealed result and
+    the transaction it was sent back in an error answer. No part of any of
+    them is in the error the client raises, its body included, or in any log
+    record or warning, as the specification asks of every message:
+    https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
+    """
+
+    LICENCE_KEY = "LK7q9ZxW2mVb4Rt8"
+    # With the two characters .NET's JSON writer escapes by default, so a
+    # body can hold the value in a form other than its own.
+    SEALED = "Sx3+Jd/Wq8Np5Lk="
+    TRANSACTION = "Tz6Hc1Ye0Gu9Fo2P"
+    STATUSES = (400, 401, 404, 500)
+
+    def setUp(self):
+        self.transport = FakeTransport()
+        self.client = DidClient(RESOURCE, self.LICENCE_KEY, ENDPOINT,
+                                transport=self.transport)
+        self.fod_id = signed_fod_id(Crypto.new())
+
+    @staticmethod
+    def sent(request):
+        """The licence key, sealed result and transaction the request
+        carried, in that order, whether in the form or the header."""
+        form = form_of(request) if request.data else {}
+        return [value for value in (
+            form.get("license") or request.get_header("X-51d-license-key"),
+            form.get("sealedResult"), form.get("transaction")) if value]
+
+    def echo(self, status, shape):
+        def answer(request):
+            values = self.sent(request)
+            if shape == "errors":
+                body = json.dumps({"errors": [
+                    "Invalid license key(s) supplied: '{0}'".format(value)
+                    for value in values]})
+            elif shape == "escaped":
+                body = json.dumps({"errors": values}).replace(
+                    "+", "\\u002B").replace("/", "\\u002F")
+            elif shape == "other json":
+                body = json.dumps({"message": " ".join(values),
+                                   "values": values})
+            else:
+                body = "Refused " + " ".join(values)
+            return status, body.encode("utf-8")
+        return answer
+
+    SHAPES = ("errors", "escaped", "other json", "text")
+
+    def raised(self, call):
+        records = []
+        handler = logging.Handler(logging.DEBUG)
+        handler.emit = records.append
+        root = logging.getLogger()
+        level = root.level
+        root.addHandler(handler)
+        root.setLevel(logging.DEBUG)
+        try:
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                with self.assertRaises(DidClientError) as raised:
+                    run(call())
+        finally:
+            root.removeHandler(handler)
+            root.setLevel(level)
+        texts = [str(raised.exception), repr(raised.exception),
+                 str(raised.exception.body)]
+        texts += [str(arg) for arg in raised.exception.args]
+        texts += [record.getMessage() for record in records]
+        texts += [str(warning.message) for warning in caught]
+        return raised.exception, texts
+
+    def assert_no_part(self, texts, values):
+        # Every run of four characters of a value counts as a part of it,
+        # the last four included.
+        for value in values:
+            for start in range(len(value) - 3):
+                part = value[start:start + 4]
+                for text in texts:
+                    self.assertNotIn(part, text)
+
+    def test_redeem_errors_hold_no_key_sealed_result_or_transaction(self):
+        values = (self.LICENCE_KEY, self.SEALED, self.TRANSACTION)
+        for status in self.STATUSES:
+            for shape in self.SHAPES:
+                with self.subTest(status=status, shape=shape):
+                    self.transport.answers["id/redeem"] = self.echo(
+                        status, shape)
+                    error, texts = self.raised(lambda: self.client.redeem(
+                        self.fod_id, self.SEALED, self.TRANSACTION))
+                    self.assertEqual(list(values),
+                                     self.sent(self.transport.last()))
+                    self.assertEqual(status, error.status_code)
+                    self.assert_no_part(texts, values)
+
+    def test_verify_errors_hold_no_key(self):
+        for status in self.STATUSES:
+            for shape in self.SHAPES:
+                with self.subTest(status=status, shape=shape):
+                    self.transport.answers["id/verify/"] = self.echo(
+                        status, shape)
+                    error, texts = self.raised(
+                        lambda: self.client.verify_detailed(self.fod_id))
+                    self.assertEqual([self.LICENCE_KEY],
+                                     self.sent(self.transport.last()))
+                    self.assertEqual(status, error.status_code)
+                    self.assert_no_part(texts, (self.LICENCE_KEY,))
+
+    def test_a_message_without_the_values_is_kept(self):
+        self.transport.answers["id/redeem"] = (
+            400, '{"errors":["\'zzz\' is not a valid Base64-encoded 51Did."]}')
+        with self.assertRaises(DidArgumentError) as raised:
+            run(self.client.redeem(self.fod_id, self.SEALED,
+                                   self.TRANSACTION))
+        self.assertEqual("'zzz' is not a valid Base64-encoded 51Did.",
+                         str(raised.exception))
+        self.assertEqual(
+            '{"errors":["\'zzz\' is not a valid Base64-encoded 51Did."]}',
+            raised.exception.body)
+
+
+class RedirectTests(unittest.TestCase):
+    """No call follows a redirect, whatever credential it carries. A
+    redirect is a failure whose error names the endpoint and the status
+    code and holds no credential, sealed result or transaction, and the
+    server it points to receives nothing. The client uses its default
+    transport against stand-in servers on local ports."""
+
+    SEALED = "sealed-result-value-0123"
+    TRANSACTION = "transaction-value-4567"
+
+    def test_no_call_follows_a_redirect(self):
+        fod_id = signed_fod_id(Crypto.new())
+        for status in (302, 307):
+            with RedirectServers(status) as servers:
+                endpoint = servers.first_url + "/api/v4/"
+                client = DidClient(RESOURCE, LICENCE, endpoint)
+                calls = {
+                    "public_keys": lambda: client.public_keys(),
+                    "verify": lambda: client.verify(fod_id),
+                    "verify_detailed": lambda: client.verify_detailed(fod_id),
+                    "redeem": lambda: client.redeem(
+                        fod_id, self.SEALED, self.TRANSACTION),
+                }
+                for name, call in calls.items():
+                    with self.subTest(status=status, call=name):
+                        with self.assertRaises(DidClientError) as raised:
+                            run(call())
+                        message = str(raised.exception)
+                        self.assertIn(endpoint + "id/", message)
+                        self.assertIn(str(status), message)
+                        self.assertEqual(status,
+                                         raised.exception.status_code)
+                        for secret in (RESOURCE, LICENCE, self.SEALED,
+                                       self.TRANSACTION):
+                            self.assertNotIn(secret, message)
+                self.assertEqual([], servers.second_requests)
+
+    def test_a_redirect_from_any_transport_is_a_failure(self):
+        for status in (301, 302, 303, 307, 308):
+            with self.subTest(status=status):
+                transport = FakeTransport({"id/verify/": (status, "")})
+                client = DidClient(RESOURCE, LICENCE, ENDPOINT,
+                                   transport=transport)
+                with self.assertRaises(DidClientError) as raised:
+                    run(client.verify(signed_fod_id(Crypto.new())))
+                self.assertIn(ENDPOINT + "id/verify/", str(raised.exception))
+                self.assertIn(str(status), str(raised.exception))
+                self.assertNotIn(RESOURCE, str(raised.exception))
 
 
 if __name__ == "__main__":

@@ -22,9 +22,13 @@
 
 from __future__ import absolute_import
 
+import inspect
 import json
+import math
 import os
+# Kept so that ``from ... import *`` of this module still gives it.
 import threading
+import urllib.parse
 import warnings
 from functools import cached_property
 from json import JSONDecodeError
@@ -32,7 +36,6 @@ from json import JSONDecodeError
 import requests
 from fiftyone_pipeline_core.basiclist_evidence_keyfilter import BasicListEvidenceKeyFilter
 from fiftyone_pipeline_core.evidence import HTTP_REQUEST_KEY
-from fiftyone_pipeline_core.keymask import mask_licence_key
 from fiftyone_pipeline_core.keymask import mask_licence_keys_in_text
 from fiftyone_pipeline_engines.engine import Engine
 from fiftyone_pipeline_engines.aspectdata_dictionary import AspectDataDictionary
@@ -40,6 +43,7 @@ from fiftyone_pipeline_engines.aspectdata_dictionary import AspectDataDictionary
 from .requestclient import RequestClient
 from .cloudrequestexception import CloudRequestException
 from .constants import Constants
+from . import humanconfidence
 
 try:
     #python2
@@ -49,52 +53,53 @@ except ImportError:
     from urllib.parse import urlencode
 
 
-# Whether the old end point variable has been reported as deprecated, so
-# that it is reported once however many engines are built.
-_old_endpoint_reported = False
-_old_endpoint_lock = threading.Lock()
-
-
 def _endpoint_from_environment():
 
     """!
-    The cloud end point the environment gives, or None when it gives none.
-
-    Constants.CLOUD_ENDPOINT is read first. When it is unset or empty the
-    variable Constants.FOD_CLOUD_API_URL names is read, which is the old
-    name, and the first use of it is reported as deprecated. The report is
-    a FutureWarning, which Python shows by default, because the people who
-    set the variable are the ones running the application.
+    The cloud end point that Constants.CLOUD_ENDPOINT names, or None when
+    it is unset or empty.
 
     @rtype: string
     @return: the end point, or None
     """
 
-    global _old_endpoint_reported
-
-    endpoint = os.environ.get(Constants.CLOUD_ENDPOINT)
-    if endpoint:
-        return endpoint
-
-    old_name = Constants.FOD_CLOUD_API_URL
-    endpoint = os.environ.get(old_name)
-    if not endpoint:
-        return None
-
-    with _old_endpoint_lock:
-        report = not _old_endpoint_reported
-        _old_endpoint_reported = True
-    if report:
-        # The third frame is the code that built the engine.
-        warnings.warn(
-            Constants.MESSAGE_OLD_ENDPOINT_VARIABLE.format(
-                old_name, Constants.CLOUD_ENDPOINT),
-            FutureWarning, stacklevel=3)
-    return endpoint
+    return os.environ.get(Constants.CLOUD_ENDPOINT) or None
 
 
-# Engine that makes a call to the 51Degrees cloud service
-# Returns raw JSON as a "cloud" property under "cloud" datakey
+def _takes_timeout(client):
+
+    """!
+    Whether a client's request method has a timeout_seconds parameter. A
+    client written for an older RequestClient has none, so it is called
+    without one.
+    """
+
+    try:
+        parameter = inspect.signature(client.request).parameters.get(
+            "timeout_seconds")
+    except (TypeError, ValueError):
+        return False
+    return parameter is not None and parameter.kind in (
+        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        inspect.Parameter.KEYWORD_ONLY)
+
+
+def _mark_request_made(error):
+
+    """!
+    Marks an error as raised by a request the engine made, so DerivedCloud
+    says the request failed rather than that none was made.
+    """
+
+    try:
+        setattr(error, humanconfidence.REQUEST_MADE_ATTRIBUTE, True)
+    except Exception:
+        pass
+
+
+# Engine that makes a call to the 51Degrees cloud service. It gives the raw
+# JSON as its "cloud" property, read under the "cloud-response" key, or
+# under the deprecated key "cloud".
 class CloudRequestEngine(Engine):
     def __init__(self, settings = {}):
         """!
@@ -109,10 +114,39 @@ class CloudRequestEngine(Engine):
         service adds them to the properties the resource key carries
         2) a cloud_endpoint to overwrite the default baseurl
         3) an cloud_request_origin to use when making requests
+        4) timeout_seconds, how long each request to the cloud service
+        waits, in seconds, which is 2 when it is missing or None
+        5) an http_client to send the requests in place of a
+        RequestClient. Its request method is given timeout_seconds when it
+        has a parameter of that name.
+        6) discovery_state, a copy of what an earlier engine discovered for
+        the same credentials, as its discovery_state() gives it, either
+        the JSON text or the dictionary it holds. The engine then makes
+        no discovery request when it is built.
+        7) human_confidence_transactions, the HumanConfidenceTransactions
+        that issues the transaction of each page asking for Human
+        Confidence. The engine makes its own when this is missing. Either
+        way it's available as human_confidence_transactions, which offers
+        issue and no way to read a transaction back.
 
         See the Credentials section of the cloud request engine
         specification for the combinations that are accepted:
-        https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-request-engine.md#credentials
+        https://github.com/51Degrees/specifications/blob/6570727d2af6967390d3c4fbec77b9cf0540d3f3/pipeline-specification/pipeline-elements/cloud-request-engine.md#credentials
+
+        The constructor asks the cloud service for the accessible
+        properties and the evidence keys, as warm_up says, so a built
+        engine is ready to process. It raises CloudRequestException when
+        the service refuses either request, for example because the
+        resource key is not valid. It only warns when a request fails in a
+        way that may pass, such as the service being unreachable, so a
+        cloud outage does not stop the application starting. A request
+        that times out is such a failure.
+
+        @raise CloudRequestException: where the cloud service refuses either
+        discovery request, with an answer from 400 to 499
+        @raise ValueError: where a setting is one the engine cannot use, for
+        example neither a resource_key nor a license_key, or a license_key
+        with no requested_properties
 
         """
 
@@ -151,8 +185,7 @@ class CloudRequestEngine(Engine):
         self.reported_not_covered = set()
 
         # The endpoint is the cloud_endpoint setting, then the
-        # _51DEGREES_CLOUD_ENDPOINT environment variable, then that
-        # variable's deprecated old name FOD_CLOUD_API_URL, then
+        # _51DEGREES_CLOUD_ENDPOINT environment variable, then
         # cloud.51degrees.com. A host other than cloud.51degrees.com
         # would be used to (a) use an on premise web server, or (b) use
         # a privately hosted version of the 51Degrees cloud for
@@ -169,11 +202,16 @@ class CloudRequestEngine(Engine):
         # Make sure if baseURL does not end with '/', one will be appended
         if not self.baseURL.endswith("/"):
             self.baseURL = self.baseURL + "/"
-  
+
+        # How long each request waits, so a cloud service that takes the
+        # connection and never answers cannot hold the constructor or a
+        # request.
+        self.timeout_seconds = self.setting_timeout(settings)
+
         if "http_client" in settings:
             self.http_client = settings["http_client"]
         else:
-            self.http_client = RequestClient()
+            self.http_client = RequestClient(self.timeout_seconds)
 
         if "cloud_request_origin" in settings:
             self.cloud_request_origin = settings["cloud_request_origin"]
@@ -181,6 +219,34 @@ class CloudRequestEngine(Engine):
             self.cloud_request_origin = None
 
         self.exclude_from_messages = True
+
+        # Issues and keeps the transaction of each page that asks for Human
+        # Confidence, so a sealed result is redeemed only with the
+        # transaction kept for its page.
+        self.human_confidence_transactions = settings.get(
+            "human_confidence_transactions") \
+            or humanconfidence.HumanConfidenceTransactions()
+
+        # The sealed result and transaction of the request this thread is
+        # redeeming, which masked() leaves out of every message.
+        self._hidden = threading.local()
+
+        # The evidence key filter, with the key list it was made from. See
+        # get_evidence_key_filter.
+        self._evidence_key_filter = None
+
+        # The cloud service's answer to the accessible properties request,
+        # kept for discovery_state().
+        self._accessible_properties = None
+
+        # Discovery runs now, so a built engine is ready to process and a
+        # key the cloud service refuses fails here, not on a request. A
+        # saved copy of an earlier engine's discovery takes its place.
+        state = settings.get("discovery_state")
+        if state is not None:
+            self._use_discovery_state(state)
+        else:
+            self.warm_up()
 
     @staticmethod
     def setting_text(settings, name):
@@ -194,6 +260,27 @@ class CloudRequestEngine(Engine):
         if value is None:
             return ""
         return str(value).strip()
+
+    @staticmethod
+    def setting_timeout(settings):
+
+        """!
+        The timeout_seconds setting, or the default when it is missing or
+        None. A value that is not a number above zero is refused, because
+        the requests library would refuse it on every request.
+        """
+
+        value = settings.get("timeout_seconds")
+        if value is None:
+            return Constants.TIMEOUT_SECONDS_DEFAULT
+        # A bool is an int to Python, but True is not a number of seconds.
+        # A socket refuses a timeout that is not finite.
+        if (isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value) or value <= 0):
+            raise ValueError(Constants.MESSAGE_TIMEOUT_NOT_POSITIVE.format(
+                value, Constants.TIMEOUT_SECONDS_DEFAULT))
+        return value
 
     @staticmethod
     def setting_names(settings, name):
@@ -272,14 +359,169 @@ class CloudRequestEngine(Engine):
             credentials[Constants.LICENSE_PARAMETER] = self.license_key
         return credentials
 
+    # The discovery results, each as the attribute that holds it and the
+    # words a warning uses for it, in the order they are fetched.
+    _DISCOVERY_RESULTS = (
+        ("flow_element_properties", Constants.DISCOVERY_PROPERTIES),
+        ("evidence_keys", Constants.DISCOVERY_EVIDENCE_KEYS))
+
     @cached_property
     def flow_element_properties(self):
-        # Initialise evidence keys and properties from the cloud service
+        """!
+        The properties the cloud service gives for the key in use, by the
+        data key of each product, as get_engine_properties gives them. The
+        constructor fetches them. If that failed, reading this asks again
+        and raises if the cloud service fails again. The first answer is
+        kept.
+        """
+
         return self.get_engine_properties()
 
     @cached_property
     def evidence_keys(self):
+        """!
+        The evidence keys the cloud service accepts, fetched and kept as
+        flow_element_properties is.
+        """
+
         return self.get_evidence_keys()
+
+    def known_flow_element_properties(self):
+        """!
+        flow_element_properties if the cloud service has given them, or
+        None while discovery has not completed. This never makes a request,
+        so a cloud engine can read it while the pipeline is built.
+
+        @rtype: dict
+        @return: the properties by product data key, or None
+        """
+
+        # cached_property keeps the value in the instance, under its own
+        # name, once the value has been fetched.
+        return vars(self).get("flow_element_properties")
+
+    def discovery_state(self):
+        """!
+        What this engine discovered, being the evidence keys the cloud
+        service accepts and its answer to the accessible properties
+        request, as one JSON document. Give it as the discovery_state
+        setting of another engine with the same credentials, and that
+        engine is built without asking the cloud service. The document is
+        the one the Java package's CloudDiscoveryState.toJson() writes.
+
+        @rtype: str
+        @return: the JSON document, or None while discovery has not
+        completed
+        """
+
+        keys = vars(self).get("evidence_keys")
+        if keys is None or self._accessible_properties is None:
+            return None
+        return json.dumps({
+            Constants.DISCOVERY_STATE_EVIDENCE_KEYS: keys,
+            Constants.DISCOVERY_STATE_ACCESSIBLE_PROPERTIES:
+                self._accessible_properties})
+
+    def _use_discovery_state(self, state):
+        """!
+        Take the discovery results from a copy discovery_state() gave,
+        making no request.
+
+        @raise ValueError: where the copy is not one discovery_state()
+        gives
+        """
+
+        try:
+            document = json.loads(state) if isinstance(state, (str, bytes)) \
+                else state
+            keys = document[Constants.DISCOVERY_STATE_EVIDENCE_KEYS]
+            accessible = document[
+                Constants.DISCOVERY_STATE_ACCESSIBLE_PROPERTIES]
+            if not (isinstance(keys, list)
+                    and all(isinstance(key, str) for key in keys)
+                    and isinstance(accessible, dict)
+                    and isinstance(accessible.get("Products"), dict)):
+                raise ValueError()
+            properties = self._read_accessible_properties(accessible)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise ValueError(Constants.MESSAGE_DISCOVERY_STATE_NOT_VALID) \
+                from None
+        self._accessible_properties = accessible
+        # cached_property keeps each value in the instance under its own
+        # name, so these are what reading them gives from now on.
+        vars(self)["flow_element_properties"] = properties
+        vars(self)["evidence_keys"] = list(keys)
+
+    def warm_up(self):
+        """!
+        Ask the cloud service for the accessible properties and the
+        evidence keys, which the constructor does so that a built engine is
+        ready to process. Both requests are made whatever the first one
+        answers, and a result already fetched is not asked for again.
+
+        An answer from 400 to 499 means the cloud service refused the
+        configuration, for example a resource key that is not valid, and
+        asking again cannot change that, so the error is raised. Any other
+        failure, such as the service being unreachable, a timeout or an
+        answer of 500 or more, may pass, so it is given as a warning and
+        the engine is still built. A result that could not be fetched is
+        asked for again when the engine is next used, and a failure then is
+        an error of that processing, which suppress_process_exceptions
+        decides whether to raise.
+
+        Raises CloudRequestException when the cloud service refused either
+        request.
+        """
+
+        missing = []
+        errors = []
+        for name, description in self._DISCOVERY_RESULTS:
+            try:
+                getattr(self, name)
+            except Exception as error:
+                missing.append(description)
+                errors.append(error)
+
+        for error in errors:
+            if self._is_refusal(error):
+                raise error
+
+        if errors:
+            warnings.warn(Constants.MESSAGE_DISCOVERY_RETRY.format(
+                " and ".join(missing),
+                " ".join(self._describe(error) for error in errors)))
+
+    @staticmethod
+    def _is_refusal(error):
+        """!
+        Whether an error is the cloud service refusing a request, with a
+        status from 400 to 499, rather than a failure that may pass.
+        """
+
+        return (isinstance(error, CloudRequestException)
+                and Constants.HTTP_CLIENT_ERROR_MIN
+                <= error.httpStatusCode < Constants.HTTP_SERVER_ERROR_MIN)
+
+    def _describe(self, error):
+        """!
+        An error as text for a warning, with the licence key hidden. The
+        text of an error for several answered by the cloud service gives
+        each of them.
+        """
+
+        return self.masked(
+            "{}(\"{}\")".format(type(error).__name__, error))
+
+    def _complete_discovery(self):
+        """!
+        Fetch any discovery result the constructor could not get, raising
+        the error of a request that fails. Reading a result fetches it only
+        when it is missing, so this makes no request once discovery has
+        completed.
+        """
+
+        for name, _ in self._DISCOVERY_RESULTS:
+            getattr(self, name)
 
     def get_evidence_keys(self):
         """!
@@ -296,15 +538,26 @@ class CloudRequestEngine(Engine):
 
     def get_evidence_key_filter(self):
         """!
-        Instance of EvidenceKeyFilter based on the evidence keys fetched
-        from the cloud service by the private getEvidenceKeys() method
-        
+        Instance of EvidenceKeyFilter based on evidence_keys. If the
+        constructor could not fetch them, this asks the cloud service again
+        and raises if it fails again, so that processing reports the
+        failure rather than using a filter that accepts nothing.
+
+        The filter is kept, as it is asked for once for each evidence key
+        of every request. It is made again only when evidence_keys holds
+        another list.
+
         @type: BasicListEvidenceKeyFilter
         @return: Returns BasicListEvidenceKeyFilter
 
         """
 
-        return BasicListEvidenceKeyFilter(self.evidence_keys)
+        keys = self.evidence_keys
+        kept = self._evidence_key_filter
+        if kept is None or kept[0] is not keys:
+            kept = (keys, BasicListEvidenceKeyFilter(keys))
+            self._evidence_key_filter = kept
+        return kept[1]
 
     def get_engine_properties(self):
         """!
@@ -332,6 +585,17 @@ class CloudRequestEngine(Engine):
                 'POST', propertiesURL, self.get_credentials())
 
         properties = json.loads(properties)
+        flowElementProperties = self._read_accessible_properties(properties)
+        self._accessible_properties = properties
+        return flowElementProperties
+
+    @staticmethod
+    def _read_accessible_properties(properties):
+        """!
+        The properties of each product, by data key and then by property
+        name, from the cloud service's answer to the accessible properties
+        request.
+        """
 
         flowElementProperties = {}
 
@@ -358,43 +622,52 @@ class CloudRequestEngine(Engine):
         check_for_error_messages=True,
     ):
         """!
-        Validate the JSON response from the cloud service.
-    
+        Validate the JSON response from the cloud service. Each entry in
+        the warnings list of the response is given as a warning, with the
+        licence key hidden, and does not fail the request.
+
         @type: Response
         @param: Response returned from the cloud service.
-        @rtype: Exception
-        @return: Thrown if there are errors returned from the cloud service.
+        @raise CloudRequestException: where the response is not JSON, holds
+        errors, has no data, or has a status other than 200
         """
 
         has_data = cloud_response.text and cloud_response.text.strip()
         messages = []
 
         if has_data and check_for_error_messages:
+            # The status goes with the error, so a caller can tell a
+            # refusal from a failure that may pass.
             try:
                 json_response = cloud_response.json()
             except (JSONDecodeError, requests.exceptions.JSONDecodeError):
                 raise CloudRequestException(self.masked(
                     f'Cloud request engine properties list request returned code "{cloud_response.status_code}"'
                     f' with non-JSON content "{cloud_response.text}"'
-                ))
+                ), cloud_response.status_code)
             except Exception as e:
                 raise CloudRequestException(self.masked(
                     f'Cloud request engine properties list request returned code "{cloud_response.status_code}"'
                     f' with content "{cloud_response.text}".\nError: "{type(e).__name__}: {e}"'
-                ))
+                ), cloud_response.status_code)
 
             has_errors = "errors" in json_response and len(json_response["errors"])
             has_data = len(json_response) > (1 if has_errors else 0)
 
+            # Each entry of the errors list is the text of one error.
             if has_errors:
-                messages.append(json.dumps(json_response["errors"]))
+                messages.extend(
+                    entry if isinstance(entry, str) else json.dumps(entry)
+                    for entry in json_response["errors"])
+
+            self._warn_response_warnings(json_response)
 
         # If there were no errors but there was also no other data
         # in the response then add an explanation to the list of
         # messages.
         if not messages and not has_data:
             message = Constants.MESSAGE_NO_DATA_IN_RESPONSE.format(
-                mask_licence_keys_in_text(cloud_response.url))
+                self.masked(cloud_response.url))
             messages.append(message)
 
         # If there were no errors returned but the response code was non
@@ -410,32 +683,65 @@ class CloudRequestEngine(Engine):
         if not messages:
             return
 
-        # If there are any errors returned from the cloud service
-        # then throw an exception
-        exception_message = (
-            f"{Constants.EXCEPTION_CLOUD_ERRORS_MULTIPLE} {messages}" if len(messages) > 1
-            else Constants.EXCEPTION_CLOUD_ERROR.format(messages[0])
-        )
-
+        # One error is raised with its text as the message. Several are
+        # raised together, one exception for each in the exceptions of the
+        # one raised.
+        errors = [
+            CloudRequestException(
+                self.masked(Constants.EXCEPTION_CLOUD_ERROR.format(message)),
+                cloud_response.status_code,
+                cloud_response.headers,
+            )
+            for message in messages
+        ]
+        if len(errors) == 1:
+            raise errors[0]
         raise CloudRequestException(
-            self.masked(exception_message),
+            Constants.EXCEPTION_CLOUD_ERRORS_MULTIPLE,
             cloud_response.status_code,
             cloud_response.headers,
+            errors,
         )
 
     def masked(self, text):
 
         """!
-        Text from or about a cloud answer with the licence key in use shown
-        only as its last four characters. The cloud service names the key in
-        some of its errors, and a URL may carry it in its query.
+        Text from or about a cloud answer with the licence key in use left
+        out whole, and while this thread redeems a sealed result, the sealed
+        result and the transaction too. No part of any of them is kept, as
+        the Human Confidence page of the specification asks for every
+        message the engine builds:
+        https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
+
+        The longest value goes first, so a short one that is part of a
+        longer one can't break it up before it's found. Any other key a
+        licence parameter in the text names keeps its last four characters.
         """
 
-        text = mask_licence_keys_in_text(text)
+        text = str(text)
+        hidden = [value for value in getattr(self._hidden, "values", ())
+                  if value]
         if self.license_key != "":
-            text = text.replace(
-                self.license_key, mask_licence_key(self.license_key))
-        return text
+            hidden.append(self.license_key)
+        for value in sorted(set(hidden), key=len, reverse=True):
+            text = text.replace(value, Constants.HIDDEN_VALUE)
+        return mask_licence_keys_in_text(text)
+
+    def _warn_response_warnings(self, json_response):
+
+        """!
+        Give each entry in the warnings list of a cloud answer as a
+        warning, with the licence key hidden. An answer with no such list
+        gives none.
+        """
+
+        if not isinstance(json_response, dict):
+            return
+        entries = json_response.get("warnings")
+        if not isinstance(entries, list):
+            return
+        for entry in entries:
+            warnings.warn(self.masked(str(entry)))
 
     def make_cloud_request(self, type, url, content = None):
 
@@ -447,11 +753,44 @@ class CloudRequestEngine(Engine):
         @return Returns dict with data and error properties error contains any errors from the request, data contains the response
         """
 
-        cloudResponse = self.http_client.request(type, url, content, self.cloud_request_origin)
- 
+        if _takes_timeout(self.http_client):
+            cloudResponse = self.http_client.request(
+                type, url, content, self.cloud_request_origin,
+                timeout_seconds=self.timeout_seconds)
+        else:
+            cloudResponse = self.http_client.request(
+                type, url, content, self.cloud_request_origin)
+
+        # A redirect is never followed, whatever credential the request
+        # carries, and is a failure naming the endpoint and the status. See
+        # https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-request-engine.md#http-requests
+        status = getattr(cloudResponse, "status_code", None)
+        if status in Constants.REDIRECT_STATUS_CODES:
+            raise CloudRequestException(
+                Constants.MESSAGE_REDIRECT.format(
+                    self._endpoint_of(url), status),
+                status, {})
+
         self.validate_response(cloudResponse)
 
-        return cloudResponse.text           
+        return cloudResponse.text
+
+    def _endpoint_of(self, url):
+
+        """!
+        The address of a request with no credential in it, for a message.
+        The query string is left out, and the resource key, which a data
+        request carries in its route, and the licence key read as hidden.
+        """
+
+        endpoint = str(url).split("?", 1)[0]
+        for key in sorted({self.resource_key, self.license_key}, key=len,
+                          reverse=True):
+            if key:
+                endpoint = endpoint.replace(
+                    urllib.parse.quote(key, safe=""), Constants.HIDDEN_VALUE)
+                endpoint = endpoint.replace(key, Constants.HIDDEN_VALUE)
+        return self.masked(endpoint)
 
     def process_internal(self, flowdata):
 
@@ -460,12 +799,25 @@ class CloudRequestEngine(Engine):
         Makes a request to the cloud service with the supplied resource key
         and evidence and returns a JSON object that is then parsed by cloud engines
         placed later in the pipeline
-        
+
+        A discovery result the constructor could not fetch is fetched
+        first. If the cloud service fails again, the error is raised and no
+        request for data is made, so the pipeline's
+        suppress_process_exceptions decides what the caller sees.
+
         @type FlowData: FlowData
         @param FlowData: Returns a JSON object that is then parsed by cloud engines
 
         """
-   
+
+        try:
+            self._complete_discovery()
+        except Exception as error:
+            # A discovery request that failed is a request that failed, so
+            # DerivedCloud says so.
+            _mark_request_made(error)
+            raise
+
         # A resource key names the route. A licence key
         # alone has no resource key to put there, so it uses the data
         # endpoint that takes none and travels in the body with the list
@@ -475,22 +827,115 @@ class CloudRequestEngine(Engine):
         else:
             url = self.baseURL + Constants.LICENSE_DATA_PATH
 
-        content = self.get_content(flowdata)
-        content.update(self.get_credentials())
-        if len(self.requested_properties) > 0:
-            content[Constants.VALUES_PARAMETER] = ",".join(
-                self.requested_properties)
+        # A request that carries a sealed result redeems it through this
+        # call, with the transaction kept for its page, and only with a
+        # licence key. Otherwise the sealed result is not sent, and
+        # DerivedCloud gives Medium with the reason kept here. See
+        # https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#redeeming-through-the-json-call
+        sealed = humanconfidence.sealed_result_of(flowdata.evidence)
+        transaction = None
+        not_sent = None
+        left_out = {
+            humanconfidence.evidence_name(humanconfidence.PAGE_EVIDENCE)}
+        if sealed is not None:
+            # Taken whether or not it is used, so it is used once.
+            transaction = self.human_confidence_transactions._take(
+                humanconfidence.evidence_value(
+                    flowdata.evidence, humanconfidence.PAGE_EVIDENCE))
+            left_out |= humanconfidence.TRANSACTION_SUFFIXES
+            if self.license_key == "":
+                not_sent = humanconfidence.NOT_REDEEMED_NO_LICENSE_KEY
+            elif transaction is None:
+                not_sent = humanconfidence.NOT_REDEEMED_NO_TRANSACTION
+            if not_sent is not None:
+                transaction = None
+                left_out.add(humanconfidence.evidence_name(
+                    humanconfidence.SEALED_RESULT_EVIDENCE))
+            self._hidden.values = [
+                value for value in (sealed, transaction, self.license_key)
+                if value]
+        elif any(humanconfidence.evidence_name(key)
+                 == humanconfidence.SEALED_RESULT_NAME
+                 and not humanconfidence.is_blank(value)
+                 for key, value in self.sendable_evidence(
+                     flowdata.evidence).items()):
+            # Only a query.humanconfidence that is not blank is the sealed
+            # result. A value under a header, a cookie or any other key is
+            # not sent, nor is a transaction or challenge from the request,
+            # so the service can't redeem it with a transaction the request
+            # chose.
+            left_out |= humanconfidence.TRANSACTION_SUFFIXES
+            left_out.add(humanconfidence.SEALED_RESULT_NAME)
+        else:
+            # A value that is empty or only white space is no sealed result
+            # and is not sent, so the request is the same as one without it.
+            left_out.add(humanconfidence.SEALED_RESULT_NAME)
 
-        result = self.make_cloud_request('POST', url, content)
+        try:
+            content = self.get_content(flowdata, left_out)
+            content.update(self.get_credentials())
+            values = list(self.requested_properties)
+            if transaction is not None:
+                content[humanconfidence.TRANSACTION_PARAMETER] = transaction
+                for name in humanconfidence.REDEEM_PROPERTIES:
+                    if name not in values:
+                        values.append(name)
+            if len(values) > 0:
+                content[Constants.VALUES_PARAMETER] = ",".join(values)
 
+            try:
+                result = self.make_cloud_request('POST', url, content)
+            except Exception as error:
+                # DerivedCloud tells a request that failed from one that
+                # was never made by this mark.
+                _mark_request_made(error)
+                raise
+        finally:
+            self._hidden.values = ()
+
+        # The report is made for the configured list alone, so a name added
+        # to redeem changes nothing in it.
         if len(self.requested_properties) > 0:
             self.report_properties_not_covered(result)
 
         data = AspectDataDictionary(self, {"cloud" : result})
+        # Why the sealed result was not sent, or None. Read by DerivedCloud.
+        # Never the sealed result itself.
+        data._human_confidence_not_sent = not_sent
 
         flowdata.set_element_data(data)
 
         return
+
+    def process(self, flowdata):
+
+        """!
+        Process as any engine does, the cache included, then give the data
+        under cloud-response, the key the specification gives, as well as
+        under the engine's datakey, cloud, which is deprecated. Both keys
+        give the same object. The datakey stays cloud, so the pipeline
+        still names the engine by it and the JSON for the browser still
+        leaves its data out.
+
+        @type flowdata: FlowData
+        @param flowdata: the FlowData to process
+        """
+
+        # A sealed result redeems once, so a request that carries one is
+        # neither served from the cache nor stored in it.
+        if (hasattr(self, "cache") and humanconfidence.sealed_result_of(
+                flowdata.evidence) is not None):
+            self.process_internal(flowdata)
+            result = None
+        else:
+            result = super(CloudRequestEngine, self).process(flowdata)
+
+        # FlowData keeps each element's data under its datakey in lower case.
+        data = flowdata.data.get(self.datakey.lower())
+        if data is not None:
+            flowdata.data[Constants.RESPONSE_DATA_KEY] = data
+
+        return result
 
     def is_cacheable(self, data):
 
@@ -574,7 +1019,7 @@ class CloudRequestEngine(Engine):
                        else Constants.MESSAGE_PROPERTIES_NOT_KNOWN)
             warnings.warn(message.format(", ".join(not_covered)))
 
-    def get_content(self, flowData):
+    def get_content(self, flowData, left_out=()):
 
         """!
         Generate the Content to send in the POST request. One name under
@@ -592,12 +1037,18 @@ class CloudRequestEngine(Engine):
         and the web request view are left out.
 
         @param: flowData: FlowData
+        @param left_out: names, in lower case, whose evidence is left out
+        under any prefix, without a warning
         @return: Evidence Dictionary
         """
 
         queryData = {}
 
-        evidence = self.sendable_evidence(flowData.evidence)
+        evidence = {
+            key: value
+            for key, value in self.sendable_evidence(
+                flowData.evidence).items()
+            if humanconfidence.evidence_name(key) not in left_out}
         # Add the other evidence lowest precedence first.
         self.add_query_data(queryData, evidence, self.get_selected_evidence(evidence, Constants.EVIDENCE_OTHER))
         # Add cookie evidence.
@@ -692,7 +1143,10 @@ class CloudRequestEngine(Engine):
                                 for key, value in conflicts.items())
                     
                     if conflictStr:
-                        warnings.warn(warningMessage + conflictStr)
+                        # The values may hold the licence key, or a sealed
+                        # result being redeemed, which no message holds.
+                        warnings.warn(
+                            self.masked(warningMessage + conflictStr))
                     
                 # Overwrite the existing queryParameter value.
                 del query_data[existing]

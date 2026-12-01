@@ -22,12 +22,14 @@
 
 """Live tests against the 51Degrees cloud service.
 
-The resource key is read from the names in ``live_cloud.py``, and every
-test fails when none is set. The key has to carry the FODid product, and
+The resource key is read from ``_51DEGREES_RESOURCE_KEY_51DID``, and every
+test skips, naming it, when it is not set. The key has to carry the FODid product, and
 the CloudV5FODiD product for the marketing usages, which
 ``test_did_tier_live.py`` shows a Basic key does not get. An optional
-licence key is read from ``_51DEGREES_LICENSE_KEY``, and
-the endpoint from ``_51DEGREES_CLOUD_ENDPOINT`` as everywhere else. Every test here
+license key is read from ``_51DEGREES_LICENSE_KEY_51DID``, and must be one
+of the account the resource key belongs to. ``_51DEGREES_LICENSE_KEY`` is
+the data license for the data files, and is not read here. The
+endpoint is read from ``_51DEGREES_CLOUD_ENDPOINT`` as everywhere else. Every test here
 costs uses against the resource key.
 """
 
@@ -56,16 +58,28 @@ from .live_cloud import (
 
 pytestmark = pytest.mark.live
 
-RESOURCE_KEY = find_resource_key()
-LICENCE_KEY = read_environment("_51DEGREES_LICENSE_KEY", "license_key")
+RESOURCE_KEY_NAMES = ("_51DEGREES_RESOURCE_KEY_51DID",)
+RESOURCE_KEY = find_resource_key(RESOURCE_KEY_NAMES)
+LICENCE_KEY = read_environment("_51DEGREES_LICENSE_KEY_51DID")
 
 FODID = "the FODid product"
 MARKETING = "the CloudV5FODiD product"
 
+# The 51Did Properties, named by the calls that ask for them. A Resource
+# Key call that names them still requests HumanConfidence where the key
+# carries it, and where the cloud hands out the browser tests its first
+# answer carries no 51Did. A call with the licence key alone requests only
+# the Properties it names, so it gets its 51Did on the first call.
+DID_VALUES = "values=FODiD.IdProbGlobal&values=FODiD.IdProbLic"
+
+# The request header the cloud reads a licence key from, so the key never
+# goes in the URL.
+LICENCE_KEY_HEADER = "X-51D-License-Key"
+
 NO_KEY = no_resource_key(
     FODID + ", and " + MARKETING + " for the marketing usages",
     "FODiD.IdProbGlobal and FODiD.IdProbLic under each id.usage",
-    several=True)
+    several=True, names=RESOURCE_KEY_NAMES)
 
 
 def run(coroutine):
@@ -81,6 +95,30 @@ def null_reason(fodid):
         or fodid.get("idproblicnullreason")
 
 
+def member(parent, name):
+    """The member of ``parent`` called ``name`` in any letter case, or
+    None."""
+    if not isinstance(parent, dict):
+        return None
+    for key, value in parent.items():
+        if key.lower() == name:
+            return value
+    return None
+
+
+def waits_for_browser_tests(answer):
+    """Whether the call requested HumanConfidence, being one whose
+    ``derived`` member holds it with a value or without, and was handed the
+    browser tests as a non-empty ``browserderived.BrowserTestsJavaScript``.
+    Only then does the cloud hold the 51Did back."""
+    derived = member(answer, "derived")
+    requested = isinstance(derived, dict) and any(
+        key.lower() == "humanconfidence" for key in derived)
+    script = member(member(answer, "browserderived"),
+                    "browsertestsjavascript")
+    return requested and isinstance(script, str) and bool(script.strip())
+
+
 def no_creator_context(endpoint, detail):
     """What to fail with when the host does not offer the creator context,
     which the 51Degrees cloud does."""
@@ -94,7 +132,7 @@ class DidClientLiveTests(unittest.TestCase):
 
     def setUp(self):
         if not RESOURCE_KEY:
-            self.fail(NO_KEY)
+            self.skipTest(NO_KEY)
         self.client = DidClient(RESOURCE_KEY, LICENCE_KEY)
 
     def create(self):
@@ -153,11 +191,10 @@ class DidClientLiveTests(unittest.TestCase):
         """Asks the ``json`` endpoint for a 51Did with the given query
         parameter, and returns every identifier it answered with and the
         ``fodid`` member, which holds the reason when there is none."""
-        url = "{0}{1}.json?{2}&values=FODiD.IdProbGlobal" \
-              "&values=FODiD.IdProbLic".format(
-                  self.client.endpoint,
-                  urllib.parse.quote(RESOURCE_KEY, safe=""),
-                  urllib.parse.urlencode({name: value}))
+        url = "{0}{1}.json?{2}&{3}".format(
+            self.client.endpoint,
+            urllib.parse.quote(RESOURCE_KEY, safe=""),
+            urllib.parse.urlencode({name: value}), DID_VALUES)
         request = urllib.request.Request(
             url, data=b"", headers={"User-Agent": USER_AGENT},
             method="POST")
@@ -308,7 +345,7 @@ class BrowserCreatorContextLiveTests(unittest.TestCase):
 
     def setUp(self):
         if not RESOURCE_KEY:
-            self.fail(NO_KEY)
+            self.skipTest(NO_KEY)
         self.client = DidClient(RESOURCE_KEY, LICENCE_KEY)
 
     def get(self, url, user_agent):
@@ -322,17 +359,35 @@ class BrowserCreatorContextLiveTests(unittest.TestCase):
 
     def create(self, usage="standard"):
         """Creates a 51Did the way a page does, sending the snippet values
-        with the request, and returns it."""
+        with the request, and returns it. The call names the 51Did
+        Properties alone.
+
+        A Resource Key whose Properties include HumanConfidence requests it
+        on every call, naming the 51Did Properties included, and where the
+        cloud hands out the browser tests too, the page's first answer
+        carries no 51Did. The 51Did comes on a later call with the browser
+        test answers, which this test can't make, so it then asks with the
+        licence key alone, which requests only the 51Did Properties it
+        names."""
 
         query = dict(self.SNIPPETS)
         query["id.usage"] = usage
-        url = "{0}{1}.json?{2}".format(
+        url = "{0}{1}.json?{2}&{3}".format(
             self.client.endpoint, urllib.parse.quote(RESOURCE_KEY, safe=""),
-            urllib.parse.urlencode(query))
+            urllib.parse.urlencode(query), DID_VALUES)
         status, body = self.get(url, self.CHROME)
         self.assertEqual(200, status, body[:300])
-        fodid = json.loads(body).get("fodid") or {}
+        answer = json.loads(body)
+        fodid = answer.get("fodid") or {}
         value = fodid.get("idproblic") or fodid.get("idprobglobal")
+        if not value and waits_for_browser_tests(answer):
+            if not LICENCE_KEY:
+                self.skipTest(
+                    "The 51Did waits for the browser test answers, and "
+                    "_51DEGREES_LICENSE_KEY_51DID is not set to ask without "
+                    "them.")
+            fodid = self.create_with_licence_key(query)
+            value = fodid.get("idproblic") or fodid.get("idprobglobal")
         if not value:
             # The probabilistic reason in full, because it names every
             # snippet result the service is still waiting for.
@@ -340,6 +395,26 @@ class BrowserCreatorContextLiveTests(unittest.TestCase):
                 "a 51Did for a browser shaped request with id.usage="
                 + usage, null_reason(fodid), MARKETING))
         return FodId.from_base64(value)
+
+    def create_with_licence_key(self, query):
+        """The ``fodid`` member of the cloud's answer to the page's request
+        sent with the licence key alone, in the header the cloud reads it
+        from, naming the 51Did Properties."""
+
+        url = "{0}json?{1}&{2}".format(
+            self.client.endpoint, urllib.parse.urlencode(query), DID_VALUES)
+        request = urllib.request.Request(
+            url, headers={"User-Agent": self.CHROME,
+                          LICENCE_KEY_HEADER: LICENCE_KEY}, method="GET")
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                status = response.status
+                body = response.read().decode("utf-8")
+        except urllib.error.HTTPError as error:
+            status, body = error.code, error.read().decode("utf-8")
+        self.assertEqual(
+            200, status, body[:300].replace(LICENCE_KEY, "<licence key>"))
+        return json.loads(body).get("fodid") or {}
 
     def verify_context(self, fod_id, user_agent):
         """Step one of the browser check, the call the page makes, which
@@ -372,7 +447,7 @@ class BrowserCreatorContextLiveTests(unittest.TestCase):
         self.assertTrue(run(self.client.verify(fod_id)))
         result = self.verify_context(fod_id, self.CHROME)
         redeemed = run(self.client.redeem(fod_id, result))
-        if not self.client.has_licence_key:
+        if not self.client.has_license_key:
             self.assertEqual(ContextResult.UNREADABLE, redeemed.context)
             return
         self.assertEqual(ContextResult.VERIFIED, redeemed.context)
@@ -382,7 +457,7 @@ class BrowserCreatorContextLiveTests(unittest.TestCase):
         fod_id = self.create()
         result = self.verify_context(fod_id, self.SAFARI)
         redeemed = run(self.client.redeem(fod_id, result))
-        if not self.client.has_licence_key:
+        if not self.client.has_license_key:
             self.assertEqual(ContextResult.UNREADABLE, redeemed.context)
             return
         self.assertEqual(ContextResult.MISMATCH, redeemed.context)

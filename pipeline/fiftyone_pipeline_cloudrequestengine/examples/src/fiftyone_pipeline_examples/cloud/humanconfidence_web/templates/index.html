@@ -1,0 +1,235 @@
+{#
+    *********************************************************************
+    * This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+    * Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+    * Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+    *
+    * This Original Work is licensed under the European Union Public Licence
+    * (EUPL) v.1.2 and is subject to its terms as set out below.
+    *
+    * If a copy of the EUPL was not distributed with this file, You can obtain
+    * one at https://opensource.org/licenses/EUPL-1.2.
+    *
+    * The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+    * amended by the European Commission) shall be deemed incompatible for
+    * the purposes of the Work and the provisions of the compatibility
+    * clause in Article 5 of the EUPL shall not apply.
+    *
+    * If using the Work as, or as part of, a network application, by
+    * including the attribution notice(s) required under Article 5 of the EUPL
+    * in the end user terms of the application under an appropriate heading,
+    * such notice(s) shall fulfill the requirements of that article.
+    * ********************************************************************* #}
+<!DOCTYPE html>
+{# Human Confidence demo page.
+   Served by app.py, which puts in the client script address and the page
+   id the package issued for this page, and holds the License Key server
+   side. Styling is the 51Degrees example
+   design system, vendored with this example as the 51Did demo vendors
+   it. #}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Human Confidence demo</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/examples-main.min.css') }}">
+</head>
+<body>
+<div class="c-eg-page">
+  <h2 class="c-eg-page__title">Human Confidence demo</h2>
+  <p class="c-eg-page__lead">This page shows how likely it is that a
+  person is looking at it. The server asks the cloud first. Then your
+  browser runs the 51Degrees browser tests, and the server reads the
+  result through its pipeline, which redeems the sealed result. The
+  License Key stays on the server.</p>
+
+  <table class="c-eg-table">
+    <thead class="c-eg-table__head">
+      <tr class="c-eg-table__row">
+        <th class="c-eg-table__cell">Step</th>
+        <th class="c-eg-table__cell">Source</th>
+        <th class="c-eg-table__cell">Human Confidence</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr class="c-eg-table__row">
+        <td class="c-eg-table__cell c-eg-table__cell--key">1. Asked by the server with the Resource Key</td>
+        <td class="c-eg-table__cell"><span id="passive-source"
+          class="c-eg-status c-eg-status--none">waiting&#8230;</span></td>
+        <td class="c-eg-table__cell"><span id="passive-level"
+          class="c-eg-status c-eg-status--none">waiting&#8230;</span></td>
+      </tr>
+      <tr class="c-eg-table__row c-eg-table__row--alt">
+        <td class="c-eg-table__cell c-eg-table__cell--key">2. After the browser tests, in the page</td>
+        <td class="c-eg-table__cell"><span id="active-source"
+          class="c-eg-status c-eg-status--none">running the tests&#8230;</span></td>
+        <td class="c-eg-table__cell"><span id="active-value"
+          class="c-eg-status c-eg-status--none">waiting&#8230;</span></td>
+      </tr>
+      <tr class="c-eg-table__row">
+        <td class="c-eg-table__cell c-eg-table__cell--key">3. Read by the server's pipeline</td>
+        <td class="c-eg-table__cell"><span id="redeem-detail"
+          class="c-eg-status c-eg-status--none">waiting&#8230;</span></td>
+        <td class="c-eg-table__cell"><span id="redeem-level"
+          class="c-eg-status c-eg-status--none">waiting&#8230;</span></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p class="c-eg-page__lead">
+    <button type="button" id="again" class="b-btn b-btn--secondary"
+      style="display: none">Send the same value again</button>
+    <span id="again-result"></span>
+  </p>
+
+  <p class="c-eg-page__lead" id="note"></p>
+
+  <h3 class="c-eg-page__heading">Find out more</h3>
+  <ul>
+    <li><a href="https://51degrees.com/bots-and-humans?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-humanconfidence_web-templates-index.html&utm_term=find-out-more-bots-and-humans">Bots and humans</a></li>
+    <li><a href="https://51degrees.com/documentation/_services__cloud__resource_keys.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-humanconfidence_web-templates-index.html&utm_term=find-out-more-resource-keys">Resource keys</a></li>
+    <li><a href="https://51degrees.com/pricing?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-humanconfidence_web-templates-index.html&utm_term=find-out-more-pricing">Pricing</a></li>
+    <li><a href="https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-humanconfidence_web-templates-index.html&utm_term=find-out-more-contact-us">Contact us</a></li>
+    <li>Pipeline API for Python: <a href="https://github.com/51Degrees/51degrees-python/tree/main/pipeline">https://github.com/51Degrees/51degrees-python/tree/main/pipeline</a></li>
+  </ul>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  // The client script address and the page id the package issued for this
+  // page. The script address binds the sealed result to this page.
+  var SCRIPT_URL = {{ script_url|tojson }};
+  var PAGE = {{ page_id|tojson }};
+
+  var PASS = "c-eg-status c-eg-status--pass";
+  var FAIL = "c-eg-status c-eg-status--fail";
+  var PART = "c-eg-status c-eg-status--part";
+  var NONE = "c-eg-status c-eg-status--none";
+
+  function show(id, text, cls) {
+    var element = document.getElementById(id);
+    element.textContent = text;
+    element.className = cls;
+  }
+
+  function levelClass(level) {
+    return level === "High" ? PASS : level === "Low" ? FAIL
+      : level === "Medium" ? PART : NONE;
+  }
+
+  var started = Date.now();
+  function seconds() {
+    return ((Date.now() - started) / 1000).toFixed(1) + " s";
+  }
+
+  // Step 1. The server asks the cloud with the Resource Key, which the
+  // cloud answers with a sealed result rather than a level. A level is
+  // shown as it is, and anything else as the sealed result it is.
+  function showPassive(answer) {
+    if (answer.error) {
+      show("passive-source", "failed", FAIL);
+      show("passive-level", answer.error, NONE);
+      return;
+    }
+    var value = answer.humanConfidence;
+    show("passive-source", answer.source || "not returned", NONE);
+    if (!value) {
+      show("passive-level", "not returned", NONE);
+    } else if (levelClass(value) !== NONE) {
+      show("passive-level", value, levelClass(value));
+    } else {
+      show("passive-level", "sealed value, " + String(value).length
+        + " characters, unreadable here", NONE);
+    }
+  }
+
+  fetch("passive").then(function (r) { return r.json(); })
+    .then(showPassive)
+    .catch(function (error) { show("passive-level", String(error), FAIL); });
+
+  // Step 3. The page always sends the sealed result and its page id to the
+  // server, which reads the two properties through its pipeline. The
+  // package redeems the sealed result there. These are the lines of page
+  // code a consumer writes.
+  function send(value) {
+    var body = new URLSearchParams();
+    body.set("humanconfidence", value || "");
+    body.set("humanconfidencepage", PAGE);
+    return fetch("humanconfidence", { method: "POST", body: body })
+      .then(function (r) { return r.json(); });
+  }
+
+  function showRead(answer) {
+    if (answer.error) {
+      show("redeem-detail", answer.error, FAIL);
+      show("redeem-level", "no level", NONE);
+      return;
+    }
+    // With no source, the sealed result wasn't redeemed, and the server
+    // says why.
+    show("redeem-detail", answer.source
+      || answer.humanConfidenceSourceNullReason || "not returned", NONE);
+    if (answer.humanConfidence) {
+      show("redeem-level", answer.humanConfidence,
+        levelClass(answer.humanConfidence));
+    } else {
+      // No level, so the page shows why, as for any other property with
+      // no value.
+      show("redeem-level", answer.humanConfidenceNullReason || "no level",
+        NONE);
+    }
+  }
+
+  // A sealed result redeems once, so the package can't redeem it a second
+  // time.
+  function offerAgain(value) {
+    var again = document.getElementById("again");
+    again.style.display = "";
+    again.onclick = function () {
+      send(value).then(function (second) {
+        document.getElementById("again-result").textContent =
+          " Second time: " + (second.humanConfidence
+            || second.humanConfidenceNullReason || second.error);
+      });
+    };
+  }
+
+  // Step 2 ends here. HumanConfidence is sealed whatever its source, so the
+  // page sends it on every time. The source is only shown, and never
+  // decides whether to send.
+  function completed(data) {
+    var derived = (data && data.derived) || {};
+    var value = derived.humanconfidence;
+    show("active-source", (derived.humanconfidencesource || "not returned")
+      + " after " + seconds(), NONE);
+    show("active-value", "sealed value, " + String(value || "").length
+      + " characters, unreadable here", NONE);
+    return send(value).then(function (answer) {
+      showRead(answer);
+      offerAgain(value);
+    }).catch(function (error) {
+      show("redeem-detail", String(error), FAIL);
+    });
+  }
+
+  // Step 2. The client script runs the browser tests, sends the answers,
+  // and calls back through its complete function with the final result.
+  var script = document.createElement("script");
+  script.async = true;
+  script.src = SCRIPT_URL;
+  script.onerror = function () {
+    show("active-source", "the 51Degrees script didn't load", FAIL);
+  };
+  script.onload = function () {
+    if (!window.fod || typeof window.fod.complete !== "function") {
+      show("active-source", "no fod object on the page", FAIL);
+      return;
+    }
+    window.fod.complete(completed);
+  };
+  document.head.appendChild(script);
+})();
+</script>
+</body>
+</html>
