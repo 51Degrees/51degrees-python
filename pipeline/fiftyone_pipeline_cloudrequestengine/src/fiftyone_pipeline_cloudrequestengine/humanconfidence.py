@@ -77,9 +77,9 @@ REDEEM_PROPERTIES = ("derived.humanconfidence",
 # The values HumanConfidence has once a sealed result is redeemed.
 REDEEMED_VALUES = ("High", "Medium", "Low")
 
-# The values HumanConfidence is published with, in lower case. Any other
-# text that is not blank is a sealed result. See is_sealed_value.
-UNSEALED_VALUES = ("high", "medium", "low", "unknown")
+# The values HumanConfidence has, in lower case. Any other text that is not
+# blank, Unknown included, is a sealed result. See is_sealed_value.
+UNSEALED_VALUES = ("high", "medium", "low")
 
 # The values HumanConfidenceSource has once a sealed result is redeemed, as
 # the response gives them. The package reads them and never sets one.

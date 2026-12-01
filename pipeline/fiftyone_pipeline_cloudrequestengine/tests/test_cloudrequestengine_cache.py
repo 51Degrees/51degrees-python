@@ -41,7 +41,7 @@ from .classes.cloudrequestengine_testbase import CloudRequestEngineTestsBase
 from .classes.mockrequestclient import MockRequestClient
 
 # A sealed result is text the browser can't read. Any text that is not blank
-# and is none of High, Medium, Low or Unknown, letter case ignored, is one.
+# and is none of High, Medium or Low, letter case ignored, is one.
 SEALED = "3z|q7Lx0aB-mN2vR8sT4uW6yZ1cE5gI9kO"
 
 # The browser tests' script the page runs.
@@ -189,20 +189,30 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
         gets the level itself, and nothing else in the response makes it
         one made for one visitor."""
 
-        for level in ("High", "Medium", "Low", "Unknown"):
+        for level in ("High", "Medium", "Low"):
             answer = json.dumps(human_confidence(level, "Active"))
             self.assertEqual(1, self.requests_for(answer), level)
 
-    def test_a_published_value_in_any_case_is_cached(self):
-        """Unknown is one of the values HumanConfidence is published with,
-        so it is not a sealed result, and neither is any published value
-        in another letter case."""
+    def test_a_value_in_any_case_is_cached(self):
+        """A value HumanConfidence has, in another letter case, is not a
+        sealed result."""
 
-        for level, source in (("Unknown", None), ("Unknown", "Passive"),
-                              ("unknown", None), ("HIGH", "Active"),
-                              ("medium", "Passive"), ("lOW", None)):
+        for level, source in (("HIGH", "Active"), ("medium", "Passive"),
+                              ("lOW", None)):
             answer = json.dumps(human_confidence(level, source))
             self.assertEqual(1, self.requests_for(answer), level)
+
+    def test_unknown_is_neither_stored_nor_served(self):
+        """Unknown is not a value HumanConfidence has, so it is text other
+        than High, Medium or Low and counts as a sealed result."""
+
+        for level, source in (("Unknown", None), ("Unknown", "Passive"),
+                              ("Unknown", "Active"), ("unknown", None)):
+            answer = json.dumps(human_confidence(level, source))
+            self.assertEqual(2, self.requests_for(answer), level)
+            served, requests = self.found_in_cache(answer)
+            self.assertNotEqual(answer, served, level)
+            self.assertEqual(1, requests, level)
 
     def test_a_null_human_confidence_is_cached(self):
         answer = json.dumps({"derived": {
