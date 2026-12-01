@@ -164,5 +164,35 @@ class LRUEngineCacheThreadTests(unittest.TestCase):
         self.assertIsNone(cache.get_cache_value(0))
 
 
+class OwnCacheEngineCache(LRUEngineCache):
+    """A subclass that sets its cache itself and does not call the
+    constructor of LRUEngineCache."""
+
+    def __init__(self, cache):
+        self.cache = cache
+
+
+class SubclassWithoutConstructorTests(unittest.TestCase):
+
+    def test_a_subclass_that_skips_the_constructor_reads_and_writes(self):
+        cache = OwnCacheEngineCache(LRUCache(maxsize=CACHE_SIZE))
+        cache.set_cache_value(1, value_of(1))
+        self.assertEqual(value_of(1), cache.get_cache_value(1))
+        self.assertIsNone(cache.get_cache_value(2))
+
+    def test_its_threads_share_one_lock_made_on_first_use(self):
+        recording = OverlapRecordingCache(CACHE_SIZE)
+        cache = OwnCacheEngineCache(recording)
+
+        def work(number):
+            for call in range(CALLS_PER_THREAD):
+                key = (number + call) % KEYS
+                cache.set_cache_value(key, value_of(key))
+                cache.get_cache_value(key)
+
+        self.assertEqual([], run_threads(work))
+        self.assertEqual(1, recording.most_inside)
+
+
 if __name__ == "__main__":
     unittest.main()
