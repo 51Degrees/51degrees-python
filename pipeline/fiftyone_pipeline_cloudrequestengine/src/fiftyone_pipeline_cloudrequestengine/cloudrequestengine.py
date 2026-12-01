@@ -66,6 +66,25 @@ def _endpoint_from_environment():
     return os.environ.get(Constants.CLOUD_ENDPOINT) or None
 
 
+def _properties(answer, data_key, name):
+
+    """!
+    Every value a response gives for a property, being a member named name
+    within a top-level member named data_key, each name compared in any
+    case. A response may hold no such member, or more than one that
+    differs only in case.
+
+    @type answer: dict
+    @param answer: the response's JSON, read as an object
+    """
+
+    for key, section in answer.items():
+        if str(key).lower() == data_key and isinstance(section, dict):
+            for member, value in section.items():
+                if str(member).lower() == name:
+                    yield value
+
+
 def _takes_timeout(client):
 
     """!
@@ -95,6 +114,38 @@ def _mark_request_made(error):
         setattr(error, humanconfidence.REQUEST_MADE_ATTRIBUTE, True)
     except Exception:
         pass
+
+
+def is_answer_key(key):
+
+    """!
+    Whether an evidence key is a page script's answer, being a query or
+    cookie value whose name starts with 51D_ in any letter case, the bare
+    name 51D_ included.
+    """
+
+    prefix, separator, name = str(key).partition(
+        Constants.EVIDENCE_SEPERATOR)
+    start = name[:len(Constants.ANSWER_NAME_START)]
+    return (separator != ""
+            and prefix.lower() in Constants.ANSWER_PREFIXES
+            and start.isascii()
+            and start.lower() == Constants.ANSWER_NAME_START)
+
+
+class CloudEvidenceKeyFilter(BasicListEvidenceKeyFilter):
+
+    """!
+    The evidence the Cloud Request Engine accepts, being the keys the cloud
+    service lists and every page script's answer, as is_answer_key says.
+    Accepting the answers puts them in the cache key, so two requests that
+    differ only in an answer never share a cached response. The answers have
+    no names to list, so list holds the listed keys alone.
+    """
+
+    def filter_evidence_key(self, key):
+
+        return super().filter_evidence_key(key) or is_answer_key(key)
 
 
 # Engine that makes a call to the 51Degrees cloud service. It gives the raw
@@ -538,24 +589,25 @@ class CloudRequestEngine(Engine):
 
     def get_evidence_key_filter(self):
         """!
-        Instance of EvidenceKeyFilter based on evidence_keys. If the
-        constructor could not fetch them, this asks the cloud service again
-        and raises if it fails again, so that processing reports the
-        failure rather than using a filter that accepts nothing.
+        Instance of EvidenceKeyFilter based on evidence_keys, which also
+        accepts every page script's answer, as CloudEvidenceKeyFilter says.
+        If the constructor could not fetch the keys, this asks the cloud
+        service again and raises if it fails again, so that processing
+        reports the failure rather than using a filter that accepts nothing.
 
         The filter is kept, as it is asked for once for each evidence key
         of every request. It is made again only when evidence_keys holds
         another list.
 
-        @type: BasicListEvidenceKeyFilter
-        @return: Returns BasicListEvidenceKeyFilter
+        @type: CloudEvidenceKeyFilter
+        @return: Returns CloudEvidenceKeyFilter
 
         """
 
         keys = self.evidence_keys
         kept = self._evidence_key_filter
         if kept is None or kept[0] is not keys:
-            kept = (keys, BasicListEvidenceKeyFilter(keys))
+            kept = (keys, CloudEvidenceKeyFilter(keys))
             self._evidence_key_filter = kept
         return kept[1]
 
@@ -921,10 +973,14 @@ class CloudRequestEngine(Engine):
         @param flowdata: the FlowData to process
         """
 
-        # A sealed result redeems once, so a request that carries one is
-        # neither served from the cache nor stored in it.
-        if (hasattr(self, "cache") and humanconfidence.sealed_result_of(
-                flowdata.evidence) is not None):
+        # A response to a request carrying a sealed result to redeem, or to
+        # one bypasses_cache picks out, is made for one visitor, so it is
+        # neither served from the cache nor stored in it. is_cacheable keeps
+        # out every other response made for one visitor.
+        if hasattr(self, "cache") and (
+                humanconfidence.sealed_result_of(
+                    flowdata.evidence) is not None
+                or self.bypasses_cache(flowdata.evidence)):
             self.process_internal(flowdata)
             result = None
         else:
@@ -937,21 +993,65 @@ class CloudRequestEngine(Engine):
 
         return result
 
+    @staticmethod
+    def bypasses_cache(evidence):
+
+        """!
+        Whether a request goes to the cloud service whatever the cache
+        holds, and its answer is not stored. A page iteration carries the
+        session id and the sequence, and a server may supply the visitor's
+        JA4 and HTTP/2 settings, so a request carrying any of them is made
+        for one visitor. The cache key is made from the evidence the engine
+        accepts, being the keys the service lists and the page scripts'
+        answers, but the engine sends every evidence value, and the service
+        lists neither the session id nor the sequence. Two iterations of one
+        page that differ only in those would share a key, and the later one
+        would be answered from the cache and never reach the service. So a
+        request carrying any of Constants.UNCACHED_EVIDENCE_NAMES, under any
+        prefix and in any letter case, bypasses the cache, and every other
+        request is cached as before.
+
+        @type evidence: Evidence
+        @param evidence: The flow data's Evidence
+
+        @rtype: bool
+        @return: True if the request bypasses the cache
+        """
+
+        unaccepted = getattr(evidence, "get_unaccepted", dict)()
+        for source in (unaccepted, evidence.get_all()):
+            for key in source:
+                name = str(key).partition(Constants.EVIDENCE_SEPERATOR)
+                name = (name[2] if name[1] else name[0]).lower()
+                if name in Constants.UNCACHED_EVIDENCE_NAMES:
+                    return True
+        return False
+
     def is_cacheable(self, data):
 
         """!
-        A response whose JSON has a top-level member named fodid, in any
-        case, holds a 51Did created for the one request that asked for it,
-        so it is neither stored in the cache nor served from it. A fodid
-        below the top level is not one, and a response that cannot be read
-        as a JSON object is cached as before.
+        A response made for one visitor is neither stored in the cache nor
+        served from it. That is a response whose JSON holds any of these,
+        with member names compared in any case.
+
+        - A 51Did, being a top-level member named fodid. A fodid below the
+          top level is not one.
+        - A sealed Human Confidence result, being a HumanConfidence under
+          derived that humanconfidence.is_sealed_value finds sealed.
+          HumanConfidenceSource plays no part.
+        - The browser tests' script, being a BrowserTestsJavaScript under
+          browserderived that is not blank.
+
+        A request made for one visitor never reaches the cache, as process
+        and bypasses_cache say. A response that cannot be read as a JSON
+        object is cached as before.
 
         @type data: ElementData
         @param data: A response the engine has just made, or one found in
         the cache
 
         @rtype: bool
-        @return: False if the response holds a fodid
+        @return: False if the response was made for one visitor
         """
 
         try:
@@ -961,7 +1061,17 @@ class CloudRequestEngine(Engine):
             return True
         if not isinstance(answer, dict):
             return True
-        return not any(str(name).lower() == "fodid" for name in answer)
+        if any(str(name).lower() == Constants.DID_MEMBER for name in answer):
+            return False
+        if any(humanconfidence.is_sealed_value(value)
+               for value in _properties(
+                   answer, Constants.HUMAN_CONFIDENCE_DATA_KEY,
+                   Constants.HUMAN_CONFIDENCE_PROPERTY)):
+            return False
+        return all(humanconfidence.is_blank(value)
+                   for value in _properties(
+                       answer, Constants.BROWSER_TESTS_DATA_KEY,
+                       Constants.BROWSER_TESTS_PROPERTY))
 
     def report_properties_not_covered(self, result):
 

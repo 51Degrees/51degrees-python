@@ -32,9 +32,13 @@ from .clouddata import \
 from .constants import Constants
 
 import json
+import logging
 import threading
 
 from fiftyone_pipeline_engines.missingproperty_service import MissingPropertyService
+
+# The logger a cloud engine warns through while no pipeline has given it one.
+_LOGGER = logging.getLogger(__name__)
 
 # Why a pipeline with a second CloudRequestEngine is refused.
 _ANOTHER_REQUEST_ENGINE = (
@@ -43,8 +47,16 @@ _ANOTHER_REQUEST_ENGINE = (
     "pipeline with a different one is refused. Build another cloud engine "
     "for this pipeline, or use the same Cloud Request Engine in both.")
 
-# The values HumanConfidence can have.
-HUMAN_CONFIDENCE_VALUES = ("High", "Medium", "Low", "Unknown")
+# The values HumanConfidence can have. Unknown is not one of them.
+HUMAN_CONFIDENCE_VALUES = ("High", "Medium", "Low")
+
+# Logged once for each cloud engine given a cache, with the engine's class
+# name and data key.
+CACHE_IGNORED = (
+    "The cloud engine {} ('{}') was given a cache, which it ignores. A cloud "
+    "engine accepts no evidence, so there is no key to use in a results "
+    "cache. Add the cache to the Cloud Request Engine instead, as the "
+    "pipeline builders' cache setting does.")
 
 class OnPremiseMissingPropertyService(MissingPropertyService):
 
@@ -77,6 +89,9 @@ class CloudEngine(Engine):
         self._properties_final = False
         self._properties_lock = threading.Lock()
 
+        # Whether set_cache has logged that this engine ignores a cache.
+        self._cache_ignored_logged = False
+
     def get_evidence_key_filter(self):
 
         """!
@@ -85,6 +100,45 @@ class CloudEngine(Engine):
         """
 
         return BasicListEvidenceKeyFilter([])
+
+    def set_cache(self, cache):
+
+        """!
+        Accepted and ignored, so code that gives a cloud engine a cache
+        still runs. A cloud engine accepts no evidence, so there is no key
+        to use in a cache, as the Cloud Aspect Engine specification says.
+        The Cloud Request Engine's cache is keyed on the evidence it sends
+        and holds the response this engine reads, so the cache goes there.
+
+        The engine keeps no cache, and logs a warning that says so once,
+        however often it is given one. The warning goes to the logger of
+        each pipeline the engine is in, or to this module's logger while it
+        is in none.
+
+        @type cache: DataKeyedCache
+        @param cache: the cache, which is never read or written
+        """
+
+        if getattr(self, "_cache_ignored_logged", False):
+            return
+        self._cache_ignored_logged = True
+        message = CACHE_IGNORED.format(type(self).__name__, self.datakey)
+        if getattr(self, "pipelines", None):
+            self._log("warning", message)
+        else:
+            _LOGGER.warning(message)
+
+    def process(self, flowdata):
+
+        """!
+        Process the response with no cache of this engine's own, whatever
+        the engine holds, as set_cache says.
+
+        @type flowdata: FlowData
+        @param flowdata: FlowData to process
+        """
+
+        return self.process_internal(flowdata)
 
     def on_registration(self, pipeline):
  

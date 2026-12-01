@@ -145,6 +145,31 @@ class Constants:
         RESOURCE_PARAMETER, LICENSE_PARAMETER, LICENCE_SPELLING,
         VALUES_PARAMETER)
 
+    # Evidence names, under any prefix, that make a request one made for a
+    # single visitor, being the session id and the sequence of a page
+    # iteration and the visitor's JA4 and HTTP/2 settings. A request
+    # carrying one goes to the service whatever the cache holds. See
+    # CloudRequestEngine.bypasses_cache.
+    UNCACHED_EVIDENCE_NAMES = ("session-id", "sequence", "ja4", "h2")
+
+    # The start, in lower case, of the name a page's scripts send their
+    # answers under, such as the browser tests' answers, and the prefixes
+    # the answers arrive under. The rest of the name changes with each
+    # script, so the service cannot list it among its evidence keys. See
+    # is_answer_key in cloudrequestengine.py.
+    ANSWER_NAME_START = "51d_"
+    ANSWER_PREFIXES = ("query", "cookie")
+
+    # The members of a response that hold a value made for one visitor,
+    # compared in any case. See CloudRequestEngine.is_cacheable. A 51Did is
+    # a top-level member. HumanConfidence and the browser tests' script are
+    # properties under the data key of the element that gives them.
+    DID_MEMBER = "fodid"
+    HUMAN_CONFIDENCE_DATA_KEY = "derived"
+    HUMAN_CONFIDENCE_PROPERTY = "humanconfidence"
+    BROWSER_TESTS_DATA_KEY = "browserderived"
+    BROWSER_TESTS_PROPERTY = "browsertestsjavascript"
+
     # Takes the place of the licence key in every message the engine
     # builds, and of the sealed result and the transaction in a message made
     # while a sealed result is redeemed.

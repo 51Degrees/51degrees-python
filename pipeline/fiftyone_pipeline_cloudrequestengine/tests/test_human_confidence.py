@@ -76,6 +76,9 @@ NO_SOURCE = (
     "No value: the remote server returned a HumanConfidenceSource this "
     "package does not know. Update the package.")
 
+# The logger a cloud engine warns through while it is in no pipeline.
+CLOUD_ENGINE_LOGGER = "fiftyone_pipeline_cloudrequestengine.cloudengine"
+
 # A null reason as the cloud service gives it for a sealed result it did
 # not redeem, recorded here as an answer.
 EXPIRED_REASON = (
@@ -92,6 +95,22 @@ def reply(body, status=200):
     response.headers = {}
     response.url = API
     return response
+
+
+class RecordingCache(BasicDictionaryCache):
+    """Records every read and write made of it."""
+
+    def __init__(self):
+        super(RecordingCache, self).__init__()
+        self.calls = []
+
+    def get_cache_value(self, key):
+        self.calls.append(("get", key))
+        return super(RecordingCache, self).get_cache_value(key)
+
+    def set_cache_value(self, key, value):
+        self.calls.append(("set", key))
+        super(RecordingCache, self).set_cache_value(key, value)
 
 
 class StandIn(object):
@@ -122,7 +141,8 @@ class HumanConfidenceTests(unittest.TestCase):
         self.cloud = StandIn()
         self.transactions = HumanConfidenceTransactions()
 
-    def pipeline(self, license_key=LICENCE, cache=None, requested=None):
+    def pipeline(self, license_key=LICENCE, cache=None, requested=None,
+                 derived=None):
         settings = {
             "resource_key": RESOURCE, "http_client": self.cloud,
             "cloud_endpoint": API,
@@ -138,7 +158,7 @@ class HumanConfidenceTests(unittest.TestCase):
             "add_javascript_builder": False,
             "use_setheader_properties": False,
             "suppress_process_exceptions": True}) \
-            .add(engine).add(DerivedCloud()).build()
+            .add(engine).add(derived or DerivedCloud()).build()
         self.addCleanup(pipeline.close)
         return pipeline
 
@@ -421,6 +441,46 @@ class HumanConfidenceTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(1, len(self.cloud.data_requests))
 
+    def test_derived_cloud_ignores_a_cache_with_one_warning(self):
+        derived = DerivedCloud()
+        with self.assertLogs(CLOUD_ENGINE_LOGGER, "WARNING") as logged:
+            derived.set_cache(BasicDictionaryCache())
+            derived.set_cache(BasicDictionaryCache())
+        self.assertEqual(1, len(logged.records))
+        message = logged.records[0].getMessage()
+        self.assertIn("DerivedCloud ('derived')", message)
+        self.assertIn("Cloud Request Engine", message)
+        self.assertFalse(hasattr(derived, "cache"))
+
+    def test_a_cache_given_to_derived_cloud_never_serves_a_redeemed_result(
+            self):
+        for given in ("set_cache", "assigned"):
+            with self.subTest(given=given):
+                self.cloud.data_requests.clear()
+                derived = DerivedCloud()
+                cache = RecordingCache()
+                if given == "set_cache":
+                    with self.assertLogs(CLOUD_ENGINE_LOGGER, "WARNING"):
+                        derived.set_cache(cache)
+                else:
+                    # A cache assigned directly, bypassing set_cache.
+                    derived.cache = cache
+                pipeline = self.pipeline(derived=derived)
+                self.cloud.answer = reply({"derived": {
+                    "humanconfidence": "High",
+                    "humanconfidencesource": "Active"}})
+                self.assert_values(self.process(pipeline), "High", "Active")
+
+                self.cloud.answer = reply({"derived": {
+                    "humanconfidence": "Low",
+                    "humanconfidencesource": "Passive"}})
+                self.assert_values(
+                    self.process(pipeline, sealed=None, page=None),
+                    "Low", "Passive")
+                self.assert_values(self.process(pipeline), "Low", "Passive")
+                self.assertEqual(3, len(self.cloud.data_requests))
+                self.assertEqual([], cache.calls)
+
     def test_a_request_with_a_sealed_result_skips_the_cache(self):
         cache = BasicDictionaryCache()
         pipeline = self.pipeline(cache=cache)
@@ -611,13 +671,14 @@ class HumanConfidenceTests(unittest.TestCase):
         self.assert_values(data, "Low", "Passive")
         self.assertNotIn("transaction", self.cloud.data_requests[-1])
 
-    # HumanConfidence is only ever High, Medium, Low or Unknown, the values
-    # the property has, whatever text the cloud service returns.
+    # HumanConfidence is only ever High, Medium or Low, the values the
+    # property has, whatever text the cloud service returns. Unknown is not
+    # one of them.
 
-    OTHER_TEXT = ("hc1.eyJ2IjoxfQ.c2VhbGVk", "high", "", 3)
+    OTHER_TEXT = ("hc1.eyJ2IjoxfQ.c2VhbGVk", "high", "", 3, "Unknown")
 
     def test_a_sealed_request_gives_medium_for_any_other_text(self):
-        for value in self.OTHER_TEXT + ("Unknown",):
+        for value in self.OTHER_TEXT:
             for page, message in ((True, VALUE_NOT_KNOWN),
                                   (None, NO_TRANSACTION)):
                 with self.subTest(value=value, page=page):
@@ -647,7 +708,7 @@ class HumanConfidenceTests(unittest.TestCase):
                 self.assertEqual({}, dict(data.errors))
 
     def test_without_a_sealed_result_each_value_is_read_unchanged(self):
-        for value in ("High", "Medium", "Low", "Unknown"):
+        for value in ("High", "Medium", "Low"):
             with self.subTest(value=value):
                 self.cloud.answer = reply({"derived": {
                     "humanconfidence": value,

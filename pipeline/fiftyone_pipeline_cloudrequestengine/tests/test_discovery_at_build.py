@@ -44,8 +44,6 @@ from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import \
 from fiftyone_pipeline_cloudrequestengine.cloudrequestexception import \
     CloudRequestException
 from fiftyone_pipeline_cloudrequestengine.requestclient import RequestClient
-from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
-    BasicListEvidenceKeyFilter
 from fiftyone_pipeline_core.logger import Logger
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 
@@ -378,8 +376,8 @@ class EvidenceKeyFilterTests(CloudRequestEngineTestsBase):
         self.assertEqual({}, process(pipeline).errors)
 
         with patch.object(
-                cloudrequestengine, "BasicListEvidenceKeyFilter",
-                wraps=BasicListEvidenceKeyFilter) as made:
+                cloudrequestengine, "CloudEvidenceKeyFilter",
+                wraps=cloudrequestengine.CloudEvidenceKeyFilter) as made:
             data = process(pipeline)
 
         self.assertEqual({}, data.errors)

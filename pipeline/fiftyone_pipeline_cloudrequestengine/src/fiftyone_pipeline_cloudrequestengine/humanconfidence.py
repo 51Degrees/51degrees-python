@@ -77,6 +77,10 @@ REDEEM_PROPERTIES = ("derived.humanconfidence",
 # The values HumanConfidence has once a sealed result is redeemed.
 REDEEMED_VALUES = ("High", "Medium", "Low")
 
+# The values HumanConfidence has, in lower case. Any other text that is not
+# blank, Unknown included, is a sealed result. See is_sealed_value.
+UNSEALED_VALUES = ("high", "medium", "low")
+
 # The values HumanConfidenceSource has once a sealed result is redeemed, as
 # the response gives them. The package reads them and never sets one.
 REDEEMED_SOURCES = ("Passive", "Active")
@@ -203,6 +207,19 @@ def sealed_result_of(evidence):
     return str(value)
 
 
+def is_sealed_value(value):
+    """!
+    Whether a HumanConfidence value the cloud service returned is a sealed
+    result, being text that is not blank and is none of UNSEALED_VALUES,
+    letter case ignored. The value alone decides, never
+    HumanConfidenceSource, because the route a request takes decides
+    sealing and a sealed result can be Passive or Active.
+    """
+
+    return (isinstance(value, str) and not is_blank(value)
+            and value.lower() not in UNSEALED_VALUES)
+
+
 class HumanConfidencePage(object):
 
     """!
@@ -321,6 +338,11 @@ class DerivedCloud(CloudEngine):
     this engine gives only those two properties: Medium and no source on a
     request that carries a sealed result, and no value, with the reason, on
     any other request.
+
+    Like every cloud engine, it ignores a cache it is given, with a
+    warning, and never uses one, so a redeemed result is never stored or
+    served again. The Cloud Request Engine's cache neither stores nor
+    serves a response to a request that carries a sealed result.
     """
 
     DATA_KEY = "derived"
