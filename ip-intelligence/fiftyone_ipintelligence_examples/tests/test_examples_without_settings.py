@@ -20,11 +20,6 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
-# Runs the on-premise examples as they run from a fresh clone, with no data
-# file setting and no licence key, so that they use the free data files.
-# Each must finish, show the properties only the Enterprise data file has as
-# needing it, and give the link to ask for a copy.
-
 import io
 import os
 import unittest
