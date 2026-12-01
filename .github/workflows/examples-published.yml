@@ -12,9 +12,10 @@ name: Examples vs Published Packages
 # needs a change not yet released fails here until the release, which is why
 # it does not run on other pull requests.
 #
-# The tests run on the free data files and with the keys the cloud tests
-# need. A missing key or data file fails the run, and so does a test that
-# skipped, because a run that skips has checked nothing.
+# The tests run on the free data files, with the TAC data file the data file
+# update example's tests need and the keys the cloud tests need. A missing
+# key or data file fails the run, and so does a test that skipped, because a
+# run that skips has checked nothing.
 
 on:
   workflow_dispatch:
@@ -109,10 +110,23 @@ jobs:
             51Degrees-IPIV4AsnIpiV41.ipi
             51Degrees-LiteIpiV41.ipi
 
+      # The Device Detection tests of the data file update example serve a
+      # copy of the TAC data file. It comes from the Distributor with the
+      # data license, which common-ci's fetch reads as
+      # _51DEGREES_LICENSE_KEY and fails without. The file is licensed, so
+      # it is not kept in the Actions cache.
+      - name: Fetch the TAC data file
+        if: steps.keys.outputs.run == 'true'
+        uses: 51Degrees/common-ci/actions/fetch-assets@main
+        env:
+          _51DEGREES_LICENSE_KEY: ${{ secrets.LICENSE_KEY_V4TAC_IPIV4ENTERPRISE }}
+        with:
+          assets: TAC-HashV41.hash
+
       # Under the names the data repository saves them as, where the
       # examples look. A missing file fails the job here, because the tests
-      # would skip without it.
-      - name: Put the free data files where the examples look for them
+      # would skip or fail without it.
+      - name: Put the data files where the examples look for them
         if: steps.keys.outputs.run == 'true'
         run: |
           $dd = 'cxx/data/device-detection'
@@ -120,6 +134,7 @@ jobs:
           $files = [ordered]@{
             '51Degrees-LiteV4.1.hash' = "$dd/51Degrees-LiteV4.1.hash"
             '20000 Evidence Records.yml' = "$dd/20000 Evidence Records.yml"
+            'TAC-HashV41.hash' = "$dd/TAC-HashV41.hash"
             '51Degrees-IPIV4AsnIpiV41.ipi' = "$ipi/51Degrees-IPIV4AsnIpiV41.ipi"
             '51Degrees-LiteIpiV41.ipi' = "$ipi/51Degrees-LiteV41.ipi"
           }
@@ -129,7 +144,7 @@ jobs:
               Write-Host "::error title=Missing data file::$asset was not fetched."
               exit 1
             }
-            Copy-Item -LiteralPath $source -Destination $files[$asset]
+            Move-Item -LiteralPath $source -Destination $files[$asset]
           }
 
       # Each package is pinned, so pip installs that version or fails, and
@@ -214,7 +229,8 @@ jobs:
       # and the Device Detection ones without _51DEGREES_LICENSE_KEY, which
       # that tox.ini empties. The tests marked staging call the staging
       # cloud, which only the Cloud Human Confidence workflow is given, so
-      # they are left out. Every package is run even after one fails.
+      # they are left out. Every package is run even after one fails, and
+      # every test module even after one cannot be imported.
       - name: Test the examples against the published packages
         if: steps.keys.outputs.run == 'true'
         env:
@@ -256,7 +272,8 @@ jobs:
             $report = Join-Path $results "$($run.Name).xml"
             Write-Host "::group::$($run.Name)"
             Push-Location $run.Path
-            python -m pytest -p no:cacheprovider -rs "--junit-xml=$report" @($run.Arguments)
+            python -m pytest -p no:cacheprovider -rs --continue-on-collection-errors `
+              "--junit-xml=$report" @($run.Arguments)
             $code = $LASTEXITCODE
             Pop-Location
             Write-Host '::endgroup::'
