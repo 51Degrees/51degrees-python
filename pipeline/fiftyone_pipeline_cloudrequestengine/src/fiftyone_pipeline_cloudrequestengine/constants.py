@@ -152,6 +152,14 @@ class Constants:
     # CloudRequestEngine.bypasses_cache.
     UNCACHED_EVIDENCE_NAMES = ("session-id", "sequence", "ja4", "h2")
 
+    # The start, in lower case, of the name a page's scripts send their
+    # answers under, such as the browser tests' answers, and the prefixes
+    # the answers arrive under. The rest of the name changes with each
+    # script, so the service cannot list it among its evidence keys. See
+    # is_answer_key in cloudrequestengine.py.
+    ANSWER_NAME_START = "51d_"
+    ANSWER_PREFIXES = ("query", "cookie")
+
     # The members of a response that hold a value made for one visitor,
     # compared in any case. See CloudRequestEngine.is_cacheable. A 51Did is
     # a top-level member. HumanConfidence and the browser tests' script are
