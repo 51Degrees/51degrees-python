@@ -4,7 +4,8 @@ name: Examples vs Published Packages
 # ci/packages.json marks for publishing is installed from PyPI, and only the
 # three examples packages and their tests come from this checkout. Each
 # package is pinned to the version given when the workflow is run by hand,
-# or otherwise to its latest version on PyPI.
+# after a publish to the version the publish released it at, and otherwise
+# to its latest version on PyPI.
 #
 # It runs by hand on a branch (gh workflow run "Examples vs Published
 # Packages" --ref <branch>), after each run of the two workflows that
@@ -148,20 +149,71 @@ jobs:
 
       # Each package is pinned, so pip installs that version or fails, and
       # never an older one that happens to satisfy the others.
+      #
+      # After a publish, each package it released has the tag
+      # '<package>/<version>' on the commit it published, which
+      # ci/publish-package.ps1 pushes once the package is uploaded. PyPI can
+      # take a while to list a new version, so such a package is pinned to
+      # the version its tag names, waiting until PyPI lists it, rather than
+      # to whatever PyPI gives as the latest at that moment. Any other
+      # package is pinned to its latest version on PyPI.
       - name: Choose the published versions
         if: steps.keys.outputs.run == 'true'
         env:
           _51DEGREES_PACKAGE_VERSION: ${{ inputs.version }}
+          _51DEGREES_PUBLISHED_COMMIT: ${{ github.event.workflow_run.head_sha }}
         run: |
+          # The longest to wait for PyPI to list a version a publish tagged,
+          # and how long to wait between asking, in seconds.
+          $PyPIWaitSeconds = 900
+          $PyPIRetrySeconds = 15
           $version = "$env:_51DEGREES_PACKAGE_VERSION".Trim()
           if ($version -and $version -notmatch '^\d+\.\d+\.\d+$') {
             Write-Host "::error::'$version' is not a version such as 4.6.2."
             exit 1
           }
+          # The version of each package the publish released, by the name
+          # PyPI gives it, read from the tags on the published commit.
+          $tagged = @{}
+          $commit = "$env:_51DEGREES_PUBLISHED_COMMIT".Trim()
+          if (-not $version -and $commit) {
+            $PSNativeCommandUseErrorActionPreference = $true
+            foreach ($line in (git ls-remote --tags origin)) {
+              $sha, $ref = $line -split "`t", 2
+              $tag = $ref -replace '^refs/tags/' -replace '\^\{\}$'
+              if ($sha -eq $commit -and
+                  $tag -match '^(?<name>\w+)/(?<version>\d+\.\d+\.\d+)$') {
+                $tagged[$Matches.name -replace '_', '-'] = $Matches.version
+              }
+            }
+          }
+          # Whether PyPI's simple index, which pip reads, lists a version.
+          function Test-OnPyPI([string]$Name, [string]$Version) {
+            try {
+              $index = Invoke-RestMethod "https://pypi.org/simple/$Name/" `
+                -Headers @{ Accept = 'application/vnd.pypi.simple.v1+json' }
+              return @($index.versions) -contains $Version
+            } catch {
+              return $false
+            }
+          }
           $names = Get-Content -Raw ci/packages.json | ConvertFrom-Json |
             Where-Object Publish | ForEach-Object { $_.Name -replace '_', '-' }
           $pins = foreach ($name in $names) {
             $pinned = $version
+            if (-not $pinned -and $tagged.ContainsKey($name)) {
+              $pinned = $tagged[$name]
+              $deadline = (Get-Date).AddSeconds($PyPIWaitSeconds)
+              while (-not (Test-OnPyPI $name $pinned)) {
+                if ((Get-Date) -ge $deadline) {
+                  Write-Host ("::error title=Not on PyPI::The publish " +
+                    "tagged $name $pinned, which PyPI did not list " +
+                    "within $PyPIWaitSeconds seconds.")
+                  exit 1
+                }
+                Start-Sleep -Seconds $PyPIRetrySeconds
+              }
+            }
             if (-not $pinned) {
               $pinned = (Invoke-RestMethod "https://pypi.org/pypi/$name/json").info.version
             }

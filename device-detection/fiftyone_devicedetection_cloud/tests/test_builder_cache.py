@@ -112,6 +112,19 @@ class BuilderCacheTests(unittest.TestCase):
         self.assertEqual(IPHONE, self.browser_name(pipeline, IPHONE))
         self.assertEqual(2, cloud.data_requests)
 
+    def test_with_the_javascript_builder_each_request_reaches_the_cloud(self):
+        # The builder's defaults add the sequence element, which gives every
+        # request a session id and a sequence, so the Cloud Request Engine
+        # sends each request to the cloud service and stores no answer.
+        cloud = StandInCloud()
+        cache = LRUEngineCache()
+        pipeline = self.pipeline(cloud, cache)
+
+        for _ in range(3):
+            self.assertEqual(IPHONE, self.browser_name(pipeline, IPHONE))
+        self.assertEqual(3, cloud.data_requests)
+        self.assertEqual(0, len(cache.cache))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -116,6 +116,38 @@ def _mark_request_made(error):
         pass
 
 
+def is_answer_key(key):
+
+    """!
+    Whether an evidence key is a page script's answer, being a query or
+    cookie value whose name starts with 51D_ in any letter case, the bare
+    name 51D_ included.
+    """
+
+    prefix, separator, name = str(key).partition(
+        Constants.EVIDENCE_SEPERATOR)
+    start = name[:len(Constants.ANSWER_NAME_START)]
+    return (separator != ""
+            and prefix.lower() in Constants.ANSWER_PREFIXES
+            and start.isascii()
+            and start.lower() == Constants.ANSWER_NAME_START)
+
+
+class CloudEvidenceKeyFilter(BasicListEvidenceKeyFilter):
+
+    """!
+    The evidence the Cloud Request Engine accepts, being the keys the cloud
+    service lists and every page script's answer, as is_answer_key says.
+    Accepting the answers puts them in the cache key, so two requests that
+    differ only in an answer never share a cached response. The answers have
+    no names to list, so list holds the listed keys alone.
+    """
+
+    def filter_evidence_key(self, key):
+
+        return super().filter_evidence_key(key) or is_answer_key(key)
+
+
 # Engine that makes a call to the 51Degrees cloud service. It gives the raw
 # JSON as its "cloud" property, read under the "cloud-response" key, or
 # under the deprecated key "cloud".
@@ -557,24 +589,25 @@ class CloudRequestEngine(Engine):
 
     def get_evidence_key_filter(self):
         """!
-        Instance of EvidenceKeyFilter based on evidence_keys. If the
-        constructor could not fetch them, this asks the cloud service again
-        and raises if it fails again, so that processing reports the
-        failure rather than using a filter that accepts nothing.
+        Instance of EvidenceKeyFilter based on evidence_keys, which also
+        accepts every page script's answer, as CloudEvidenceKeyFilter says.
+        If the constructor could not fetch the keys, this asks the cloud
+        service again and raises if it fails again, so that processing
+        reports the failure rather than using a filter that accepts nothing.
 
         The filter is kept, as it is asked for once for each evidence key
         of every request. It is made again only when evidence_keys holds
         another list.
 
-        @type: BasicListEvidenceKeyFilter
-        @return: Returns BasicListEvidenceKeyFilter
+        @type: CloudEvidenceKeyFilter
+        @return: Returns CloudEvidenceKeyFilter
 
         """
 
         keys = self.evidence_keys
         kept = self._evidence_key_filter
         if kept is None or kept[0] is not keys:
-            kept = (keys, BasicListEvidenceKeyFilter(keys))
+            kept = (keys, CloudEvidenceKeyFilter(keys))
             self._evidence_key_filter = kept
         return kept[1]
 
@@ -968,12 +1001,12 @@ class CloudRequestEngine(Engine):
         holds, and its answer is not stored. A page iteration carries the
         session id and the sequence, and a server may supply the visitor's
         JA4 and HTTP/2 settings, so a request carrying any of them is made
-        for one visitor. The cache key is made from the evidence keys the
-        service lists, but the engine sends every evidence value, and the
-        service lists neither the session id nor the sequence. Two
-        iterations of one page that differ only in those would share a key,
-        and the later one, which may carry the browser test answers, would
-        be answered from the cache and never reach the service. So a
+        for one visitor. The cache key is made from the evidence the engine
+        accepts, being the keys the service lists and the page scripts'
+        answers, but the engine sends every evidence value, and the service
+        lists neither the session id nor the sequence. Two iterations of one
+        page that differ only in those would share a key, and the later one
+        would be answered from the cache and never reach the service. So a
         request carrying any of Constants.UNCACHED_EVIDENCE_NAMES, under any
         prefix and in any letter case, bypasses the cache, and every other
         request is cached as before.
