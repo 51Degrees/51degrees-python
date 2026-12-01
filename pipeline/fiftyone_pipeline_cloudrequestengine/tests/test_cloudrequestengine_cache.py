@@ -21,9 +21,10 @@
 # *********************************************************************
 
 """
-A cache never stores or serves a Cloud Request Engine response that holds a
-value created for one request, being a top-level member named fodid in any
-case, as the caching page of the specification says.
+A cache never stores or serves a Cloud Request Engine response made for one
+visitor. That is a response holding a 51Did, being a top-level member named
+fodid in any case, a sealed Human Confidence result, or the browser tests'
+script.
 """
 
 import json
@@ -38,6 +39,23 @@ from fiftyone_pipeline_engines.basic_dictionary_cache import \
 
 from .classes.cloudrequestengine_testbase import CloudRequestEngineTestsBase
 from .classes.mockrequestclient import MockRequestClient
+
+# A sealed result is text the browser can't read. Any text that is not blank
+# and is none of High, Medium or Low is one.
+SEALED = "3z|q7Lx0aB-mN2vR8sT4uW6yZ1cE5gI9kO"
+
+# The browser tests' script the page runs.
+SCRIPT = "(function(){/* the browser tests */})();"
+
+
+def human_confidence(value, source):
+    """A response holding HumanConfidence and HumanConfidenceSource under
+    derived, where source None leaves HumanConfidenceSource out."""
+
+    derived = {"humanconfidence": value}
+    if source is not None:
+        derived["humanconfidencesource"] = source
+    return {"device": {"ismobile": True}, "derived": derived}
 
 
 class CountingClient(MockRequestClient):
@@ -144,3 +162,68 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
             served, requests = self.found_in_cache(entry_text)
             self.assertNotEqual(entry_text, served, name)
             self.assertEqual(1, requests, name)
+
+    def test_a_sealed_passive_result_is_neither_stored_nor_served(self):
+        """A sealed result is told from the HumanConfidence value, so one
+        whose source is Passive is kept out of the cache as well."""
+
+        answer = json.dumps(human_confidence(SEALED, "Passive"))
+        self.assertEqual(2, self.requests_for(answer))
+        served, requests = self.found_in_cache(answer)
+        self.assertNotEqual(answer, served)
+        self.assertEqual(1, requests)
+
+    def test_a_sealed_result_is_kept_out_whatever_its_source(self):
+        for source in ("Active", None, "Unexpected"):
+            answer = json.dumps(human_confidence(SEALED, source))
+            self.assertEqual(2, self.requests_for(answer), source)
+
+    def test_a_sealed_result_is_found_in_any_case(self):
+        for data_key, name in (("Derived", "HumanConfidence"),
+                               ("DERIVED", "humanConfidence")):
+            answer = json.dumps({data_key: {name: SEALED}})
+            self.assertEqual(2, self.requests_for(answer), data_key)
+
+    def test_an_unsealed_active_value_is_cached(self):
+        """Active does not mean sealed. A server's call with a License Key
+        gets the level itself, and nothing else in the response makes it
+        one made for one visitor."""
+
+        for level in ("High", "Medium", "Low"):
+            answer = json.dumps(human_confidence(level, "Active"))
+            self.assertEqual(1, self.requests_for(answer), level)
+
+    def test_a_null_human_confidence_is_cached(self):
+        answer = json.dumps({"derived": {
+            "humanconfidence": None,
+            "humanconfidencenullreason": "No value for this request."}})
+        self.assertEqual(1, self.requests_for(answer))
+
+    def test_a_blank_human_confidence_is_cached(self):
+        for blank in ("", " ", "\t\n"):
+            answer = json.dumps(human_confidence(blank, None))
+            self.assertEqual(1, self.requests_for(answer), repr(blank))
+
+    def test_a_sealed_result_under_another_data_key_does_not_count(self):
+        answer = json.dumps({"device": {"humanconfidence": SEALED}})
+        self.assertEqual(1, self.requests_for(answer))
+
+    def test_a_response_with_the_browser_tests_is_neither_stored_nor_served(
+            self):
+        for data_key, name in (("browserderived", "browsertestsjavascript"),
+                               ("BrowserDerived", "BrowserTestsJavaScript")):
+            answer = json.dumps({data_key: {name: SCRIPT}})
+            self.assertEqual(2, self.requests_for(answer), data_key)
+            served, requests = self.found_in_cache(answer)
+            self.assertNotEqual(answer, served, data_key)
+            self.assertEqual(1, requests, data_key)
+
+    def test_a_response_without_the_browser_tests_script_is_cached(self):
+        """The property comes back with no value where the keys in use do
+        not cover it."""
+
+        for value in (None, "", " "):
+            answer = json.dumps({"browserderived": {
+                "browsertestsjavascript": value,
+                "browsertestsjavascriptnullreason": "Not covered."}})
+            self.assertEqual(1, self.requests_for(answer), repr(value))

@@ -66,6 +66,25 @@ def _endpoint_from_environment():
     return os.environ.get(Constants.CLOUD_ENDPOINT) or None
 
 
+def _properties(answer, data_key, name):
+
+    """!
+    Every value a response gives for a property, being a member named name
+    within a top-level member named data_key, each name compared in any
+    case. A response may hold no such member, or more than one that
+    differs only in case.
+
+    @type answer: dict
+    @param answer: the response's JSON, read as an object
+    """
+
+    for key, section in answer.items():
+        if str(key).lower() == data_key and isinstance(section, dict):
+            for member, value in section.items():
+                if str(member).lower() == name:
+                    yield value
+
+
 def _takes_timeout(client):
 
     """!
@@ -921,9 +940,10 @@ class CloudRequestEngine(Engine):
         @param flowdata: the FlowData to process
         """
 
-        # A sealed result redeems once, and a request bypasses_cache picks
-        # out carries evidence the cache key leaves out, so a request of
-        # either kind is neither served from the cache nor stored in it.
+        # A response to a request carrying a sealed result to redeem, or to
+        # one bypasses_cache picks out, is made for one visitor, so it is
+        # neither served from the cache nor stored in it. is_cacheable keeps
+        # out every other response made for one visitor.
         if hasattr(self, "cache") and (
                 humanconfidence.sealed_result_of(
                     flowdata.evidence) is not None
@@ -945,13 +965,14 @@ class CloudRequestEngine(Engine):
 
         """!
         Whether a request goes to the cloud service whatever the cache
-        holds, and its answer is not stored. The cache key is made from the
-        evidence keys the service lists, but the engine sends every evidence
-        value. A page iteration carries the session id and the sequence,
-        and a server may supply the visitor's JA4 and H2, none of which the
-        service lists. Two iterations of one page that differ only in those
-        would share a key, and the later one, which may carry the browser
-        test answers the service waits for before it makes a 51Did, would
+        holds, and its answer is not stored. A page iteration carries the
+        session id and the sequence, and a server may supply the visitor's
+        JA4 and HTTP/2 settings, so a request carrying any of them is made
+        for one visitor. The cache key is made from the evidence keys the
+        service lists, but the engine sends every evidence value, and the
+        service lists neither the session id nor the sequence. Two
+        iterations of one page that differ only in those would share a key,
+        and the later one, which may carry the browser test answers, would
         be answered from the cache and never reach the service. So a
         request carrying any of Constants.UNCACHED_EVIDENCE_NAMES, under any
         prefix and in any letter case, bypasses the cache, and every other
@@ -976,18 +997,28 @@ class CloudRequestEngine(Engine):
     def is_cacheable(self, data):
 
         """!
-        A response whose JSON has a top-level member named fodid, in any
-        case, holds a 51Did created for the one request that asked for it,
-        so it is neither stored in the cache nor served from it. A fodid
-        below the top level is not one, and a response that cannot be read
-        as a JSON object is cached as before.
+        A response made for one visitor is neither stored in the cache nor
+        served from it. That is a response whose JSON holds any of these,
+        with member names compared in any case.
+
+        - A 51Did, being a top-level member named fodid. A fodid below the
+          top level is not one.
+        - A sealed Human Confidence result, being a HumanConfidence under
+          derived that humanconfidence.is_sealed_value finds sealed.
+          HumanConfidenceSource plays no part.
+        - The browser tests' script, being a BrowserTestsJavaScript under
+          browserderived that is not blank.
+
+        A request made for one visitor never reaches the cache, as process
+        and bypasses_cache say. A response that cannot be read as a JSON
+        object is cached as before.
 
         @type data: ElementData
         @param data: A response the engine has just made, or one found in
         the cache
 
         @rtype: bool
-        @return: False if the response holds a fodid
+        @return: False if the response was made for one visitor
         """
 
         try:
@@ -997,7 +1028,17 @@ class CloudRequestEngine(Engine):
             return True
         if not isinstance(answer, dict):
             return True
-        return not any(str(name).lower() == "fodid" for name in answer)
+        if any(str(name).lower() == Constants.DID_MEMBER for name in answer):
+            return False
+        if any(humanconfidence.is_sealed_value(value)
+               for value in _properties(
+                   answer, Constants.HUMAN_CONFIDENCE_DATA_KEY,
+                   Constants.HUMAN_CONFIDENCE_PROPERTY)):
+            return False
+        return all(humanconfidence.is_blank(value)
+                   for value in _properties(
+                       answer, Constants.BROWSER_TESTS_DATA_KEY,
+                       Constants.BROWSER_TESTS_PROPERTY))
 
     def report_properties_not_covered(self, result):
 

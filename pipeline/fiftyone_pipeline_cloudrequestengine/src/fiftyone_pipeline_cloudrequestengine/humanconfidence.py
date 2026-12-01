@@ -77,6 +77,10 @@ REDEEM_PROPERTIES = ("derived.humanconfidence",
 # The values HumanConfidence has once a sealed result is redeemed.
 REDEEMED_VALUES = ("High", "Medium", "Low")
 
+# The HumanConfidence values that are not a sealed result. Any other text
+# that is not blank is one. See is_sealed_value.
+UNSEALED_VALUES = ("High", "Medium", "Low")
+
 # The values HumanConfidenceSource has once a sealed result is redeemed, as
 # the response gives them. The package reads them and never sets one.
 REDEEMED_SOURCES = ("Passive", "Active")
@@ -201,6 +205,19 @@ def sealed_result_of(evidence):
     if is_blank(value):
         return None
     return str(value)
+
+
+def is_sealed_value(value):
+    """!
+    Whether a HumanConfidence value the cloud service returned is a sealed
+    result, being text that is not blank and is none of UNSEALED_VALUES.
+    The value alone decides, never HumanConfidenceSource, because the route
+    a request takes decides sealing and a sealed result can be Passive or
+    Active.
+    """
+
+    return (isinstance(value, str) and not is_blank(value)
+            and value not in UNSEALED_VALUES)
 
 
 class HumanConfidencePage(object):

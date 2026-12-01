@@ -188,10 +188,10 @@ class ServerRoutePassThroughTests(unittest.TestCase):
 
     def test_every_iteration_reaches_the_cloud_through_a_cache(self):
         """The cache key is made from the evidence keys the cloud lists,
-        and the cloud lists none of the session id, the sequence, the
-        answers, the JA4 or the H2. So two iterations of one page share a
-        key, and without care the iteration carrying the answers would be
-        answered from the cache and never reach the cloud."""
+        and the cloud lists neither the session id, the sequence nor the
+        answers. So two iterations of one page share a key, and without
+        care the iteration carrying the answers would be answered from the
+        cache and never reach the cloud."""
 
         self.engine.set_cache(BasicDictionaryCache())
         session_id = self.run_iterations(make_app(self.engine, True))
@@ -205,8 +205,8 @@ class ServerRoutePassThroughTests(unittest.TestCase):
 
     def test_a_supplied_connection_is_never_served_from_a_cache(self):
         """A server call with no page iteration, but with the visitor's
-        JA4 and H2, goes to the cloud each time, because the cloud judges
-        the call on them and the cache key leaves them out."""
+        JA4 and H2, goes to the cloud each time, because a request carrying
+        them is made for one visitor."""
 
         self.engine.set_cache(BasicDictionaryCache())
         pipeline = PipelineBuilder({"add_javascript_builder": False}) \
