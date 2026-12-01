@@ -20,13 +20,18 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
+import threading
+
 from .datakeyed_cache import DataKeyedCache
 
 from cachetools import LRUCache
 
 class LRUEngineCache(DataKeyedCache):
     """!
-     An instance of DataKeyed cache using a least recently used (LRU) method
+    An instance of DataKeyed cache using a least recently used (LRU) method.
+    A read changes the order of the entries and a write may remove one, so
+    one thread at a time reads or writes the cache, which lets requests
+    processed on several threads share it.
     """
     def __init__(self, size = 1000):
         """!
@@ -36,10 +41,14 @@ class LRUEngineCache(DataKeyedCache):
         """
 
         self.cache = LRUCache(maxsize=size)
+        self._lock = threading.Lock()
 
     def get_cache_value (self, cache_key):
 
-        return self.cache.get(cache_key)
+        with self._lock:
+            return self.cache.get(cache_key)
 
     def set_cache_value(self, key, value):
-        self.cache.__setitem__(key, value)
+
+        with self._lock:
+            self.cache[key] = value
