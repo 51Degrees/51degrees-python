@@ -277,6 +277,15 @@ the production cloud does not serve yet. common-ci passes on only
 integration tests those tests skip. A staging test never falls back to
 `_51DEGREES_CLOUD_ENDPOINT` or a default address.
 
+Until the production cloud offers every property today's data files hold,
+[`ci/run-integration-tests.ps1`](ci/run-integration-tests.ps1) gives every
+cloud test in the shared integration tests the staging cloud, when
+`CLOUD_STAGING_ENDPOINT` is set, as `_51DEGREES_CLOUD_ENDPOINT`, and puts that
+name back afterwards. It is the only CI script that reads
+`CLOUD_STAGING_ENDPOINT`. The tests keep `_51DEGREES_RESOURCE_KEY_BESPOKE`,
+which the staging cloud knows, because `RESOURCE_KEY_BESPOKE_STAGING` lacks the
+hardware product that the TAC and native model lookups need.
+
 `_51DEGREES_RESOURCE_KEY` is the name a person running a cloud example sets.
 The tests that call the cloud service read `_51DEGREES_RESOURCE_KEY_BESPOKE`,
 and a test of an example gives the example that key under
