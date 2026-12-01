@@ -58,7 +58,11 @@ class DeviceDetectionCloudPipelineBuilder(PipelineBuilder):
             * minify: Whether to minify the JavaScript
         @type cache: Cache
         @param cache: An instance of the fiftyone.pipeline.engines.cache
-        class
+        class. It is added to the Cloud Request Engine, which keys it on
+        the evidence it sends and applies its own cache rules. One of them
+        sends a request that carries a session id to the cloud service
+        every time, and every request carries one while the JavaScript
+        builder is on.
 
         Cloud Engine Settings:
 
@@ -81,11 +85,11 @@ class DeviceDetectionCloudPipelineBuilder(PipelineBuilder):
 
         # Add specific engines
 
-        self.add(CloudRequestEngine(settings))
-        device = DeviceDetectionCloud()
+        request_engine = CloudRequestEngine(settings)
 
         if "cache" in settings:
-            device.set_cache(settings["cache"])
-        
-        self.add(device)
+            request_engine.set_cache(settings["cache"])
+
+        self.add(request_engine)
+        self.add(DeviceDetectionCloud())
 
