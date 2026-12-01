@@ -111,6 +111,7 @@ def _node(*args):
         [NODE] + list(args), capture_output=True, text=True,
         timeout=NODE_CALL_SECONDS)
 
+
 def _declared_names(script):
     return re.findall(
         r"\bvar\s+([^\s=]*)\s*=\s*new\s+fiftyoneDegreesManager\b", script)
