@@ -43,8 +43,8 @@ _ANOTHER_REQUEST_ENGINE = (
     "pipeline with a different one is refused. Build another cloud engine "
     "for this pipeline, or use the same Cloud Request Engine in both.")
 
-# The values HumanConfidence can have.
-HUMAN_CONFIDENCE_VALUES = ("High", "Medium", "Low", "Unknown")
+# The values HumanConfidence can have. Unknown is not one of them.
+HUMAN_CONFIDENCE_VALUES = ("High", "Medium", "Low")
 
 class OnPremiseMissingPropertyService(MissingPropertyService):
 

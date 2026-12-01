@@ -611,13 +611,14 @@ class HumanConfidenceTests(unittest.TestCase):
         self.assert_values(data, "Low", "Passive")
         self.assertNotIn("transaction", self.cloud.data_requests[-1])
 
-    # HumanConfidence is only ever High, Medium, Low or Unknown, the values
-    # the property has, whatever text the cloud service returns.
+    # HumanConfidence is only ever High, Medium or Low, the values the
+    # property has, whatever text the cloud service returns. Unknown is not
+    # one of them.
 
-    OTHER_TEXT = ("hc1.eyJ2IjoxfQ.c2VhbGVk", "high", "", 3)
+    OTHER_TEXT = ("hc1.eyJ2IjoxfQ.c2VhbGVk", "high", "", 3, "Unknown")
 
     def test_a_sealed_request_gives_medium_for_any_other_text(self):
-        for value in self.OTHER_TEXT + ("Unknown",):
+        for value in self.OTHER_TEXT:
             for page, message in ((True, VALUE_NOT_KNOWN),
                                   (None, NO_TRANSACTION)):
                 with self.subTest(value=value, page=page):
@@ -647,7 +648,7 @@ class HumanConfidenceTests(unittest.TestCase):
                 self.assertEqual({}, dict(data.errors))
 
     def test_without_a_sealed_result_each_value_is_read_unchanged(self):
-        for value in ("High", "Medium", "Low", "Unknown"):
+        for value in ("High", "Medium", "Low"):
             with self.subTest(value=value):
                 self.cloud.answer = reply({"derived": {
                     "humanconfidence": value,
