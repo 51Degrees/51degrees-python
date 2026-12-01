@@ -338,6 +338,11 @@ class DerivedCloud(CloudEngine):
     this engine gives only those two properties: Medium and no source on a
     request that carries a sealed result, and no value, with the reason, on
     any other request.
+
+    Like every cloud engine, it refuses a cache and never uses one, so a
+    redeemed result is never stored or served again. The Cloud Request
+    Engine's cache neither stores nor serves a response to a request that
+    carries a sealed result.
     """
 
     DATA_KEY = "derived"

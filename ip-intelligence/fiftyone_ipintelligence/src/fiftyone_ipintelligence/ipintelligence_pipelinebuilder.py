@@ -57,8 +57,13 @@ class IpIntelligencePipelineBuilder(PipelineBuilder):
             * enable_cookies - whether cookies should be enabled
             * minify: Whether to minify the JavaScript
         @type cache: Cache
-        @param cache: An instance of the fiftyone.pipeline.engines.cache, for the cloud engine only. The on-premise engine raises an exception if one is supplied
-        class
+        @param cache: An instance of the fiftyone.pipeline.engines.cache
+        class, for the cloud only. It is added to the Cloud Request Engine,
+        which keys it on the evidence it sends and applies its own cache
+        rules. One of them sends a request that carries a session id to the
+        cloud service every time, and every request carries one while the
+        JavaScript builder is on. The on-premise engine raises an exception
+        if one is supplied.
 
         Cloud Engine Settings:
 
@@ -127,6 +132,7 @@ class IpIntelligencePipelineBuilder(PipelineBuilder):
         self._usage_sharing = None
 
         if "data_file_path" in settings:
+            # The engine raises an exception if a cache is supplied.
             del settings["settings"]
             ip_engine = IpIntelligenceOnPremise(**settings)
 
@@ -134,11 +140,13 @@ class IpIntelligencePipelineBuilder(PipelineBuilder):
                 self._usage_sharing = ShareUsage()
 
         else :
-            self.add(CloudRequestEngine(settings))
-            ip_engine = IpIntelligenceCloud()
+            request_engine = CloudRequestEngine(settings)
 
-        if "cache" in settings:
-            ip_engine.set_cache(settings["cache"])
+            if "cache" in settings:
+                request_engine.set_cache(settings["cache"])
+
+            self.add(request_engine)
+            ip_engine = IpIntelligenceCloud()
 
         self.add(ip_engine)
 

@@ -122,7 +122,8 @@ class HumanConfidenceTests(unittest.TestCase):
         self.cloud = StandIn()
         self.transactions = HumanConfidenceTransactions()
 
-    def pipeline(self, license_key=LICENCE, cache=None, requested=None):
+    def pipeline(self, license_key=LICENCE, cache=None, requested=None,
+                 derived=None):
         settings = {
             "resource_key": RESOURCE, "http_client": self.cloud,
             "cloud_endpoint": API,
@@ -138,7 +139,7 @@ class HumanConfidenceTests(unittest.TestCase):
             "add_javascript_builder": False,
             "use_setheader_properties": False,
             "suppress_process_exceptions": True}) \
-            .add(engine).add(DerivedCloud()).build()
+            .add(engine).add(derived or DerivedCloud()).build()
         self.addCleanup(pipeline.close)
         return pipeline
 
@@ -420,6 +421,28 @@ class HumanConfidenceTests(unittest.TestCase):
         second = data.derived.get("HumanConfidence").value()
         self.assertEqual(first, second)
         self.assertEqual(1, len(self.cloud.data_requests))
+
+    def test_derived_cloud_refuses_a_cache(self):
+        with self.assertRaises(Exception) as context:
+            DerivedCloud().set_cache(BasicDictionaryCache())
+        self.assertIn("Cloud Request Engine", str(context.exception))
+
+    def test_a_cache_on_derived_cloud_never_serves_a_redeemed_result(self):
+        derived = DerivedCloud()
+        # set_cache refuses a cache, so the engine is given one directly.
+        derived.cache = BasicDictionaryCache()
+        pipeline = self.pipeline(derived=derived)
+        self.cloud.answer = reply({"derived": {
+            "humanconfidence": "High", "humanconfidencesource": "Active"}})
+        self.assert_values(self.process(pipeline), "High", "Active")
+
+        self.cloud.answer = reply({"derived": {
+            "humanconfidence": "Low", "humanconfidencesource": "Passive"}})
+        self.assert_values(
+            self.process(pipeline, sealed=None, page=None), "Low", "Passive")
+        self.assert_values(self.process(pipeline), "Low", "Passive")
+        self.assertEqual(3, len(self.cloud.data_requests))
+        self.assertEqual({}, derived.cache.cache)
 
     def test_a_request_with_a_sealed_result_skips_the_cache(self):
         cache = BasicDictionaryCache()

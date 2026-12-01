@@ -46,6 +46,12 @@ _ANOTHER_REQUEST_ENGINE = (
 # The values HumanConfidence can have. Unknown is not one of them.
 HUMAN_CONFIDENCE_VALUES = ("High", "Medium", "Low")
 
+# Why a cache on a cloud engine is refused.
+CACHE_ON_REQUEST_ENGINE = (
+    "A cloud engine accepts no evidence, so there is no key to use in a "
+    "results cache. Add the cache to the Cloud Request Engine instead, as "
+    "the pipeline builders' cache setting does.")
+
 class OnPremiseMissingPropertyService(MissingPropertyService):
 
     def check(self, key, flow_element):
@@ -85,6 +91,30 @@ class CloudEngine(Engine):
         """
 
         return BasicListEvidenceKeyFilter([])
+
+    def set_cache(self, cache):
+
+        """!
+        Not supported. A cloud engine accepts no evidence, so there is no
+        key to use in a cache, as the Cloud Aspect Engine specification
+        says. The Cloud Request Engine's cache is keyed on the evidence it
+        sends and holds the response this engine reads, so the cache goes
+        there.
+        """
+
+        raise Exception(CACHE_ON_REQUEST_ENGINE)
+
+    def process(self, flowdata):
+
+        """!
+        Process the response with no cache of this engine's own, whatever
+        the engine holds, as set_cache says.
+
+        @type flowdata: FlowData
+        @param flowdata: FlowData to process
+        """
+
+        return self.process_internal(flowdata)
 
     def on_registration(self, pipeline):
  

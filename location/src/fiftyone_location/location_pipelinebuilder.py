@@ -41,7 +41,10 @@ class LocationPipelineBuilder(PipelineBuilder):
       @param settings: Settings for the pipeline.
       Can contain a `cloud_endpoint` url
       if overriding the default one. An optional cache can be added by passing an instance of
-      the DataKeyedCache class as a `cache` setting
+      the DataKeyedCache class as a `cache` setting. It is added to the Cloud Request Engine,
+      which keys it on the evidence it sends and applies its own cache rules. One of them
+      sends a request that carries a session id to the cloud service every time, and every
+      request carries one while the JavaScript builder is on.
       The pipeline builder can also contain javascript_builder_settings settings
       see the documentation for the base PipelineBuilder and JavaScriptBuilder class
 
@@ -54,12 +57,11 @@ class LocationPipelineBuilder(PipelineBuilder):
 
         settings["resource_key"] = resource_key
 
-        self.add(CloudRequestEngine(settings))
-
-        location = LocationCloud(location_provider=location_provider)
+        request_engine = CloudRequestEngine(settings)
 
         if "cache" in settings:
-            location.set_cache(settings["cache"])
+            request_engine.set_cache(settings["cache"])
 
-        self.add(location)
+        self.add(request_engine)
+        self.add(LocationCloud(location_provider=location_provider))
 

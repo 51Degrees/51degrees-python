@@ -59,8 +59,13 @@ class DeviceDetectionPipelineBuilder(PipelineBuilder):
             * enable_cookies - whether cookies should be enabled
             * minify: Whether to minify the JavaScript
         @type cache: Cache
-        @param cache: An instance of the fiftyone.pipeline.engines.cache, for the cloud engine only. The on-premise engine raises an exception if one is supplied
-        class
+        @param cache: An instance of the fiftyone.pipeline.engines.cache
+        class, for the cloud only. It is added to the Cloud Request Engine,
+        which keys it on the evidence it sends and applies its own cache
+        rules. One of them sends a request that carries a session id to the
+        cloud service every time, and every request carries one while the
+        JavaScript builder is on. The on-premise engine raises an exception
+        if one is supplied.
 
         Cloud Engine Settings:
 
@@ -150,6 +155,7 @@ class DeviceDetectionPipelineBuilder(PipelineBuilder):
         self._usage_sharing = None
 
         if "data_file_path" in settings:
+            # The engine raises an exception if a cache is supplied.
             del settings["settings"]
             device = DeviceDetectionOnPremise(**settings)
 
@@ -157,12 +163,14 @@ class DeviceDetectionPipelineBuilder(PipelineBuilder):
                 self._usage_sharing = ShareUsage()
 
         else :
-            self.add(CloudRequestEngine(settings))
+            request_engine = CloudRequestEngine(settings)
+
+            if "cache" in settings:
+                request_engine.set_cache(settings["cache"])
+
+            self.add(request_engine)
             device = DeviceDetectionCloud()
 
-        if "cache" in settings:
-            device.set_cache(settings["cache"])
-        
         self.add(device)
 
         if self._usage_sharing is not None:
