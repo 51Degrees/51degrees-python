@@ -34,4 +34,6 @@ jobs:
       allow-early-release: ${{ inputs.allow-early-release || false }}
       skip-tests: ${{ inputs.skip-tests || false }}
       cache-assets: true
+      # Nightly Performance draws the graphs from rc.
+      skip-compare-performance: true
     secrets: inherit
