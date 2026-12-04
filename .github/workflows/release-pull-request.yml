@@ -22,4 +22,6 @@ jobs:
       repo-name: ${{ github.event.repository.name }}
       org-name: ${{ github.event.repository.owner.login }}
       cache-assets: true
+      # Compared with the history Nightly Performance records for rc.
+      performance-branch: rc
     secrets: inherit
