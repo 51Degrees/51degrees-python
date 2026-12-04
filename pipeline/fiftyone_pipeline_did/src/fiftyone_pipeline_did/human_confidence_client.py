@@ -97,7 +97,8 @@ class HumanConfidenceRedeemResult:
         #: package does not know reads as :attr:`RedeemStatus.UNREADABLE`,
         #: and so does ``success`` where ``humanConfidence`` is not High,
         #: Medium or Low, or ``humanConfidenceSource`` is not Passive or
-        #: Active.
+        #: Active. Where the outcome is not SUCCESS the value is MEDIUM and
+        #: the source is ``None``.
         self.status = _status_of(status, "")
         if self.status is RedeemStatus.SUCCESS and \
                 (value is None or source is None):
@@ -107,13 +108,10 @@ class HumanConfidenceRedeemResult:
         self.human_confidence_raw: Optional[str] = \
             word if isinstance(word, str) else None
         #: HumanConfidence, being HIGH, MEDIUM or LOW of
-        #: :class:`HumanConfidenceValue`. It is MEDIUM wherever the
-        #: Redemption outcome is not SUCCESS, so it is never HIGH or LOW for
-        #: a sealed result that did not redeem.
+        #: :class:`HumanConfidenceValue`.
         self.human_confidence = value if success \
             else HumanConfidenceValue.MEDIUM
-        #: HumanConfidenceSource, one of :class:`HumanConfidenceSource`,
-        #: where the Redemption outcome is SUCCESS, and ``None`` otherwise.
+        #: HumanConfidenceSource, one of :class:`HumanConfidenceSource`.
         self.human_confidence_source: Optional[HumanConfidenceSource] = \
             source if success else None
         verified_at = parsed.get("verifiedAt")

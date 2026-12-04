@@ -646,12 +646,11 @@ from fiftyone_pipeline_did import (
 
 client = HumanConfidenceClient(license_key)   # endpoint as for DidClient
 redeemed = await client.redeem(sealed_result, transaction)
-redeemed.status                   # RedeemStatus, as for DidClient.redeem
-redeemed.human_confidence         # HumanConfidenceValue HIGH, MEDIUM or
-                                  #   LOW. MEDIUM wherever status isn't
-                                  #   SUCCESS
-redeemed.human_confidence_source  # HumanConfidenceSource PASSIVE or
-                                  #   ACTIVE on SUCCESS, None otherwise
+redeemed.status                   # RedeemStatus, as for DidClient.redeem.
+                                  #   Where it isn't SUCCESS the value is
+                                  #   MEDIUM and the source is None
+redeemed.human_confidence         # HumanConfidenceValue HIGH, MEDIUM or LOW
+redeemed.human_confidence_source  # HumanConfidenceSource PASSIVE or ACTIVE
 ```
 
 A 503 is `UNCONFIRMED` whatever its body, and a 200 whose body isn't a
