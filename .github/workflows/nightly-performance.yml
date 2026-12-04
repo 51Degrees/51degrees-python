@@ -1,0 +1,28 @@
+name: Nightly Performance
+
+# Runs the performance tests on rc every night and pushes the graphs to
+# gh-images, where the documentation's nightly benchmarks page reads them.
+on:
+  workflow_dispatch:
+    inputs:
+      dryrun:
+        description: 'Draw the graphs without pushing them'
+        type: boolean
+        default: false
+      common-ci-ref:
+        type: string
+        default: ''
+  schedule:
+    - cron: '20 22 * * *'
+
+jobs:
+  Performance:
+    name: Nightly Performance
+    uses: 51Degrees/common-ci/.github/workflows/nightly-performance.yml@main
+    with:
+      repo-name: ${{ github.event.repository.name }}
+      org-name: ${{ github.event.repository.owner.login }}
+      dryrun: ${{ inputs.dryrun || false }}
+      common-ci-ref: ${{ inputs.common-ci-ref || '' }}
+      cache-assets: true
+    secrets: inherit
