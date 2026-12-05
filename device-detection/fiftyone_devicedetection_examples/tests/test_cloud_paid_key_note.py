@@ -273,9 +273,19 @@ USER_AGENT = (
     "Safari/537.36")
 
 
+def set_pipeline(example, pipeline):
+    """Sets the pipeline on a web example's class. None leaves the class
+    with no pipeline."""
+    if pipeline is not None:
+        example.pipeline = pipeline
+    elif "pipeline" in example.__dict__:
+        del example.pipeline
+
+
 def web_page(example):
-    """Builds a web example's pipeline against the stand-in and returns its
-    page."""
+    """Returns the example's page, built against the stand-in cloud.
+    Restores the class's pipeline attribute, deleting it if there was none."""
+    previous = example.__dict__.get("pipeline")
     example().build(RESOURCE_KEY, Logger(min_level="error"))
     try:
         page = example.app.test_client().get(
@@ -283,6 +293,7 @@ def web_page(example):
         return page.get_data(as_text=True)
     finally:
         example.pipeline.close()
+        set_pipeline(example, previous)
 
 
 class WebPaidKeyNoteTests(unittest.TestCase):
@@ -315,6 +326,22 @@ class WebPaidKeyNoteTests(unittest.TestCase):
                 page = web_page(example)
                 self.assertNotIn("paid Resource Key", page)
                 self.assertIn("Samsung", page)
+
+    def test_a_page_leaves_the_example_the_pipeline_it_had(self):
+        # Later web tests use the pipeline on the class. A page built here
+        # must not leave one pointing at a stand-in that has stopped.
+        earlier = object()
+        for module, example in WEB_EXAMPLES:
+            kept = example.__dict__.get("pipeline")
+            try:
+                for had in (earlier, None):
+                    with self.subTest(module.__name__, had=had):
+                        set_pipeline(example, had)
+                        with stand_in_cloud(FREE_PROPERTIES):
+                            web_page(example)
+                        self.assertIs(had, example.__dict__.get("pipeline"))
+            finally:
+                set_pipeline(example, kept)
 
 
 class FakeValue:
