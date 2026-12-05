@@ -93,14 +93,35 @@ It 'writes the summary the performance step reports' {
     & $script:Script -RepoName $script:Product -Name 'test' | Out-Null
 
     # common-ci compares results_<Name>.json, one file for each configuration,
-    # which also holds Device Detection's figures, so these carry the product.
+    # which also holds Device Detection's figures, so these are lookups, the
+    # names most languages graph IP Intelligence under.
     $folder = Join-Path $script:Product 'test-results' 'performance-summary'
     Get-ChildItem $folder | ForEach-Object Name | Should -Be 'results_test.json'
     $results = Get-Content (Join-Path $folder 'results_test.json') |
         ConvertFrom-Json
-    $results.HigherIsBetter.IpIntelligence_DetectionsPerSecond | Should -Be 1
-    $results.LowerIsBetter.IpIntelligence_AvgMillisecsPerDetection |
-        Should -Be 1
+    @($results.HigherIsBetter.PSObject.Properties.Name) |
+        Should -Be @('LookupsPerSecond')
+    @($results.LowerIsBetter.PSObject.Properties.Name) |
+        Should -Be @('AvgMillisecsPerLookup')
+    $results.HigherIsBetter.LookupsPerSecond | Should -Be 1
+    $results.LowerIsBetter.AvgMillisecsPerLookup | Should -Be 1
+}
+
+It 'adds figures that Device Detection does not write' {
+    & $script:Script -RepoName $script:Product -Name 'test' | Out-Null
+
+    # The root step merges this summary into Device Detection's and fails on
+    # a figure both write, so none of these may be a Device Detection name.
+    $deviceDetection = Join-Path $PSScriptRoot '..' 'device-detection' 'ci' `
+        'run-performance-tests.ps1'
+    $results = Get-Content (Join-Path $script:Product 'test-results' `
+        'performance-summary' 'results_test.json') | ConvertFrom-Json
+    $text = Get-Content -Raw $deviceDetection
+    foreach ($section in $results.HigherIsBetter, $results.LowerIsBetter) {
+        foreach ($name in $section.PSObject.Properties.Name) {
+            $text | Should -Not -Match "\b$name\b"
+        }
+    }
 }
 
 It 'fails rather than skipping when the free Lite file is absent' {
