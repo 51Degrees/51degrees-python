@@ -44,6 +44,7 @@
 
 import argparse
 import json
+import sys
 import time
 import multiprocessing as mp
 
@@ -173,6 +174,20 @@ if __name__ == "__main__":
         args.data_file = ExampleUtils.find_file("51Degrees-LiteV4.1.hash")
     if args.evidence_file == "":
         args.evidence_file = ExampleUtils.find_file(EVIDENCE_FILE_NAME)
+
+    # Without both files there is nothing to time, so say which is missing
+    # and where it goes, and end.
+    if args.data_file is None:
+        print("Failed to find a device detection data file. Make sure the "
+              "data submodule is there, by running "
+              "`git submodule update --init --recursive`, and run this "
+              "example again to download the file.")
+    if args.evidence_file is None:
+        print(ExampleUtils.get_missing_evidence_file_message(
+            EVIDENCE_FILE_NAME, "with the -e option"))
+    if args.data_file is None or args.evidence_file is None:
+        ExampleUtils.print_find_out_more(FIND_OUT_MORE)
+        sys.exit(0)
 
     # First we read the user agent of each of the 20000 evidence records as a list
     user_agents = ExampleUtils.read_user_agents(args.evidence_file)

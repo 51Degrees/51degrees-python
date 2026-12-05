@@ -1,0 +1,72 @@
+# *********************************************************************
+# This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+#
+# This Original Work is licensed under the European Union Public Licence
+# (EUPL) v.1.2 and is subject to its terms as set out below.
+#
+# If a copy of the EUPL was not distributed with this file, You can obtain
+# one at https://opensource.org/licenses/EUPL-1.2.
+#
+# The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+# amended by the European Commission) shall be deemed incompatible for
+# the purposes of the Work and the provisions of the compatibility
+# clause in Article 5 of the EUPL shall not apply.
+#
+# If using the Work as, or as part of, a network application, by
+# including the attribution notice(s) required under Article 5 of the EUPL
+# in the end user terms of the application under an appropriate heading,
+# such notice(s) shall fulfill the requirements of that article.
+# *********************************************************************
+
+"""Helpers the location cloud examples share."""
+
+import html
+
+# The cloud service gives a property the resource key is not entitled to
+# with no value and a reason that contains this.
+PAID_FEATURE = "paid feature"
+
+
+def needs_paid_key(data, property_name):
+    """True when the resource key in use cannot return the property. The
+    results leave out a property the key does not include, or give it no
+    value with a reason that says it is a paid feature."""
+    try:
+        value = data.get(property_name)
+    except Exception:  # pylint: disable=broad-exception-caught
+        return True
+    if value is None:
+        return True
+    if value.has_value():
+        return False
+    reason = value.no_value_message() or ""
+    return PAID_FEATURE in reason.lower()
+
+
+def get_paid_key_note(missing, contact_us):
+    """What to do about the properties the resource key in use cannot
+    return, written once after an example has shown them. It reads right
+    for a free key and for a paid key set up without them. missing names the
+    properties as the example shows them, and the link is tagged with the
+    example's file, so that an enquiry can be traced to the example."""
+    names = list(dict.fromkeys(missing))
+    if len(names) == 1:
+        start = (f"This property needs a paid Resource Key: {names[0]}. "
+                 "If yours is paid, add it")
+    else:
+        start = ("These properties need a paid Resource Key: "
+                 f"{', '.join(names)}. If yours is paid, add them")
+    return (f"{start} on the configuration page. If it is free, contact us "
+            f"about a paid one at {contact_us}")
+
+
+def get_paid_key_note_html(missing, contact_us):
+    """The paid key note as HTML for a page, with the contact link as a
+    link, or an empty string when nothing is missing."""
+    if not missing:
+        return ""
+    link = html.escape(contact_us)
+    return html.escape(get_paid_key_note(missing, contact_us)).replace(
+        link, f'<a href="{link}">{link}</a>')
