@@ -33,7 +33,8 @@
 # 3. How to read the "All" lists used to build a country dropdown
 #
 # A resource key carrying the IP intelligence and the translated country
-# names properties is required. You can create one at
+# names properties is required. The translated country names need a paid
+# resource key, which you can create with a License Key at
 # https://51degrees.com/configure?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-countries_console.py&utm_term=top
 #
 # Required PyPi Dependencies:
@@ -198,7 +199,9 @@ def main(argv):
             "information see "
             "https://51degrees.com/documentation/_services__cloud__resource_keys.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-countries_console.py&utm_term=resource-key-required. "
             "The translated country names this example shows need a paid "
-            "resource key. A free one can be created at "
+            "resource key. To ask about one, contact us at " + CONTACT_US +
+            ". With a License Key, a resource key carrying them can be "
+            "created at "
             "https://51degrees.com/configure?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-countries_console.py&utm_term=resource-key-required. "
             "Once complete, populate the environment variable mentioned at "
             "the start of this message with the key.")
