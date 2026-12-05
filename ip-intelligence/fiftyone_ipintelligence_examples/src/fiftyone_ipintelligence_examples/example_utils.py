@@ -129,6 +129,49 @@ class ExampleUtils:
         except Exception:
             return None
 
+    # The cloud service gives a property the resource key is not entitled
+    # to with no value and a reason that contains this.
+    PAID_FEATURE = "paid feature"
+
+    @staticmethod
+    def needs_paid_key(data, property_name):
+
+        """!
+        True when the resource key in use cannot return the property. The
+        results leave out a property the key does not include, or give it
+        no value with a reason that says it is a paid feature.
+        """
+
+        value = ExampleUtils.get_value(data, property_name)
+        if value is None:
+            return True
+        if value.has_value():
+            return False
+        reason = value.no_value_message() or ""
+        return ExampleUtils.PAID_FEATURE in reason.lower()
+
+    @staticmethod
+    def get_paid_key_note(missing, contact_us):
+
+        """!
+        What to do about the properties the resource key in use cannot
+        return, written once after an example has shown them. It reads
+        right for a free key and for a paid key set up without them.
+        missing names the properties as the example shows them, and the
+        link is tagged with the example's file, so that an enquiry can be
+        traced to the example.
+        """
+
+        names = list(dict.fromkeys(missing))
+        if len(names) == 1:
+            start = (f"This property needs a paid Resource Key: {names[0]}. "
+                     "If yours is paid, add it")
+        else:
+            start = ("These properties need a paid Resource Key: "
+                     f"{', '.join(names)}. If yours is paid, add them")
+        return (f"{start} on the configuration page. If it is free, contact "
+                f"us about a paid one at {contact_us}")
+
     @staticmethod
     def get_data_file_path():
         """!

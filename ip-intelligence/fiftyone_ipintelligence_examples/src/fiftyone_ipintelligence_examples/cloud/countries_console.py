@@ -66,8 +66,14 @@ LIST_LENGTH = 10
 # The line that introduces the "All" list of an address.
 LIST_HEADING = "Every country, most likely first:"
 
-# Where to create a resource key that carries the translated country names.
-CONFIGURE = "https://51degrees.com/configure?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-countries_console.py&utm_term=key-lacks-countries"
+# The translated country names, which only a paid resource key returns.
+TRANSLATED_PROPERTIES = [
+    "CountryNamesGeographicalTranslated",
+    "CountryNamesGeographicalAllTranslated"]
+
+# Where to ask about a paid resource key, for the properties a free key
+# does not return.
+CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-countries_console.py&utm_term=paid-resource-key"
 
 # Where to go next, printed when the example ends.
 FIND_OUT_MORE = [
@@ -104,9 +110,8 @@ class CountriesConsole():
             for evidence in EVIDENCE_VALUES:
                 self.analyse_evidence(evidence, pipeline, output)
         else:
-            output(
-                "The resource key in use does not carry the translated "
-                f"country names. Create a key that does at {CONFIGURE}\n")
+            output(ExampleUtils.get_paid_key_note(
+                TRANSLATED_PROPERTIES, CONTACT_US) + "\n")
 
     def analyse_evidence(self, evidence, pipeline, output):
 

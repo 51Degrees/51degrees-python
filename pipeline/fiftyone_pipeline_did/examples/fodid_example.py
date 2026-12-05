@@ -31,7 +31,9 @@ changes), but the match key is stable. Compare match keys, never
 envelopes.
 """
 
-from owid import Crypto, Creator
+# OWID comes from the package's own copy, so the example runs with only
+# the published fiftyone_pipeline_did package installed.
+from fiftyone_pipeline_did._owid import Crypto, Creator
 
 from fiftyone_pipeline_did import FodId
 

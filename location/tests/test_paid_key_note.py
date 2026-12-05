@@ -1,0 +1,204 @@
+# *********************************************************************
+# This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+#
+# This Original Work is licensed under the European Union Public Licence
+# (EUPL) v.1.2 and is subject to its terms as set out below.
+#
+# If a copy of the EUPL was not distributed with this file, You can obtain
+# one at https://opensource.org/licenses/EUPL-1.2.
+#
+# The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+# amended by the European Commission) shall be deemed incompatible for
+# the purposes of the Work and the provisions of the compatibility
+# clause in Article 5 of the EUPL shall not apply.
+#
+# If using the Work as, or as part of, a network application, by
+# including the attribution notice(s) required under Article 5 of the EUPL
+# in the end user terms of the application under an appropriate heading,
+# such notice(s) shall fulfill the requirements of that article.
+# *********************************************************************
+
+"""
+Runs the cloud examples against a stand-in for the cloud service. With a
+key that cannot return the country, the getting started example must print
+the paid key note once, ending with its own tagged contact link, and the
+web example must show it on its page, with the link as a link. With a key
+that returns the country, neither gives the note. The stand-in answers as
+the cloud service does, so these tests need no key and no network.
+"""
+
+import html
+import http.server
+import importlib.util
+import io
+import json
+import os
+import re
+import runpy
+import threading
+import unittest
+from contextlib import contextmanager, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+EXAMPLES = Path(__file__).resolve().parent.parent / "examples" / "cloud"
+
+# The location properties of a key without the country, each with the
+# value the stand-in gives it.
+WITHOUT_COUNTRY = {"Town": "Reading", "State": "England"}
+
+# The location properties of a key with the country.
+WITH_COUNTRY = {**WITHOUT_COUNTRY, "Country": "United Kingdom"}
+
+# Some of the evidence keys the cloud service accepts.
+EVIDENCE_KEYS = ["query.51D_Pos_latitude", "query.51D_Pos_longitude"]
+
+# Any resource key, as the stand-in does not check it.
+RESOURCE_KEY = "stand-in-key"
+
+# A contact link as rule 2 asks: exactly five parameters in this order.
+CONTACT_LINK = re.compile(
+    r"https://51degrees\.com/contact-us\?utm_source=code&utm_medium=example"
+    r"&utm_campaign=51degrees-python&utm_content=([a-z0-9][a-z0-9._-]*)"
+    r"&utm_term=([a-z0-9][a-z0-9._-]{0,59})")
+
+
+class StandInHandler(http.server.BaseHTTPRequestHandler):
+    """Answers the accessible properties, evidence keys and results requests
+    as the cloud service does for a key that carries the server's location
+    properties, and anything else with 404."""
+
+    def do_GET(self):
+        self.reply()
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.reply()
+
+    def reply(self):
+        properties = self.server.properties
+        path = self.path.split("?", 1)[0].lower()
+        if path.endswith("/accessibleproperties"):
+            self.answer(200, {"Products": {"location": {
+                "DataTier": "CloudV4Free",
+                "Properties": [
+                    {"Name": name, "Type": "String", "Category": "Location"}
+                    for name in properties]}}})
+        elif path.endswith("/evidencekeys"):
+            self.answer(200, EVIDENCE_KEYS)
+        elif path.endswith(".json"):
+            self.answer(200, {
+                "location": {name.lower(): value
+                             for name, value in properties.items()},
+                "javascriptProperties": []})
+        else:
+            self.answer(404, {"errors": ["Not found."]})
+
+    def answer(self, status, body):
+        content = json.dumps(body).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def log_message(self, format, *args):
+        pass
+
+
+@contextmanager
+def stand_in_cloud(properties):
+    """A stand-in for the cloud service, on a free port of this machine, for
+    a key that carries properties, with the cloud endpoint and the resource
+    key in the environment."""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), StandInHandler)
+    server.properties = properties
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with mock.patch.dict(os.environ, {
+                "_51DEGREES_RESOURCE_KEY": RESOURCE_KEY,
+                "_51DEGREES_CLOUD_ENDPOINT":
+                    f"http://127.0.0.1:{server.server_address[1]}/api/v4/"}):
+            yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def run_getting_started(properties):
+    """Runs the getting started example as a script and returns what it
+    printed and its globals."""
+    printed = io.StringIO()
+    with stand_in_cloud(properties), redirect_stdout(printed):
+        names = runpy.run_path(
+            str(EXAMPLES / "gettingstarted.py"), run_name="__main__")
+    return printed.getvalue(), names
+
+
+def web_page(properties):
+    """Loads the web example as a module and returns its page and the
+    module."""
+    with stand_in_cloud(properties):
+        spec = importlib.util.spec_from_file_location(
+            "location_cloud_web_paid_key", EXAMPLES / "web.py")
+        module = importlib.util.module_from_spec(spec)
+        with redirect_stdout(io.StringIO()):
+            spec.loader.exec_module(module)
+        try:
+            page = module.app.test_client().get("/").get_data(as_text=True)
+        finally:
+            module.pipeline.close()
+    return page, module
+
+
+class LocationPaidKeyNoteTests(unittest.TestCase):
+
+    def assert_tagged(self, link, file_name):
+        match = CONTACT_LINK.fullmatch(link)
+        self.assertIsNotNone(match, link)
+        self.assertEqual(f"examples-cloud-{file_name}", match.group(1))
+        self.assertEqual("paid-resource-key", match.group(2))
+
+    def test_getting_started_without_the_country_gets_the_note_once(self):
+        output, names = run_getting_started(WITHOUT_COUNTRY)
+        self.assert_tagged(names["CONTACT_US"], "gettingstarted.py")
+        note = names["get_paid_key_note"](["Country"], names["CONTACT_US"])
+        self.assertTrue(note.endswith(names["CONTACT_US"]))
+        self.assertEqual(1, output.count(note), output)
+        self.assertIn(note + "\n", output)
+        self.assertIn("Find out more:", output)
+
+    def test_getting_started_with_the_country_gets_no_note(self):
+        output, _ = run_getting_started(WITH_COUNTRY)
+        self.assertNotIn("paid Resource Key", output)
+        self.assertIn("United Kingdom", output)
+
+    def test_web_without_the_country_shows_the_note_once(self):
+        page, module = web_page(WITHOUT_COUNTRY)
+        self.assert_tagged(module.CONTACT_US, "web.py")
+        link = html.escape(module.CONTACT_US)
+        note = html.escape(module.get_paid_key_note(
+            ["Country"], module.CONTACT_US)).replace(
+                link, f"<a href=\"{link}\">{link}</a>")
+        self.assertEqual(1, page.count(note), page)
+        self.assertIn("Find out more", page)
+
+    def test_web_with_the_country_shows_no_note(self):
+        page, _ = web_page(WITH_COUNTRY)
+        self.assertNotIn("paid Resource Key", page)
+
+    def test_the_note_names_several_properties_as_them(self):
+        _, names = run_getting_started(WITH_COUNTRY)
+        self.assertEqual(
+            "These properties need a paid Resource Key: Country, Town. If "
+            "yours is paid, add them on the configuration page. If it is "
+            "free, contact us about a paid one at https://example.test/",
+            names["get_paid_key_note"](
+                ["Country", "Town", "Country"], "https://example.test/"))
+
+
+if __name__ == "__main__":
+    unittest.main()

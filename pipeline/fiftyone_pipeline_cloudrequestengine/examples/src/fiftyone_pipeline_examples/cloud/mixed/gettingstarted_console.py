@@ -159,6 +159,10 @@ class GettingStartedConsole():
         ("Time Zone Offset", "timezoneoffset"),
     ]
 
+    # Where to ask about a paid resource key, for the properties a free key
+    # does not return.
+    CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-mixed-gettingstarted_console.py&utm_term=paid-resource-key"
+
     # Where to go next, printed when the example ends.
     FIND_OUT_MORE = [
         ("Device detection",
@@ -195,9 +199,15 @@ class GettingStartedConsole():
 
     def run(self, pipeline, output):
 
-        # Carry out some sample detections.
+        # Carry out some sample detections, noting the properties that the
+        # key cannot return.
+        missing = []
         for evidence in self.EVIDENCE:
-            self.analyse_evidence(evidence, pipeline, output)
+            missing += self.analyse_evidence(evidence, pipeline, output)
+
+        # Say once what to do about them.
+        if missing:
+            output(ExampleUtils.get_paid_key_note(missing, self.CONTACT_US))
 
         self.print_find_out_more(output)
 
@@ -235,27 +245,37 @@ class GettingStartedConsole():
         data.process()
 
         message = []
-        self.append_results(
+        missing = self.append_results(
             "Device Detection Results:",
             ExampleUtils.get_element(data, "device"),
             self.DEVICE_PROPERTIES,
             message)
         message.append("")
-        self.append_results(
+        missing += self.append_results(
             "IP Intelligence Results:",
             ExampleUtils.get_element(data, "ip"),
             self.IP_PROPERTIES,
             message)
         output("\n".join(message) + "\n")
+        return missing
 
     @staticmethod
     def append_results(heading, element_data, properties, message):
 
+        """!
+        Add the heading and each property's value to message, and return
+        the labels of the properties that the key cannot return.
+        """
+
         message.append(heading)
         message.append("-" * len(heading))
+        missing = []
         for label, property_name in properties:
             value = ExampleUtils.get_human_readable(element_data, property_name)
             message.append(f"\t{label}: {value}")
+            if ExampleUtils.needs_paid_key(element_data, property_name):
+                missing.append(label)
+        return missing
 
 
 def create_pipeline(logger, resource_key=None, license_key=None,

@@ -74,6 +74,10 @@ OUTPUT_PROPERTIES = [
     "AccuracyRadiusMin",
     "TimeZoneOffset"]
 
+# Where to ask about a paid resource key, for the properties a free key
+# does not return.
+CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-gettingstarted_console.py&utm_term=paid-resource-key"
+
 # Where to go next, printed when the example ends.
 FIND_OUT_MORE = [
     ("IP intelligence",
@@ -105,9 +109,15 @@ class GettingStartedConsole():
             .add_logger(logger) \
             .build()
 
-        # carry out some sample lookups
+        # carry out some sample lookups, noting the properties that the
+        # resource key cannot return
+        missing = []
         for values in EVIDENCE_VALUES:
-            self.analyseEvidence(values, pipeline, output)
+            missing += self.analyseEvidence(values, pipeline, output)
+
+        # Say once what to do about them.
+        if missing:
+            output(ExampleUtils.get_paid_key_note(missing, CONTACT_US))
 
     def analyseEvidence(self, evidence, pipeline, output):
 
@@ -142,9 +152,13 @@ class GettingStartedConsole():
         # Display the results of the lookup. See the property dictionary
         # at https://51degrees.com/developers/property-dictionary?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-gettingstarted_console.py&utm_term=analyseevidence for
         # details of all available properties.
+        missing = []
         for name in OUTPUT_PROPERTIES:
             self.outputValue(ip_data, name, message)
+            if ExampleUtils.needs_paid_key(ip_data, name.lower()):
+                missing.append(name)
         output("".join(message))
+        return missing
 
     def outputValue(self, ip_data, name, message):
         # Individual result values have a wrapper called

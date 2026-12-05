@@ -85,6 +85,10 @@ IP_PROPERTIES = [
     "Longitude",
 ]
 
+# Where to ask about a paid resource key, for the properties a free key
+# does not return.
+CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-mixed_console.py&utm_term=paid-resource-key"
+
 # Where to go next, printed when the example ends.
 FIND_OUT_MORE = [
     ("Device detection",
@@ -131,8 +135,13 @@ class MixedConsole():
             .add_logger(logger) \
             .build()
 
+        # Note the properties that the resource key cannot return, and say
+        # once what to do about them.
+        missing = []
         for evidence in COMBINED_EVIDENCE:
-            self.analyse_evidence(evidence, pipeline, output)
+            missing += self.analyse_evidence(evidence, pipeline, output)
+        if missing:
+            output(ExampleUtils.get_paid_key_note(missing, CONTACT_US))
 
     def analyse_evidence(self, evidence, pipeline, output):
 
@@ -149,15 +158,21 @@ class MixedConsole():
         data.process()
 
         message = []
+        missing = []
         message.append("Device Detection Results:\n")
         for name in DEVICE_PROPERTIES:
             self.outputValue(data.device, name, message)
+            if ExampleUtils.needs_paid_key(data.device, name.lower()):
+                missing.append(name)
 
         message.append("\nIP Intelligence Results:\n")
         for name in IP_PROPERTIES:
             self.outputValue(data.ip, name, message)
+            if ExampleUtils.needs_paid_key(data.ip, name.lower()):
+                missing.append(name)
 
         output("".join(message))
+        return missing
 
     def outputValue(self, aspect_data, name, message):
         # `get_value` returns None when the property is not present in the

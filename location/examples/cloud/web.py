@@ -49,6 +49,20 @@ from fiftyone_pipeline_core.web import json_response, webevidence
 # Alternatively, add a _51DEGREES_RESOURCE_KEY environment variable.
 import html
 import os
+import sys
+from pathlib import Path
+
+try:
+    # Imported as part of a package, as Flask does.
+    from .example_utils import get_paid_key_note, needs_paid_key
+except ImportError:
+    # Run as a script, so the helper is read from the folder beside it.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from example_utils import get_paid_key_note, needs_paid_key  # pylint: disable=import-error
+
+# Where to ask about a paid resource key, for the properties a free key
+# does not return.
+CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=examples-cloud-web.py&utm_term=paid-resource-key"
 
 # Where to go next, shown at the end of the page, and printed when there is
 # no resource key.
@@ -71,6 +85,18 @@ def print_find_out_more():
     print("Find out more:")
     for label, url in FIND_OUT_MORE:
         print(f"\t{label}: {url}")
+
+
+def paid_key_note_html(location):
+    """A paragraph saying what to do about the country, which the resource
+    key in use cannot return, with the contact link as a link, or nothing
+    when the key returns it."""
+    if not needs_paid_key(location, "country"):
+        return ""
+    note = html.escape(get_paid_key_note(["Country"], CONTACT_US))
+    link = html.escape(CONTACT_US)
+    return ("<p id=paid-key-note>" +
+            note.replace(link, f"<a href=\"{link}\">{link}</a>") + "</p>")
 
 
 def find_out_more_html():
@@ -160,6 +186,9 @@ else:
             # The JavaScript created by the pipeline
             javascript = flowData.javascriptbuilder.javascript
 
+            # What to do when the resource key cannot return the country.
+            paid_key_note = paid_key_note_html(flowData.location)
+
         # Generate the HTML
         output = ""
 
@@ -196,6 +225,8 @@ else:
 
 
         """
+
+        output += paid_key_note
 
         # Where to go next.
         output += find_out_more_html()

@@ -25,6 +25,13 @@ from fiftyone_pipeline_core.logger import Logger
 from fiftyone_devicedetection_cloud.devicedetection_cloud_pipelinebuilder import DeviceDetectionCloudPipelineBuilder
 from fiftyone_devicedetection_examples.example_utils import ExampleUtils
 
+# Where to ask about a paid resource key, for the properties a free key
+# does not return.
+CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-configurator_console.py&utm_term=paid-resource-key"
+
+# The properties that only a paid resource key returns.
+PAID_PROPERTIES = ["hardwarevendor", "hardwarename"]
+
 # Where to go next, printed when the example ends.
 FIND_OUT_MORE = [
     ("Device detection",
@@ -90,6 +97,17 @@ class ConfiguratorConsole():
         # stopping the example part way through.
         output("device.ismobile: " +
             f"{ExampleUtils.get_human_readable(device, 'ismobile')}")
+
+        # The same for the properties only a paid resource key returns,
+        # saying once what to do about any the key cannot return.
+        missing = []
+        for property_name in PAID_PROPERTIES:
+            output(f"device.{property_name}: " +
+                f"{ExampleUtils.get_human_readable(device, property_name)}")
+            if ExampleUtils.needs_paid_key(device, property_name):
+                missing.append(property_name)
+        if missing:
+            output(ExampleUtils.get_paid_key_note(missing, CONTACT_US))
 
         ExampleUtils.print_find_out_more(FIND_OUT_MORE, output)
 

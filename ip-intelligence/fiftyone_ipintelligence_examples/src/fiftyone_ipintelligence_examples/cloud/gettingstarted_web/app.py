@@ -43,6 +43,8 @@
 # read the values it needs from the Flow Data first and pass those values,
 # not the Flow Data.
 
+import html
+
 from flask import Flask, request
 
 from fiftyone_pipeline_core.logger import Logger
@@ -50,6 +52,10 @@ from fiftyone_pipeline_core.web import webevidence
 from fiftyone_ipintelligence.ipintelligence_pipelinebuilder import IpIntelligencePipelineBuilder
 from fiftyone_ipintelligence_examples.example_utils import ExampleUtils
 from fiftyone_ipintelligence_shared.constants import Constants
+
+# Where to ask about a paid resource key, for the properties a free key
+# does not return.
+CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-gettingstarted_web-app.py&utm_term=paid-resource-key"
 
 # Where to go next, shown at the end of the page.
 FIND_OUT_MORE = [
@@ -77,6 +83,19 @@ def build_pipeline(resource_key):
 
 def get_value(ip_data, property):
     return ExampleUtils.get_human_readable(ip_data, property)
+
+
+def get_paid_key_note_html(ip_data):
+    """!
+    A paragraph saying what to do about the country, which only a paid
+    resource key returns, with the contact link as a link, or nothing when
+    the key returns it.
+    """
+    if not ExampleUtils.needs_paid_key(ip_data, "country"):
+        return ""
+    note = html.escape(ExampleUtils.get_paid_key_note(["Country"], CONTACT_US))
+    link = html.escape(CONTACT_US)
+    return "<p>" + note.replace(link, f'<a href="{link}">{link}</a>') + "</p>"
 
 
 @app.route("/")
@@ -107,7 +126,9 @@ def index():
     <ul>
         <li>Registered Name: {get_value(ip_data, "registeredname")}</li>
         <li>Registered Country: {get_value(ip_data, "registeredcountry")}</li>
+        <li>Country: {get_value(ip_data, "country")}</li>
     </ul>
+    {get_paid_key_note_html(ip_data)}
     <p>Add ?client-ip=x.x.x.x to the url to lookup a different address.</p>
     {ExampleUtils.get_find_out_more_html(FIND_OUT_MORE)}
     """

@@ -76,8 +76,10 @@ submodule stays where it is and the same script puts the copy in place.
 Run `pwsh ./setup.ps1` from the repository root, or
 `git submodule update --init --recursive` followed by
 `pwsh ./ci/copy-owid-source.ps1`, before building or running the tests. The
-tests and examples import OWID from the submodule under its own name, `owid`,
-which is how they build signed envelopes to test against.
+tests import OWID from the submodule under its own name, `owid`, which is how
+they build signed envelopes to test against. The example imports it from the
+package's own copy, `fiftyone_pipeline_did._owid`, so it runs with only the
+published package installed.
 
 The OWID types the public API refers to are re-exported from the package
 itself, so a caller never has to reach into the private module. Catch

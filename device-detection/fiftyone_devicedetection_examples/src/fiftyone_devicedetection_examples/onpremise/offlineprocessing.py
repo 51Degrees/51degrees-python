@@ -242,14 +242,25 @@ def main(argv):
     # This file contains the 20,000 most commonly seen combinations of header values 
     # that are relevant to device detection. For example, User-Agent and UA-CH headers.
     evidence_file = argv[1] if len(argv) > 1 else ExampleUtils.find_file(EVIDENCE_FILE_NAME)
-    # Finally, get the location for the output file. Use the same location as the
-    # evidence if a path is not supplied on the command line.
-    output_file = argv[2] if len(argv) > 2 else Path.joinpath(Path(evidence_file).absolute().parent, "offline-processing-output.yml")
    
     # Configure a logger to output to the console.
     logger = Logger(min_level="info")
 
-    if (data_file != None):
+    if data_file is None:
+        logger.log("error",
+            "Failed to find a device detection data file. Make sure the " +
+            "data submodule is there, by running " +
+            "`git submodule update --init --recursive`, and run this " +
+            "example again to download the file.")
+    if evidence_file is None:
+        # The file could not be found or downloaded, so say where it goes.
+        logger.log("error", ExampleUtils.get_missing_evidence_file_message(
+            EVIDENCE_FILE_NAME, "as the second argument"))
+    if data_file is not None and evidence_file is not None:
+        # Finally, get the location for the output file. Use the same
+        # location as the evidence if a path is not supplied on the command
+        # line.
+        output_file = argv[2] if len(argv) > 2 else Path.joinpath(Path(evidence_file).absolute().parent, "offline-processing-output.yml")
         with open(output_file, "w") as output:
             with open(evidence_file, "r") as input:
                 needs_enterprise = OfflineProcessing().run(
@@ -257,12 +268,6 @@ def main(argv):
         print(f"Processing complete. See results in: '{output_file}'")
         if needs_enterprise:
             print(ExampleUtils.get_enterprise_note(CONTACT_US))
-    else:
-        logger.log("error",
-            "Failed to find a device detection data file. Make sure the " +
-            "data submodule is there, by running " +
-            "`git submodule update --init --recursive`, and run this " +
-            "example again to download the file.")
 
     # The results are in the output file, so the links are printed to the
     # console.
