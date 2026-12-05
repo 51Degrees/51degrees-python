@@ -74,6 +74,15 @@ OUTPUT_PROPERTIES = [
     "AccuracyRadiusMin",
     "TimeZoneOffset"]
 
+# The properties above that the free resource key returns. The free Lite
+# data file has the same ones. Every other property needs a paid resource
+# key.
+FREE_PROPERTIES = ["RegisteredName", "RegisteredOwner", "RegisteredCountry"]
+
+# The properties above that only a paid resource key returns.
+PAID_PROPERTIES = [
+    name for name in OUTPUT_PROPERTIES if name not in FREE_PROPERTIES]
+
 # Where to ask about a paid resource key, for the properties a free key
 # does not return.
 CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-gettingstarted_console.py&utm_term=paid-resource-key"
@@ -155,7 +164,10 @@ class GettingStartedConsole():
         missing = []
         for name in OUTPUT_PROPERTIES:
             self.outputValue(ip_data, name, message)
-            if ExampleUtils.needs_paid_key(ip_data, name.lower()):
+            # Only a paid property the key cannot return is noted. A free
+            # one that is missing shows its reason above and no note.
+            if name in PAID_PROPERTIES and \
+                    ExampleUtils.needs_paid_key(ip_data, name.lower()):
                 missing.append(name)
         output("".join(message))
         return missing
@@ -199,7 +211,7 @@ def main(argv):
             "service is accessed using a 'ResourceKey'. For more "
             "information see "
             "https://51degrees.com/documentation/_services__cloud__resource_keys.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-gettingstarted_console.py&utm_term=resource-key-required. "
-            "A resource key with the properties required by this example "
+            "A resource key with the free properties this example uses "
             "can be created for free at https://51degrees.com/configure/?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-gettingstarted_console.py&utm_term=resource-key-required. "
             "Once complete, populate the environment variable mentioned at "
             "the start of this message with the key.")

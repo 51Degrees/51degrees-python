@@ -43,8 +43,6 @@
 # read the values it needs from the Flow Data first and pass those values,
 # not the Flow Data.
 
-import html
-
 from flask import Flask, request
 
 from fiftyone_pipeline_core.logger import Logger
@@ -93,9 +91,9 @@ def get_paid_key_note_html(ip_data):
     """
     if not ExampleUtils.needs_paid_key(ip_data, "country"):
         return ""
-    note = html.escape(ExampleUtils.get_paid_key_note(["Country"], CONTACT_US))
-    link = html.escape(CONTACT_US)
-    return "<p>" + note.replace(link, f'<a href="{link}">{link}</a>') + "</p>"
+    return ("<p>" +
+            ExampleUtils.get_paid_key_note_html(["Country"], CONTACT_US) +
+            "</p>")
 
 
 @app.route("/")
@@ -150,7 +148,7 @@ def main(resource_key = None):
             "service is accessed using a 'ResourceKey'. For more "
             "information see "
             "https://51degrees.com/documentation/_services__cloud__resource_keys.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-gettingstarted_web-app.py&utm_term=resource-key-required. "
-            "A resource key with the properties required by this example "
+            "A resource key with the free properties this example uses "
             "can be created for free at "
             "https://51degrees.com/configure/?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-gettingstarted_web-app.py&utm_term=resource-key-required. "
             "Once complete, populate the environment variable mentioned at "

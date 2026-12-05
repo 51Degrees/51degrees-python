@@ -40,7 +40,11 @@ import unittest
 from contextlib import contextmanager, redirect_stdout
 from unittest import mock
 
+from fiftyone_pipeline_core.logger import Logger
+
 from fiftyone_pipeline_examples.cloud.mixed import gettingstarted_console
+from fiftyone_pipeline_examples.cloud.mixed.gettingstarted_web import (
+    app as web)
 from fiftyone_pipeline_examples.example_utils import ExampleUtils
 
 EXAMPLE = gettingstarted_console.GettingStartedConsole
@@ -59,11 +63,22 @@ EVERY = {
     "ip": [name for _, name in EXAMPLE.IP_PROPERTIES],
 }
 
-# The labels of the properties a free key cannot return, as the note names
-# them.
+# The labels of the paid properties a free key cannot return, as the note
+# names them.
 MISSING = [
     label for label, name in EXAMPLE.DEVICE_PROPERTIES + EXAMPLE.IP_PROPERTIES
-    if name not in FREE["device"] + FREE["ip"]]
+    if name in EXAMPLE.PAID_PROPERTIES
+    and name not in FREE["device"] + FREE["ip"]]
+
+# A key set up without a free property.
+WITHOUT_REGISTERED_NAME = {
+    "device": FREE["device"],
+    "ip": [name for name in FREE["ip"] if name != "registeredname"]}
+
+# A key with every property but one free one.
+ALL_BUT_REGISTERED_NAME = {
+    "device": EVERY["device"],
+    "ip": [name for name in EVERY["ip"] if name != "registeredname"]}
 
 # Some of the evidence keys the cloud service accepts.
 EVIDENCE_KEYS = ["header.user-agent", "query.client-ip"]
@@ -71,7 +86,8 @@ EVIDENCE_KEYS = ["header.user-agent", "query.client-ip"]
 # Any resource key, as the stand-in does not check it.
 RESOURCE_KEY = "stand-in-key"
 
-# The contact link as rule 2 asks: exactly five parameters in this order.
+# The contact link as the UTM convention asks: exactly five parameters
+# in this order.
 CONTACT_LINK = re.compile(
     r"https://51degrees\.com/contact-us\?utm_source=code&utm_medium=example"
     r"&utm_campaign=51degrees-python&utm_content=([a-z0-9][a-z0-9._-]*)"
@@ -153,6 +169,21 @@ def run_example(sections):
     return printed.getvalue()
 
 
+def web_page(sections):
+    """Builds the mixed web example's page with the stand-in as its cloud
+    service, and returns it."""
+    with stand_in_cloud(sections) as endpoint:
+        pipeline = web.create_pipeline(
+            Logger(min_level="error"), resource_key=RESOURCE_KEY,
+            cloud_endpoint=endpoint)
+        try:
+            page = web.create_app(pipeline).test_client().get(
+                "/", headers={"User-Agent": "Mozilla/5.0 (iPhone)"})
+            return page.get_data(as_text=True)
+        finally:
+            pipeline.close()
+
+
 class MixedConsolePaidKeyNoteTests(unittest.TestCase):
 
     def test_the_contact_link_is_tagged_with_its_file(self):
@@ -177,6 +208,34 @@ class MixedConsolePaidKeyNoteTests(unittest.TestCase):
         self.assertNotIn("paid Resource Key", output)
         self.assertIn("value of hardwarevendor", output)
         self.assertIn("Find out more:", output)
+
+    def test_a_missing_free_property_is_not_named_in_the_note(self):
+        output = run_example(WITHOUT_REGISTERED_NAME)
+        note = ExampleUtils.get_paid_key_note(MISSING, EXAMPLE.CONTACT_US)
+        self.assertEqual(1, output.count(note), output)
+        self.assertNotIn("Registered Name", note)
+
+    def test_a_key_missing_only_a_free_property_gets_no_note(self):
+        output = run_example(ALL_BUT_REGISTERED_NAME)
+        self.assertNotIn("paid Resource Key", output)
+
+    def test_the_web_page_shows_the_note_once(self):
+        page = web_page(FREE)
+        missing = [
+            label.rstrip(":")
+            for label, name in web.DEVICE_PROPERTIES + [
+                (label, name) for label, name, _ in web.IP_PROPERTIES]
+            if name in web.PAID_PROPERTIES
+            and name not in FREE["device"] + FREE["ip"]]
+        note = ExampleUtils.get_paid_key_note_html(missing, web.CONTACT_US)
+        self.assertEqual(1, page.count(note), page)
+        self.assertIsNotNone(CONTACT_LINK.fullmatch(web.CONTACT_US))
+
+    def test_the_web_page_with_the_paid_properties_shows_no_note(self):
+        page = web_page({
+            "device": [name for _, name in web.DEVICE_PROPERTIES],
+            "ip": [name for _, name, _ in web.IP_PROPERTIES]})
+        self.assertNotIn("paid Resource Key", page)
 
     def test_the_note_names_one_property_as_it(self):
         self.assertEqual(

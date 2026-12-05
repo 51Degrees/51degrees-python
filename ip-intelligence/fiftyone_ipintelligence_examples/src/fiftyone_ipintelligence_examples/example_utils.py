@@ -173,6 +173,20 @@ class ExampleUtils:
                 f"us about a paid one at {contact_us}")
 
     @staticmethod
+    def get_paid_key_note_html(missing, contact_us):
+        """!
+        The paid key note as HTML for a page, with the contact link as a
+        link, or an empty string when nothing is missing.
+        """
+
+        if not missing:
+            return ""
+        link = html.escape(contact_us)
+        return html.escape(
+            ExampleUtils.get_paid_key_note(missing, contact_us)).replace(
+                link, f'<a href="{link}">{link}</a>')
+
+    @staticmethod
     def get_data_file_path():
         """!
         The data file named in the environment, or None.

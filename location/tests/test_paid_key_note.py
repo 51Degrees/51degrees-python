@@ -58,7 +58,8 @@ EVIDENCE_KEYS = ["query.51D_Pos_latitude", "query.51D_Pos_longitude"]
 # Any resource key, as the stand-in does not check it.
 RESOURCE_KEY = "stand-in-key"
 
-# A contact link as rule 2 asks: exactly five parameters in this order.
+# A contact link as the UTM convention asks: exactly five parameters in
+# this order.
 CONTACT_LINK = re.compile(
     r"https://51degrees\.com/contact-us\?utm_source=code&utm_medium=example"
     r"&utm_campaign=51degrees-python&utm_content=([a-z0-9][a-z0-9._-]*)"
@@ -180,9 +181,8 @@ class LocationPaidKeyNoteTests(unittest.TestCase):
         page, module = web_page(WITHOUT_COUNTRY)
         self.assert_tagged(module.CONTACT_US, "web.py")
         link = html.escape(module.CONTACT_US)
-        note = html.escape(module.get_paid_key_note(
-            ["Country"], module.CONTACT_US)).replace(
-                link, f"<a href=\"{link}\">{link}</a>")
+        note = module.get_paid_key_note_html(["Country"], module.CONTACT_US)
+        self.assertIn(f"<a href=\"{link}\">{link}</a>", note)
         self.assertEqual(1, page.count(note), page)
         self.assertIn("Find out more", page)
 

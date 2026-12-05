@@ -55,7 +55,7 @@ if resource_key == "!!YOUR_RESOURCE_KEY!!":
     print(ExampleUtils.get_missing_resource_key_message())
     # The address stays on one line, because the campaign lint reads a
     # line at a time and a split address looks to it like a missing tag.
-    print("    To include the properties used in this example, go to "
+    print("    To include the free properties this example uses, go to "
           "https://51degrees.com/configure/bxXqZhLT?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-failuretomatch.py&utm_term=resource-key-required")
 else:
 

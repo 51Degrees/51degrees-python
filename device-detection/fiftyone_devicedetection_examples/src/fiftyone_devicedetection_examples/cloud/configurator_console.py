@@ -29,8 +29,11 @@ from fiftyone_devicedetection_examples.example_utils import ExampleUtils
 # does not return.
 CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-configurator_console.py&utm_term=paid-resource-key"
 
-# The properties that only a paid resource key returns.
-PAID_PROPERTIES = ["hardwarevendor", "hardwarename"]
+# The properties that only a paid resource key returns, as the name the
+# note gives and the property name.
+PAID_PROPERTIES = [
+    ("HardwareVendor", "hardwarevendor"),
+    ("HardwareName", "hardwarename")]
 
 # Where to go next, printed when the example ends.
 FIND_OUT_MORE = [
@@ -101,11 +104,11 @@ class ConfiguratorConsole():
         # The same for the properties only a paid resource key returns,
         # saying once what to do about any the key cannot return.
         missing = []
-        for property_name in PAID_PROPERTIES:
+        for label, property_name in PAID_PROPERTIES:
             output(f"device.{property_name}: " +
                 f"{ExampleUtils.get_human_readable(device, property_name)}")
             if ExampleUtils.needs_paid_key(device, property_name):
-                missing.append(property_name)
+                missing.append(label)
         if missing:
             output(ExampleUtils.get_paid_key_note(missing, CONTACT_US))
 
@@ -129,8 +132,8 @@ def main(argv):
             "cloud service is accessed using a 'ResourceKey'. " +
             "For more detail see " +
             "https://51degrees.com/documentation/_services__cloud__resource_keys.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-configurator_console.py&utm_term=resource-key-required. " +
-            "A resource key with the properties required by this " +
-            "example can be created for free at " +
+            "A resource key with the free properties this " +
+            "example uses can be created for free at " +
             "https://51degrees.com/configure/1QWJwHxl?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-configurator_console.py&utm_term=resource-key-required. " +
             "Once complete, populate the environment variable " +
             "mentioned at the start of this message with the key.")

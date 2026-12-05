@@ -133,7 +133,7 @@ def main(argv):
             "service is accessed using a 'ResourceKey'. For more information "
             "see "
             "https://51degrees.com/documentation/_services__cloud__resource_keys.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-getallproperties_console.py&utm_term=resource-key-required. "
-            "A resource key with the properties required by this example "
+            "A resource key with the free properties this example uses "
             "can be created for free at https://51degrees.com/configure/?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-getallproperties_console.py&utm_term=resource-key-required.")
 
     ExampleUtils.print_find_out_more(FIND_OUT_MORE)

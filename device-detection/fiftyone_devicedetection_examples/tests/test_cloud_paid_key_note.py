@@ -31,6 +31,7 @@ no network.
 """
 
 import ast
+import html
 import http.server
 import importlib.util
 import io
@@ -51,6 +52,10 @@ from fiftyone_pipeline_core.logger import Logger
 from fiftyone_devicedetection_examples.example_utils import ExampleUtils
 from fiftyone_devicedetection_examples.cloud import configurator_console
 from fiftyone_devicedetection_examples.cloud import gettingstarted_console
+from fiftyone_devicedetection_examples.cloud.gettingstarted_web import (
+    app as gettingstarted_web)
+from fiftyone_devicedetection_examples.cloud.useragentclienthints_web import (
+    app as useragentclienthints_web)
 
 # The failure to match example is a script that does its work when it is
 # imported, so it is only ever run, never imported.
@@ -70,6 +75,7 @@ FREE_PROPERTIES = {
 PAID_PROPERTIES = {
     "HardwareVendor": "String",
     "HardwareName": "Array",
+    "DeviceType": "String",
 }
 
 # The values the stand-in gives each property.
@@ -81,6 +87,7 @@ VALUES = {
     "browserversion": "10.1",
     "hardwarevendor": "Samsung",
     "hardwarename": ["Galaxy S9"],
+    "devicetype": "SmartPhone",
 }
 
 # Some of the evidence keys the cloud service accepts.
@@ -91,8 +98,9 @@ EVIDENCE_KEYS = [
 # Any resource key, as the stand-in does not check it.
 RESOURCE_KEY = "stand-in-key"
 
-# A contact link as rule 2 asks: exactly five parameters in this order, the
-# last two being lowercase slugs, the term at most 60 characters.
+# A contact link as the UTM convention asks: exactly five parameters in
+# this order, the last two being lowercase slugs, the term at most 60
+# characters.
 CONTACT_LINK = re.compile(
     r"https://51degrees\.com/contact-us\?utm_source=code&utm_medium=example"
     r"&utm_campaign=51degrees-python&utm_content=([a-z0-9][a-z0-9._-]*)"
@@ -212,7 +220,7 @@ EXAMPLES = [
     (gettingstarted_console.__name__, run_getting_started,
      ["Hardware Vendor", "Hardware Name"]),
     (configurator_console.__name__, run_configurator,
-     ["hardwarevendor", "hardwarename"]),
+     ["HardwareVendor", "HardwareName"]),
     (FAILURE_TO_MATCH, run_failure_to_match, ["HardwareVendor"]),
 ]
 
@@ -246,6 +254,67 @@ class PaidKeyNoteTests(unittest.TestCase):
                 output = run()
                 self.assertNotIn("paid Resource Key", output)
                 self.assertIn("Samsung", output)
+
+
+# Each web example's module and the class that builds its pipeline and app.
+WEB_EXAMPLES = [
+    (gettingstarted_web, gettingstarted_web.GettingStartedWeb),
+    (useragentclienthints_web,
+     useragentclienthints_web.UserAgentClientHintsWeb),
+]
+
+# The labels of the paid properties each web page shows.
+WEB_PAID_LABELS = ["Hardware Vendor", "Hardware Name", "Device Type"]
+
+# A User-Agent for the web pages to detect.
+USER_AGENT = (
+    "Mozilla/5.0 (Linux; Android 9; SAMSUNG SM-G960U) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) SamsungBrowser/10.1 Chrome/71.0.3578.99 Mobile "
+    "Safari/537.36")
+
+
+def web_page(example):
+    """Builds a web example's pipeline against the stand-in and returns its
+    page."""
+    example().build(RESOURCE_KEY, Logger(min_level="error"))
+    try:
+        page = example.app.test_client().get(
+            "/", headers={"User-Agent": USER_AGENT})
+        return page.get_data(as_text=True)
+    finally:
+        example.pipeline.close()
+
+
+class WebPaidKeyNoteTests(unittest.TestCase):
+
+    def test_each_contact_link_is_tagged_with_its_file(self):
+        for module, _ in WEB_EXAMPLES:
+            with self.subTest(module.__name__):
+                match = CONTACT_LINK.fullmatch(module.CONTACT_US)
+                self.assertIsNotNone(match, module.CONTACT_US)
+                folder = Path(module.__file__).parent.name
+                self.assertEqual(
+                    f"{CONTENT}{folder}-app.py", match.group(1))
+                self.assertEqual("paid-resource-key", match.group(2))
+
+    def test_a_key_without_the_paid_properties_shows_the_note_once(self):
+        for module, example in WEB_EXAMPLES:
+            with self.subTest(module.__name__), \
+                    stand_in_cloud(FREE_PROPERTIES):
+                page = web_page(example)
+                note = ExampleUtils.get_paid_key_note_html(
+                    WEB_PAID_LABELS, module.CONTACT_US)
+                self.assertEqual(1, page.count(note), page)
+                self.assertIn(f'<a href="{html.escape(module.CONTACT_US)}">',
+                              page)
+
+    def test_a_key_with_the_paid_properties_shows_no_note(self):
+        for module, example in WEB_EXAMPLES:
+            with self.subTest(module.__name__), stand_in_cloud(
+                    {**FREE_PROPERTIES, **PAID_PROPERTIES}):
+                page = web_page(example)
+                self.assertNotIn("paid Resource Key", page)
+                self.assertIn("Samsung", page)
 
 
 class FakeValue:

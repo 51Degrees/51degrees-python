@@ -54,11 +54,11 @@ from pathlib import Path
 
 try:
     # Imported as part of a package, as Flask does.
-    from .example_utils import get_paid_key_note, needs_paid_key
+    from .example_utils import get_paid_key_note_html, needs_paid_key
 except ImportError:
     # Run as a script, so the helper is read from the folder beside it.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from example_utils import get_paid_key_note, needs_paid_key  # pylint: disable=import-error
+    from example_utils import get_paid_key_note_html, needs_paid_key  # pylint: disable=import-error
 
 # Where to ask about a paid resource key, for the properties a free key
 # does not return.
@@ -93,10 +93,8 @@ def paid_key_note_html(location):
     when the key returns it."""
     if not needs_paid_key(location, "country"):
         return ""
-    note = html.escape(get_paid_key_note(["Country"], CONTACT_US))
-    link = html.escape(CONTACT_US)
     return ("<p id=paid-key-note>" +
-            note.replace(link, f"<a href=\"{link}\">{link}</a>") + "</p>")
+            get_paid_key_note_html(["Country"], CONTACT_US) + "</p>")
 
 
 def find_out_more_html():
@@ -123,7 +121,7 @@ if resource_key == "!!YOUR_RESOURCE_KEY!!":
     https://51degrees.com/configure?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=examples-cloud-web.py&utm_term=resource-key-required and set the
     _51DEGREES_RESOURCE_KEY environment variable to it, or paste it into the
     code in place of !!YOUR_RESOURCE_KEY!!.
-    To get a resource key with the properties used in this example go to https://51degrees.com/configure/GCrtGh1L?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=examples-cloud-web.py&utm_term=resource-key-required
+    To get a resource key set up for this example go to https://51degrees.com/configure/GCrtGh1L?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=examples-cloud-web.py&utm_term=resource-key-required
     """)
     print_find_out_more()
 else:

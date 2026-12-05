@@ -90,6 +90,10 @@ from `FodId.signature_status`. An `Owid` only ever comes from a successful
 parse or from an OWID `Creator` that signs one into being, so there is no
 way to hold an unsigned or partly built envelope.
 
+The offline example is the one exception. It imports `Crypto` and `Creator`
+from `fiftyone_pipeline_did._owid` only to sign a sample 51Did, because only
+the cloud issues real ones. A caller reading 51Dids does not need them.
+
 ## Usage
 
 ```python

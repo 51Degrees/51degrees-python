@@ -107,8 +107,9 @@ EVIDENCE_KEYS = [
 # Any resource key, as the stand-in does not check it.
 RESOURCE_KEY = "stand-in-key"
 
-# A contact link as rule 2 asks: exactly five parameters in this order, the
-# last two being lowercase slugs, the term at most 60 characters.
+# A contact link as the UTM convention asks: exactly five parameters in
+# this order, the last two being lowercase slugs, the term at most 60
+# characters.
 CONTACT_LINK = re.compile(
     r"https://51degrees\.com/contact-us\?utm_source=code&utm_medium=example"
     r"&utm_campaign=51degrees-python&utm_content=([a-z0-9][a-z0-9._-]*)"
@@ -281,6 +282,38 @@ class PaidKeyNoteTests(unittest.TestCase):
                 output = run()
                 self.assertNotIn("paid Resource Key", output)
                 self.assertNotIn("Traceback", output)
+
+
+def without(key, product, name):
+    """The properties of key without one of them."""
+    products = {section: dict(properties)
+                for section, properties in key.items()}
+    del products[product][name]
+    return products
+
+
+class FreePropertyMissingTests(unittest.TestCase):
+    """A key set up without a free property must not be told that the
+    property needs a paid key."""
+
+    def test_a_missing_free_property_is_not_named_in_the_note(self):
+        key = without(FREE, "ip", "RegisteredName")
+        for module, run, missing, shown in EXAMPLES[:2]:
+            with self.subTest(module.__name__), stand_in_cloud(key):
+                output = run()
+                self.assertEqual(
+                    1, output.count(shown(missing, module.CONTACT_US)),
+                    output)
+                note = output[output.index("paid Resource Key"):]
+                self.assertNotIn("RegisteredName", note)
+
+    def test_a_key_missing_only_a_free_property_gets_no_note(self):
+        key = without(merge(FREE, PAID), "ip", "RegisteredName")
+        for module, run, _, _ in EXAMPLES[:2]:
+            with self.subTest(module.__name__), stand_in_cloud(key):
+                output = run()
+                self.assertNotIn("paid Resource Key", output)
+                self.assertIn("RegisteredName", output)
 
 
 class PaidKeyHelperTests(unittest.TestCase):

@@ -25,6 +25,7 @@ Helpers shared by the examples, for reading their settings from the
 environment and for turning property values into text.
 """
 
+import html
 import os
 import sys
 
@@ -213,6 +214,20 @@ class ExampleUtils:
                      f"{', '.join(names)}. If yours is paid, add them")
         return (f"{start} on the configuration page. If it is free, contact "
                 f"us about a paid one at {contact_us}")
+
+    @staticmethod
+    def get_paid_key_note_html(missing, contact_us):
+        """!
+        The paid key note as HTML for a page, with the contact link as a
+        link, or an empty string when nothing is missing.
+        """
+
+        if not missing:
+            return ""
+        link = html.escape(contact_us)
+        return html.escape(
+            ExampleUtils.get_paid_key_note(missing, contact_us)).replace(
+                link, f'<a href="{link}">{link}</a>')
 
     @staticmethod
     def get_value_or_unknown(element_data, property_name, decimals=None):

@@ -38,10 +38,12 @@
 # To run this example you need a resource key or a licence key.
 #
 # A resource key carries the list of properties it returns. Create one
-# carrying device detection and IP intelligence properties for free at
+# carrying the free device detection and IP intelligence properties at
 # https://51degrees.com/configure?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-mixed-gettingstarted_console.py&utm_term=header
 # and set the _51DEGREES_RESOURCE_KEY environment variable to it, or pass it
-# as the first argument.
+# as the first argument. The hardware and IP location properties the
+# example shows need a paid resource key, and the example says so when the
+# key cannot return them.
 #
 # A licence key can be used on its own instead, by setting the
 # _51DEGREES_LICENSE_KEY environment variable to it. A licence key carries
@@ -159,6 +161,15 @@ class GettingStartedConsole():
         ("Time Zone Offset", "timezoneoffset"),
     ]
 
+    # The properties above that only a paid resource key returns. The free
+    # Lite data files have none of them. A free property that is missing
+    # shows its reason and gets no note.
+    PAID_PROPERTIES = {
+        "hardwarename", "hardwarevendor", "devicetype",
+        "country", "countrycode", "region", "state", "town", "latitude",
+        "longitude", "iprangestart", "iprangeend", "accuracyradiusmin",
+        "timezoneoffset"}
+
     # Where to ask about a paid resource key, for the properties a free key
     # does not return.
     CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-mixed-gettingstarted_console.py&utm_term=paid-resource-key"
@@ -259,12 +270,12 @@ class GettingStartedConsole():
         output("\n".join(message) + "\n")
         return missing
 
-    @staticmethod
-    def append_results(heading, element_data, properties, message):
+    @classmethod
+    def append_results(cls, heading, element_data, properties, message):
 
         """!
         Add the heading and each property's value to message, and return
-        the labels of the properties that the key cannot return.
+        the labels of the paid properties that the key cannot return.
         """
 
         message.append(heading)
@@ -273,7 +284,8 @@ class GettingStartedConsole():
         for label, property_name in properties:
             value = ExampleUtils.get_human_readable(element_data, property_name)
             message.append(f"\t{label}: {value}")
-            if ExampleUtils.needs_paid_key(element_data, property_name):
+            if property_name in cls.PAID_PROPERTIES and \
+                    ExampleUtils.needs_paid_key(element_data, property_name):
                 missing.append(label)
         return missing
 
@@ -324,7 +336,7 @@ def main(argv):
             "service is accessed using a resource key or a licence key. For "
             "more information see "
             "https://51degrees.com/documentation/_services__cloud__resource_keys.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-mixed-gettingstarted_console.py&utm_term=resource-key-required. "
-            "A resource key carrying the device detection and IP "
+            "A resource key carrying the free device detection and IP "
             "intelligence properties this example uses can be created for "
             "free at "
             "https://51degrees.com/configure?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-mixed-gettingstarted_console.py&utm_term=resource-key-required. "

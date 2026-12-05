@@ -78,7 +78,7 @@ if resource_key == "!!YOUR_RESOURCE_KEY!!":
     https://51degrees.com/configure?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=examples-cloud-gettingstarted.py&utm_term=resource-key-required and set the
     _51DEGREES_RESOURCE_KEY environment variable to it, or paste it into the
     code in place of !!YOUR_RESOURCE_KEY!!.
-    To get a resource key with the properties used in this example go to https://51degrees.com/configure/GCrtGh1L?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=examples-cloud-gettingstarted.py&utm_term=resource-key-required
+    To get a resource key set up for this example go to https://51degrees.com/configure/GCrtGh1L?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=examples-cloud-gettingstarted.py&utm_term=resource-key-required
     """)
 else:
 

@@ -92,6 +92,29 @@ from fiftyone_pipeline_core.web import (
 import os
 import sys
 
+# Where to ask about a paid resource key, for the properties a free key
+# does not return.
+CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-gettingstarted_web-app.py&utm_term=paid-resource-key"
+
+# The properties on the page that only a paid resource key returns, as
+# label and property name.
+PAID_PROPERTIES = [
+    ("Hardware Vendor", "hardwarevendor"),
+    ("Hardware Name", "hardwarename"),
+    ("Device Type", "devicetype"),
+]
+
+
+def get_paid_key_note_html(device):
+    """!
+    The paid key note for the page, naming the paid properties the key
+    cannot return, or an empty string when it returns them all.
+    """
+    missing = [label for label, name in PAID_PROPERTIES
+               if ExampleUtils.needs_paid_key(device, name)]
+    return ExampleUtils.get_paid_key_note_html(missing, CONTACT_US)
+
+
 # Where to go next, printed when the example ends. The page ends with the
 # same links, in templates/index.html.
 FIND_OUT_MORE = [
@@ -203,6 +226,7 @@ class GettingStartedWeb():
                 'index.html',
                 data=flowdata,
                 utils=ExampleUtils,
+                paid_key_note=get_paid_key_note_html(flowdata.device),
                 response=response))
 
             return response

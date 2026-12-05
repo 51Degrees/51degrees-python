@@ -22,6 +22,8 @@
 
 """Helpers the location cloud examples share."""
 
+import html
+
 # The cloud service gives a property the resource key is not entitled to
 # with no value and a reason that contains this.
 PAID_FEATURE = "paid feature"
@@ -58,3 +60,13 @@ def get_paid_key_note(missing, contact_us):
                  f"{', '.join(names)}. If yours is paid, add them")
     return (f"{start} on the configuration page. If it is free, contact us "
             f"about a paid one at {contact_us}")
+
+
+def get_paid_key_note_html(missing, contact_us):
+    """The paid key note as HTML for a page, with the contact link as a
+    link, or an empty string when nothing is missing."""
+    if not missing:
+        return ""
+    link = html.escape(contact_us)
+    return html.escape(get_paid_key_note(missing, contact_us)).replace(
+        link, f'<a href="{link}">{link}</a>')
