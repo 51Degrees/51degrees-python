@@ -41,15 +41,17 @@ try {
     python fiftyone_ipintelligence_examples/src/fiftyone_ipintelligence_examples/onpremise/performance_console.py --data_file "$assets/$dataFileName" --evidence_file "$assets/$evidenceFileName" --json_output $pwd/summary.json || $(throw "performance tests failed with $LASTEXITCODE")
 
     # The root step puts every product's figures in the one summary of the
-    # configuration, and Device Detection measures the same things, so these
-    # carry the product's name.
+    # configuration, beside Device Detection's detections, so these are
+    # written as lookups. Those are the names most languages graph IP
+    # Intelligence under, so the graph is
+    # perf-graph-<Name>-LookupsPerSecond-latest.png as theirs is.
     $Results = Get-Content $pwd/summary.json | ConvertFrom-Json
     @{
         HigherIsBetter = @{
-            IpIntelligence_DetectionsPerSecond = $Results.DetectionsPerSecond
+            LookupsPerSecond = $Results.DetectionsPerSecond
         };
         LowerIsBetter = @{
-            IpIntelligence_AvgMillisecsPerDetection = $Results.MsPerDetection
+            AvgMillisecsPerLookup = $Results.MsPerDetection
         }
     } | ConvertTo-Json | Out-File $perfSummary/results_$Name.json
 } finally {
