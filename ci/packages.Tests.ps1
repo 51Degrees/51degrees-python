@@ -317,12 +317,28 @@ Source = "https://github.com/51Degrees/51degrees-python"
 }
 
 Describe 'Get-BuildPlan' {
-    It 'is the release plan when a package is to be released' {
+    It 'is the release plan and every other package at its released version' {
         $script:Repo = New-Repo $script:AllFiles ($script:AllTags + 'ipi/4.5.0')
         Add-Commit $script:Repo @('pipeline/engines/a.py')
+        @(Get-ReleasePlan $script:Repo $script:Graph).Name |
+            Should -Be @('engines', 'dd', 'ipi')
         $plan = @(Get-BuildPlan $script:Repo $script:Graph)
-        $plan.Name | Should -Be @('engines', 'dd', 'ipi')
+        $plan.Name | Should -Be @('core', 'did', 'engines', 'location', 'dd', 'ipi')
         ($plan | Where-Object Name -eq 'engines').Version | Should -Be '4.5.39'
+        ($plan | Where-Object Name -eq 'core').Version | Should -Be '4.5.38'
+        ($plan | Where-Object Name -eq 'core').Reason |
+            Should -Be 'already released, built for the tests'
+        ($plan | Where-Object Name -eq 'location').Version | Should -Be '4.5.4'
+    }
+
+    It 'builds every package when only one is to be released' {
+        $script:Repo = New-Repo $script:AllFiles ($script:AllTags + 'ipi/4.5.0')
+        Add-Commit $script:Repo @('location/a.py')
+        @(Get-ReleasePlan $script:Repo $script:Graph).Name | Should -Be @('location')
+        $plan = @(Get-BuildPlan $script:Repo $script:Graph)
+        $plan.Count | Should -Be 6
+        ($plan | Where-Object Name -eq 'location').Version | Should -Be '4.5.5'
+        ($plan | Where-Object Name -eq 'dd').Version | Should -Be '4.5.96'
     }
 
     It 'builds every published package at its released version when nothing changed' {
@@ -343,6 +359,44 @@ Describe 'Get-BuildPlan' {
         git -C $script:Repo tag 'dd/4.5.97'
         ($plan = @(Get-BuildPlan $script:Repo $script:Graph)).Count | Should -Be 6
         ($plan | Where-Object Name -eq 'dd').Version | Should -Be '4.5.97'
+    }
+}
+
+Describe 'Get-UnplannedDistributions' {
+    BeforeAll {
+        $script:Dir = Join-Path $TestDrive 'package'
+        New-Item -ItemType Directory -Path $script:Dir -Force | Out-Null
+        @(
+            'fiftyone_pipeline_did-4.6.3.tar.gz',
+            'fiftyone_pipeline_did-4.6.3-py3-none-any.whl',
+            'fiftyone_pipeline_core-4.6.2.tar.gz',
+            'fiftyone_pipeline_core-4.6.2-py3-none-any.whl',
+            'fiftyone_pipeline_did-4.6.2.tar.gz',
+            'fiftyone_pipeline_did_extra-4.6.3.tar.gz',
+            'fiftyone_pipeline_did-4.6.30.tar.gz',
+            'fiftyone_pipeline_did-4.6.3-1-py3-none-any.whl',
+            'pre-publish-requirements.txt',
+            'fiftyone_devicedetection-4.6.3.tar.gz'
+        ) | ForEach-Object { New-Item -ItemType File -Path (Join-Path $script:Dir $_) | Out-Null }
+    }
+
+    It 'gives every file that is not a planned package at its planned version' {
+        $plan = @(
+            [pscustomobject]@{ Name = 'fiftyone_pipeline_did'; Version = '4.6.3' },
+            [pscustomobject]@{ Name = 'fiftyone-devicedetection'; Version = '4.6.3' }
+        )
+        @(Get-UnplannedDistributions $script:Dir $plan).Name | Sort-Object |
+            Should -Be (@(
+                'fiftyone_pipeline_core-4.6.2-py3-none-any.whl',
+                'fiftyone_pipeline_core-4.6.2.tar.gz',
+                'fiftyone_pipeline_did-4.6.2.tar.gz',
+                'fiftyone_pipeline_did-4.6.30.tar.gz',
+                'fiftyone_pipeline_did_extra-4.6.3.tar.gz',
+                'pre-publish-requirements.txt') | Sort-Object)
+    }
+
+    It 'gives every file when nothing is planned' {
+        @(Get-UnplannedDistributions $script:Dir @()).Count | Should -Be 10
     }
 }
 
