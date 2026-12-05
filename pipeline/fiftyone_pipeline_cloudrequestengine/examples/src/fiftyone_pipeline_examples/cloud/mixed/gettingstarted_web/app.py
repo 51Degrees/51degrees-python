@@ -36,10 +36,13 @@
 # To run this example you need a resource key or a licence key.
 #
 # A resource key carries the list of properties it returns. Create one
-# carrying device detection and IP intelligence properties for free at
+# carrying the free device detection and IP intelligence properties at
 # https://51degrees.com/configure?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-mixed-gettingstarted_web-app.py&utm_term=header
 # and set the _51DEGREES_RESOURCE_KEY environment variable to it, or pass it
-# as the first argument.
+# as the first argument. The hardware and IP location properties and the
+# translated country list the page shows need a paid resource key. The page
+# names the hardware and location properties the key cannot return, and
+# shows no country list without it.
 #
 # A licence key can be used on its own instead, by setting the
 # _51DEGREES_LICENSE_KEY environment variable to it. A licence key carries
@@ -150,6 +153,19 @@ WEIGHTED_IP_PROPERTIES = [
 # the second.
 COUNTRY_CODES_PROPERTY = "countrycodesgeographicalall"
 COUNTRY_NAMES_PROPERTY = "countrynamesgeographicalalltranslated"
+
+# The properties above that only a paid resource key returns. The free
+# Lite data files have none of them. The page names any the key cannot
+# return in the paid key note.
+PAID_PROPERTIES = {
+    "hardwarevendor", "hardwarename", "devicetype",
+    "iprangestart", "iprangeend", "country", "countrycode", "countrycode3",
+    "region", "state", "town", "latitude", "longitude", "areas",
+    "accuracyradiusmin", "timezoneoffset"}
+
+# Where to ask about a paid resource key, for the properties a free key
+# does not return.
+CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-mixed-gettingstarted_web-app.py&utm_term=paid-resource-key"
 
 # Evidence values longer than this are shortened on the page.
 EVIDENCE_DISPLAY_LENGTH = 100
@@ -363,8 +379,21 @@ def page_model(flowdata):
     ip_rows.append(ip_row(
         "Countries (geographical):", options=country_options(countries)))
 
+    # Name the paid properties the key cannot return, once, under the
+    # tables.
+    missing = [
+        label.rstrip(":")
+        for element_data, properties in (
+            (device, DEVICE_PROPERTIES),
+            (ip, [(label, name) for label, name, _ in IP_PROPERTIES]))
+        for label, name in properties
+        if name in PAID_PROPERTIES and
+        ExampleUtils.needs_paid_key(element_data, name)]
+
     return {
         "device_message": device_message,
+        "paid_key_note": ExampleUtils.get_paid_key_note_html(
+            missing, CONTACT_US),
         "device_rows": [
             (label, ExampleUtils.get_value_or_unknown(device, name))
             for label, name in DEVICE_PROPERTIES],
@@ -469,7 +498,7 @@ def main(argv):
             "service is accessed using a resource key or a licence key. For "
             "more information see "
             "https://51degrees.com/documentation/_services__cloud__resource_keys.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-mixed-gettingstarted_web-app.py&utm_term=resource-key-required. "
-            "A resource key carrying the device detection and IP "
+            "A resource key carrying the free device detection and IP "
             "intelligence properties this example uses can be created for "
             "free at "
             "https://51degrees.com/configure?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-mixed-gettingstarted_web-app.py&utm_term=resource-key-required. "

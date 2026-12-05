@@ -121,6 +121,10 @@
             </div>
         </div>
 
+        {% if paid_key_note %}
+        <div class="c-eg-message"><p class="c-eg-message__text">{{ paid_key_note|safe }}</p></div>
+        {% endif %}
+
         <details class="c-eg-details">
             <summary>Evidence used</summary>
             <p class="c-eg-page__lead">Evidence collected from the current request</p>

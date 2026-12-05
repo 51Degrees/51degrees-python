@@ -40,6 +40,20 @@ from fiftyone_location.location_pipelinebuilder import LocationPipelineBuilder
 # and paste it into the code, replacing !!YOUR_RESOURCE_KEY!! below.
 # Alternatively, add a _51DEGREES_RESOURCE_KEY environment variable.
 import os
+import sys
+from pathlib import Path
+
+try:
+    # Imported as part of a package, as the tests do.
+    from .example_utils import get_paid_key_note, needs_paid_key
+except ImportError:
+    # Run as a script, so the helper is read from the folder beside it.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from example_utils import get_paid_key_note, needs_paid_key  # pylint: disable=import-error
+
+# Where to ask about a paid resource key, for the properties a free key
+# does not return.
+CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=examples-cloud-gettingstarted.py&utm_term=paid-resource-key"
 
 # Where to go next, printed when the example ends.
 FIND_OUT_MORE = [
@@ -64,7 +78,7 @@ if resource_key == "!!YOUR_RESOURCE_KEY!!":
     https://51degrees.com/configure?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=examples-cloud-gettingstarted.py&utm_term=resource-key-required and set the
     _51DEGREES_RESOURCE_KEY environment variable to it, or paste it into the
     code in place of !!YOUR_RESOURCE_KEY!!.
-    To get a resource key with the properties used in this example go to https://51degrees.com/configure/GCrtGh1L?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=examples-cloud-gettingstarted.py&utm_term=resource-key-required
+    To get a resource key set up for this example go to https://51degrees.com/configure/GCrtGh1L?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=examples-cloud-gettingstarted.py&utm_term=resource-key-required
     """)
 else:
 
@@ -88,7 +102,10 @@ else:
     flow_data.process()
 
     print("What country is at coordinates:" + longitude + ", " + latitude + "?")
-    if flow_data.location.country.has_value():
+    if needs_paid_key(flow_data.location, "country"):
+        # The resource key in use cannot return the country.
+        print(get_paid_key_note(["Country"], CONTACT_US))
+    elif flow_data.location.country.has_value():
         print(flow_data.location.country.value())
     else:
         print(flow_data.location.country.no_value_message())

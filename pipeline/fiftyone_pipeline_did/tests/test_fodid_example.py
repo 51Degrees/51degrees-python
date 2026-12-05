@@ -25,9 +25,11 @@ sample 51Did, reads it back and signs it again. It needs no network."""
 
 import importlib.util
 import io
+import sys
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "fodid_example.py"
 
@@ -70,6 +72,17 @@ class FodIdExampleTests(unittest.TestCase):
         self.assertEqual("True", field(output, "Verifies"))
         self.assertEqual("False", field(output, "Same envelope (base64)"))
         self.assertEqual("True", field(output, "Same match key"))
+
+    def test_runs_without_the_owid_package(self):
+        # The published package carries OWID only as its private module
+        # fiftyone_pipeline_did._owid, so the example must not need the
+        # owid package that the tests install from the submodule.
+        with mock.patch.dict(sys.modules, {"owid": None}):
+            example = load_example()
+            printed = io.StringIO()
+            with redirect_stdout(printed):
+                example.run()
+        self.assertEqual("True", field(printed.getvalue(), "Verifies"))
 
 
 if __name__ == "__main__":
