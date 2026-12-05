@@ -35,4 +35,6 @@ jobs:
       full-matrix: ${{ inputs.full-matrix || false }}
       fail-fast: false
       build-without-pull-requests: false
+      # Compared with the history Nightly Performance records for rc.
+      performance-branch: rc
     secrets: inherit
