@@ -35,7 +35,7 @@ on:
   # writing the Terms byte. The six 51Did packages are
   # staggered ten minutes apart so they do not all ask the cloud at once.
   schedule:
-    - cron: '30 5 * * *'
+    - cron: '40 5 * * *'
   pull_request:
     branches: [main, rc]
     paths:
@@ -87,9 +87,12 @@ jobs:
           # DidClient reads.
           _51DEGREES_CLOUD_ENDPOINT: ${{ vars.CLOUD_STAGING_ENDPOINT }}
         # The tests skip without a key, so the run fails here instead,
-        # naming each empty name. A secret or variable that does not exist
-        # reaches the step as an empty value. -rs lists any test that
-        # skipped, and none should.
+        # naming each empty name, unless it is a pull request from a fork,
+        # which gets no secrets and passes with a warning. A secret or
+        # variable that does not exist reaches the step as an empty value.
+        # -rs lists any test that skipped, and the run fails when no test
+        # passed, because a cloud test that passes without calling the cloud
+        # has proved nothing.
         shell: pwsh
         run: |
           $names = [ordered]@{
@@ -98,11 +101,29 @@ jobs:
             _51DEGREES_CLOUD_ENDPOINT = 'CLOUD_STAGING_ENDPOINT organization variable'
           }
           $missing = @($names.Keys | Where-Object { -not [Environment]::GetEnvironmentVariable($_) })
+          if ($missing -and '${{ github.event.pull_request.head.repo.fork == true }}' -eq 'true') {
+            Write-Host ('::warning title=No keys::A fork has no secrets, so ' +
+              'the cloud 51Did tests did not run.')
+            exit 0
+          }
           foreach ($name in $missing) {
             Write-Host "::error::$name is not set. It comes from the $($names[$name])."
           }
           if ($missing) { exit 1 }
-          tox -- tests/test_did_client_live.py -v -rs
+          $report = Join-Path '${{ runner.temp }}' 'test_did_client_live.xml'
+          tox -- tests/test_did_client_live.py -v -rs "--junit-xml=$report"
+          $failed = $LASTEXITCODE -ne 0
+          $suite = if (Test-Path $report) {
+            ([xml](Get-Content -Raw $report)).SelectSingleNode('//testsuite') }
+          foreach ($case in @(if ($suite) { $suite.SelectNodes('testcase[skipped]') })) {
+            Write-Host "::warning::$($case.name) skipped."
+          }
+          if (-not $suite -or
+              [int]$suite.tests - [int]$suite.skipped - [int]$suite.failures - [int]$suite.errors -le 0) {
+            Write-Host '::error::No test in tests/test_did_client_live.py passed.'
+            $failed = $true
+          }
+          if ($failed) { exit 1 }
       - name: Cloud 51Did tier test with the Basic key
         if: ${{ !cancelled() }}
         env:
@@ -115,8 +136,26 @@ jobs:
             _51DEGREES_CLOUD_ENDPOINT = 'CLOUD_STAGING_ENDPOINT organization variable'
           }
           $missing = @($names.Keys | Where-Object { -not [Environment]::GetEnvironmentVariable($_) })
+          if ($missing -and '${{ github.event.pull_request.head.repo.fork == true }}' -eq 'true') {
+            Write-Host ('::warning title=No keys::A fork has no secrets, so ' +
+              'the cloud 51Did tests did not run.')
+            exit 0
+          }
           foreach ($name in $missing) {
             Write-Host "::error::$name is not set. It comes from the $($names[$name])."
           }
           if ($missing) { exit 1 }
-          tox -- tests/test_did_tier_live.py -v -rs
+          $report = Join-Path '${{ runner.temp }}' 'test_did_tier_live.xml'
+          tox -- tests/test_did_tier_live.py -v -rs "--junit-xml=$report"
+          $failed = $LASTEXITCODE -ne 0
+          $suite = if (Test-Path $report) {
+            ([xml](Get-Content -Raw $report)).SelectSingleNode('//testsuite') }
+          foreach ($case in @(if ($suite) { $suite.SelectNodes('testcase[skipped]') })) {
+            Write-Host "::warning::$($case.name) skipped."
+          }
+          if (-not $suite -or
+              [int]$suite.tests - [int]$suite.skipped - [int]$suite.failures - [int]$suite.errors -le 0) {
+            Write-Host '::error::No test in tests/test_did_tier_live.py passed.'
+            $failed = $true
+          }
+          if ($failed) { exit 1 }
