@@ -246,15 +246,17 @@ def main(argv):
     # Configure a logger to output to the console.
     logger = Logger(min_level="info")
 
+    # A missing file is printed plainly, as the performance example does,
+    # rather than logged, as the logger escapes the backslashes of a
+    # Windows path.
     if data_file is None:
-        logger.log("error",
-            "Failed to find a device detection data file. Make sure the " +
-            "data submodule is there, by running " +
-            "`git submodule update --init --recursive`, and run this " +
-            "example again to download the file.")
+        print("Failed to find a device detection data file. Make sure the "
+              "data submodule is there, by running "
+              "`git submodule update --init --recursive`, and run this "
+              "example again to download the file.")
     if evidence_file is None:
         # The file could not be found or downloaded, so say where it goes.
-        logger.log("error", ExampleUtils.get_missing_evidence_file_message(
+        print(ExampleUtils.get_missing_evidence_file_message(
             EVIDENCE_FILE_NAME, "as the second argument"))
     if data_file is not None and evidence_file is not None:
         # Finally, get the location for the output file. Use the same
