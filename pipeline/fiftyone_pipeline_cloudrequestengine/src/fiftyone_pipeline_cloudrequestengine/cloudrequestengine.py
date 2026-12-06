@@ -85,6 +85,60 @@ def _properties(answer, data_key, name):
                     yield value
 
 
+def _browser_tests(answer, accessible):
+
+    """!
+    The value of every browserderived Property in a response that may be a
+    JavaScript Property, told the way the .NET package tells one. A
+    Property counts in any of three cases:
+
+    - the response's javascriptProperties lists it as browserderived and
+      its name joined by a dot, compared in any case
+    - the accessible Properties give it the JavaScript type, also compared
+      in any case
+    - the accessible Properties give it no type at all
+
+    A Property is left out only where they type it as something else and
+    the list does not have it, so the rule can only refuse to cache. The
+    members that give null reasons are not Properties.
+
+    @type answer: dict
+    @param answer: the response's JSON, read as an object
+    @type accessible: dict
+    @param accessible: the accessible Properties by product data key, or
+    None while they are not known
+    """
+
+    listed = None
+    for key, value in answer.items():
+        if str(key).lower() == Constants.JAVASCRIPT_PROPERTIES_MEMBER:
+            if isinstance(value, list):
+                listed = {str(entry).lower() for entry in value
+                          if isinstance(entry, str)}
+    types = {}
+    for key, product in (accessible or {}).items():
+        if str(key).lower() == Constants.BROWSER_TESTS_DATA_KEY \
+                and isinstance(product, dict):
+            for name, meta in product.items():
+                value_type = meta.get("type") if isinstance(meta, dict) \
+                    else None
+                if value_type:
+                    types[str(name).lower()] = str(value_type).lower()
+    for key, section in answer.items():
+        if str(key).lower() != Constants.BROWSER_TESTS_DATA_KEY \
+                or not isinstance(section, dict):
+            continue
+        for member, value in section.items():
+            name = str(member).lower()
+            if name.endswith("nullreason"):
+                continue
+            value_type = types.get(name)
+            if (listed is not None and
+                    Constants.BROWSER_TESTS_DATA_KEY + "." + name in listed) \
+                    or value_type in (None, "javascript"):
+                yield value
+
+
 def _takes_timeout(client):
 
     """!
@@ -1039,8 +1093,8 @@ class CloudRequestEngine(Engine):
         - A sealed Human Confidence result, being a HumanConfidence under
           derived that humanconfidence.is_sealed_value finds sealed.
           HumanConfidenceSource plays no part.
-        - The browser tests' script, being a BrowserTestsJavaScript under
-          browserderived that is not blank.
+        - A browser test, being a JavaScript Property of browserderived
+          that is not blank, told as _browser_tests tells one.
 
         A request made for one visitor never reaches the cache, as process
         and bypasses_cache say. A response that cannot be read as a JSON
@@ -1069,9 +1123,8 @@ class CloudRequestEngine(Engine):
                    Constants.HUMAN_CONFIDENCE_PROPERTY)):
             return False
         return all(humanconfidence.is_blank(value)
-                   for value in _properties(
-                       answer, Constants.BROWSER_TESTS_DATA_KEY,
-                       Constants.BROWSER_TESTS_PROPERTY))
+                   for value in _browser_tests(
+                       answer, self.known_flow_element_properties()))
 
     def report_properties_not_covered(self, result):
 

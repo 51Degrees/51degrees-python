@@ -162,13 +162,14 @@ class Constants:
 
     # The members of a response that hold a value made for one visitor,
     # compared in any case. See CloudRequestEngine.is_cacheable. A 51Did is
-    # a top-level member. HumanConfidence and the browser tests' script are
-    # properties under the data key of the element that gives them.
+    # a top-level member. HumanConfidence is a property under derived. The
+    # browser tests are the JavaScript Properties of browserderived, and
+    # the response's javascriptProperties member lists them.
     DID_MEMBER = "fodid"
     HUMAN_CONFIDENCE_DATA_KEY = "derived"
     HUMAN_CONFIDENCE_PROPERTY = "humanconfidence"
     BROWSER_TESTS_DATA_KEY = "browserderived"
-    BROWSER_TESTS_PROPERTY = "browsertestsjavascript"
+    JAVASCRIPT_PROPERTIES_MEMBER = "javascriptproperties"
 
     # Takes the place of the licence key in every message the engine
     # builds, and of the sealed result and the transaction in a message made
