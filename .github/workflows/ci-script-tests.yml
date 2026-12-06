@@ -13,6 +13,10 @@ on:
       - 'ci/**'
       - '*/ci/**'
       - '**/tox.ini'
+      # ci/update-packages.Tests.ps1 fails on a version pinned in these.
+      - '**/requirements*.txt'
+      - '**/setup.py'
+      - '**/pyproject.toml'
       - 'pipeline/fiftyone_pipeline_cloudrequestengine/**/tests/**'
       - 'pipeline/fiftyone_pipeline_did/tests/**'
       - '.github/workflows/**'
@@ -24,6 +28,10 @@ on:
       - 'ci/**'
       - '*/ci/**'
       - '**/tox.ini'
+      # ci/update-packages.Tests.ps1 fails on a version pinned in these.
+      - '**/requirements*.txt'
+      - '**/setup.py'
+      - '**/pyproject.toml'
       - 'pipeline/fiftyone_pipeline_cloudrequestengine/**/tests/**'
       - 'pipeline/fiftyone_pipeline_did/tests/**'
       - '.github/workflows/**'
