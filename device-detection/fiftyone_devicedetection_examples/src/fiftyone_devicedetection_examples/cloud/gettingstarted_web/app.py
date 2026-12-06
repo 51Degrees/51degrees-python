@@ -92,6 +92,41 @@ from fiftyone_pipeline_core.web import (
 import os
 import sys
 
+# Where to ask about a paid resource key, for the properties a free key
+# does not return.
+CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-gettingstarted_web-app.py&utm_term=paid-resource-key"
+
+# The properties the page shows, as label and property name, in the order
+# of the table in templates/index.html. Whether a property needs a paid
+# resource key is not decided here. The key is asked for each one, and any
+# it cannot return is named in the note under the table, so the page is
+# right for a free key and for a paid one.
+DISPLAY_PROPERTIES = [
+    ("Hardware Vendor", "hardwarevendor"),
+    ("Hardware Name", "hardwarename"),
+    ("Device Type", "devicetype"),
+    ("Platform Vendor", "platformvendor"),
+    ("Platform Name", "platformname"),
+    ("Platform Version", "platformversion"),
+    ("Browser Vendor", "browservendor"),
+    ("Browser Name", "browsername"),
+    ("Browser Version", "browserversion"),
+    ("Screen width (pixels)", "screenpixelswidth"),
+    ("Screen height (pixels)", "screenpixelsheight"),
+    ("Device Id", "deviceid"),
+]
+
+
+def get_paid_key_note_html(device):
+    """!
+    The paid key note for the page, naming the properties the key cannot
+    return, or an empty string when it returns them all.
+    """
+    missing = [label for label, name in DISPLAY_PROPERTIES
+               if ExampleUtils.needs_paid_key(device, name)]
+    return ExampleUtils.get_paid_key_note_html(missing, CONTACT_US)
+
+
 # Where to go next, printed when the example ends. The page ends with the
 # same links, in templates/index.html.
 FIND_OUT_MORE = [
@@ -134,9 +169,19 @@ class GettingStartedWeb():
         if cloud_endpoint:
             pipeline_settings["cloud_endpoint"] = cloud_endpoint
 
-        GettingStartedWeb.pipeline = DeviceDetectionCloudPipelineBuilder(
-            **pipeline_settings).add_logger(logger).build()
-        
+        builder = DeviceDetectionCloudPipelineBuilder(**pipeline_settings)
+
+        # The builder adds the browserderived engine, which this page leaves
+        # out. The browser tests count as done only once the page holds a
+        # sealed HumanConfidence, and the package never sends that to the
+        # page. With the browserderived engine, the client script would run
+        # them again and call the JSON endpoint on every page view.
+        builder.flow_elements = [
+            element for element in builder.flow_elements
+            if element.datakey != "browserderived"]
+
+        GettingStartedWeb.pipeline = builder.add_logger(logger).build()
+
         return self
 
     def run(self):
@@ -203,6 +248,7 @@ class GettingStartedWeb():
                 'index.html',
                 data=flowdata,
                 utils=ExampleUtils,
+                paid_key_note=get_paid_key_note_html(flowdata.device),
                 response=response))
 
             return response
@@ -225,8 +271,8 @@ def main(argv):
             "cloud service is accessed using a 'ResourceKey'. " +
             "For more detail see " +
             "https://51degrees.com/documentation/_services__cloud__resource_keys.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-gettingstarted_web-app.py&utm_term=resource-key-required. " +
-            "A resource key with the properties required by this " +
-            "example can be created for free at " +
+            "A resource key with the free properties this example uses " +
+            "can be created for free at " +
             "https://51degrees.com/configure/g3gMZdPY?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-gettingstarted_web-app.py&utm_term=resource-key-required. " +
             "Once complete, populated the environment variable " +
             "mentioned at the start of this message with the key.")
