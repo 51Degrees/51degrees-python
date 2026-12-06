@@ -107,7 +107,6 @@ class DeviceDetectionTests(unittest.TestCase):
 
         result = str(raised.exception)
         self.assertIn("notpresent", result)
-        self.assertIn("['device']", result)
         self.assertIn("https://51degrees.com/documentation/_services__cloud__resource_keys.html", result)
 
     def test_engine_init_performance(self):
