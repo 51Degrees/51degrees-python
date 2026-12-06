@@ -76,8 +76,10 @@ submodule stays where it is and the same script puts the copy in place.
 Run `pwsh ./setup.ps1` from the repository root, or
 `git submodule update --init --recursive` followed by
 `pwsh ./ci/copy-owid-source.ps1`, before building or running the tests. The
-tests and examples import OWID from the submodule under its own name, `owid`,
-which is how they build signed envelopes to test against.
+tests import OWID from the submodule under its own name, `owid`, which is how
+they build signed envelopes to test against. The example imports it from the
+package's own copy, `fiftyone_pipeline_did._owid`, so it runs with only the
+published package installed.
 
 The OWID types the public API refers to are re-exported from the package
 itself, so a caller never has to reach into the private module. Catch
@@ -87,6 +89,10 @@ raising readers, use `fiftyone_pipeline_did.Owid` for the envelope that
 from `FodId.signature_status`. An `Owid` only ever comes from a successful
 parse or from an OWID `Creator` that signs one into being, so there is no
 way to hold an unsigned or partly built envelope.
+
+The offline example is the one exception. It imports `Crypto` and `Creator`
+from `fiftyone_pipeline_did._owid` only to sign a sample 51Did, because only
+the cloud issues real ones. A caller reading 51Dids does not need them.
 
 ## Usage
 
@@ -646,12 +652,11 @@ from fiftyone_pipeline_did import (
 
 client = HumanConfidenceClient(license_key)   # endpoint as for DidClient
 redeemed = await client.redeem(sealed_result, transaction)
-redeemed.status                   # RedeemStatus, as for DidClient.redeem
-redeemed.human_confidence         # HumanConfidenceValue HIGH, MEDIUM or
-                                  #   LOW. MEDIUM wherever status isn't
-                                  #   SUCCESS
-redeemed.human_confidence_source  # HumanConfidenceSource PASSIVE or
-                                  #   ACTIVE on SUCCESS, None otherwise
+redeemed.status                   # RedeemStatus, as for DidClient.redeem.
+                                  #   Where it isn't SUCCESS the value is
+                                  #   MEDIUM and the source is None
+redeemed.human_confidence         # HumanConfidenceValue HIGH, MEDIUM or LOW
+redeemed.human_confidence_source  # HumanConfidenceSource PASSIVE or ACTIVE
 ```
 
 A 503 is `UNCONFIRMED` whatever its body, and a 200 whose body isn't a
