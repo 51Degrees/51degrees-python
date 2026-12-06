@@ -55,11 +55,18 @@ IMPORTED_NAMES = (
      "4.5.44",
      "fiftyone_pipeline_core.elementdata_pool",
      "ElementDataPool"),
+    ("device-detection/fiftyone_devicedetection_cloud",
+     "fiftyone_pipeline_cloudrequestengine",
+     "4.6.3",
+     "fiftyone_pipeline_cloudrequestengine.browserderived",
+     "BrowserDerivedCloud"),
 )
 
 # Where each package that holds one of the names above keeps its source.
 PACKAGE_FOLDERS = {
     "fiftyone_pipeline_core": "pipeline/fiftyone_pipeline_core",
+    "fiftyone_pipeline_cloudrequestengine":
+        "pipeline/fiftyone_pipeline_cloudrequestengine",
 }
 
 # A requirement that gives a minimum version, as setup.py writes one.

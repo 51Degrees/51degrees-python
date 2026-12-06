@@ -65,7 +65,7 @@ setuptools.setup(
     python_requires=">=3.10",
     packages=["fiftyone_devicedetection"],
     package_dir={"": "src"},
-    install_requires=["fiftyone_devicedetection_shared", "fiftyone_devicedetection_cloud", "fiftyone_devicedetection_onpremise"],
+    install_requires=["fiftyone_devicedetection_shared", "fiftyone_devicedetection_cloud>=4.6.3", "fiftyone_devicedetection_onpremise"],
     license="EUPL-1.2",
     classifiers=[
         "Development Status :: 5 - Production/Stable",
