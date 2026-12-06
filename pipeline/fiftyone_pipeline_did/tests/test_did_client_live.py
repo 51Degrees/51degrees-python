@@ -109,14 +109,26 @@ def member(parent, name):
 def waits_for_browser_tests(answer):
     """Whether the call requested HumanConfidence, being one whose
     ``derived`` member holds it with a value or without, and was handed the
-    browser tests as a non-empty ``browserderived.BrowserTestsJavaScript``.
-    Only then does the cloud hold the 51Did back."""
+    browser tests. Only then does the cloud hold the 51Did back. The browser
+    tests are the non-empty Properties of ``browserderived`` that the
+    answer's ``javascriptProperties`` lists, in any letter case. Where the
+    answer has no ``javascriptProperties``, any non-empty Property counts.
+    No browser test is named here."""
     derived = member(answer, "derived")
     requested = isinstance(derived, dict) and any(
         key.lower() == "humanconfidence" for key in derived)
-    script = member(member(answer, "browserderived"),
-                    "browsertestsjavascript")
-    return requested and isinstance(script, str) and bool(script.strip())
+    listed = member(answer, "javascriptproperties")
+    if isinstance(listed, list):
+        listed = {str(entry).lower() for entry in listed}
+    else:
+        listed = None
+    tests = member(answer, "browserderived")
+    handed = isinstance(tests, dict) and any(
+        isinstance(value, str) and value.strip()
+        and not key.lower().endswith("nullreason")
+        and (listed is None or "browserderived." + key.lower() in listed)
+        for key, value in tests.items())
+    return requested and handed
 
 
 def no_creator_context(endpoint, detail):

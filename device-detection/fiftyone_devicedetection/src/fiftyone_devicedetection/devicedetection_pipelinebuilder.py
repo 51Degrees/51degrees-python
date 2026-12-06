@@ -22,6 +22,7 @@
 
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import CloudRequestEngine
+from fiftyone_pipeline_cloudrequestengine.browserderived import BrowserDerivedCloud
 from fiftyone_devicedetection_cloud.devicedetection_cloud import DeviceDetectionCloud
 from fiftyone_devicedetection_onpremise.devicedetection_onpremise import DeviceDetectionOnPremise
 from fiftyone_devicedetection_shared.utils import merge_two_dicts
@@ -169,6 +170,10 @@ class DeviceDetectionPipelineBuilder(PipelineBuilder):
                 request_engine.set_cache(settings["cache"])
 
             self.add(request_engine)
+            # browserderived carries the browser tests that come with
+            # HumanConfidence. They are JavaScript properties, which the
+            # client script runs.
+            self.add(BrowserDerivedCloud())
             device = DeviceDetectionCloud()
 
         self.add(device)

@@ -34,6 +34,8 @@ import os
 import pkgutil
 
 import fiftyone_pipeline_cloudrequestengine
+from fiftyone_pipeline_cloudrequestengine.browserderived import \
+    BrowserDerivedCloud
 from fiftyone_pipeline_cloudrequestengine.cloudengine import CloudEngine
 from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import \
     CloudRequestEngine
@@ -118,7 +120,7 @@ class FinishedWritesTests(CloudRequestEngineTestsBase):
         engine = CloudEngine()
         engine.datakey = "device"
         pipeline = PipelineBuilder().add(cloud).add(engine) \
-            .add(DerivedCloud()).build()
+            .add(BrowserDerivedCloud()).add(DerivedCloud()).build()
         # With and without a sealed result, as DerivedCloud writes its own
         # values on a request that carries one.
         for sealed in (None, "a-sealed-result"):
@@ -130,8 +132,10 @@ class FinishedWritesTests(CloudRequestEngineTestsBase):
             self.assert_writes_fail(flowdata, "cloud")
             self.assert_writes_fail(flowdata, "device")
             self.assert_writes_fail(flowdata, "derived")
+            self.assert_writes_fail(flowdata, "browserderived")
         self.assertEqual(
-            {CloudEngine, CloudRequestEngine, DerivedCloud},
+            {BrowserDerivedCloud, CloudEngine, CloudRequestEngine,
+             DerivedCloud},
             defined_flow_elements(fiftyone_pipeline_cloudrequestengine))
 
     def test_every_example_flow_element_refuses_writes_once_finished(self):

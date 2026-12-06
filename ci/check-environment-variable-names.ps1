@@ -28,9 +28,9 @@ $ErrorActionPreference = 'Stop'
 $script:Prefix = '_51DEGREES_'
 
 # Names GitHub, the operating system, Python, pytest and Flask define. Any
-# name starting GITHUB_ is GitHub's.
+# name starting GITHUB_ is GitHub's, and GitHub sets CI on every runner.
 $script:PlatformNames = @(
-    'FLASK_APP', 'PATH', 'PSModulePath', 'PYTEST_ADDOPTS', 'PYTHON_GIL',
+    'CI', 'FLASK_APP', 'PATH', 'PSModulePath', 'PYTEST_ADDOPTS', 'PYTHON_GIL',
     'PYTHONPATH', 'TEMP', 'TMP', 'TMPDIR')
 $script:PlatformPrefixes = @('GITHUB_')
 

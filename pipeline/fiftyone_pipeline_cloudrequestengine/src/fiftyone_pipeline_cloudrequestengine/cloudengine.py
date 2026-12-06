@@ -91,6 +91,10 @@ class CloudEngine(Engine):
 
         # Whether set_cache has logged that this engine ignores a cache.
         self._cache_ignored_logged = False
+        # Whether to log a key that carries no properties for this engine.
+        # Set it False in an engine whose product only comes with some
+        # requests.
+        self.warns_on_missing_product = True
 
     def get_evidence_key_filter(self):
 
@@ -219,7 +223,8 @@ class CloudEngine(Engine):
             # at all. That is not a configuration error, so the engine has
             # no properties and the missing product is logged here, once.
             if not self.datakey in carried:
-                log("warning", "The key in use does not include access to any properties under the engine with key " + self.datakey +  " that was added to the pipeline. For more details on resource keys, see our explainer: https://51degrees.com/documentation/_services__cloud__resource_keys.html?utm_source=code&utm_medium=comment&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-src-fiftyone_pipeline_cloudrequestengine-cloudengine.py&utm_term=engine-properties-not-accessible " + "Available engine data keys are: " + str([e for e in carried]))
+                if getattr(self, "warns_on_missing_product", True):
+                    log("warning", "The key in use does not include access to any properties under the engine with key " + self.datakey +  " that was added to the pipeline. For more details on resource keys, see our explainer: https://51degrees.com/documentation/_services__cloud__resource_keys.html?utm_source=code&utm_medium=comment&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-src-fiftyone_pipeline_cloudrequestengine-cloudengine.py&utm_term=engine-properties-not-accessible " + "Available engine data keys are: " + str([e for e in carried]))
                 self.properties = {}
             else:
                 self.properties = carried[self.datakey]

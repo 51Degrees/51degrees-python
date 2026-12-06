@@ -71,7 +71,7 @@ setuptools.setup(
         # profile results of this package are built on.
         "fiftyone_pipeline_core>=4.5.44",
         # The release this package is built and tested with.
-        "fiftyone_pipeline_cloudrequestengine>=4.5.45",
+        "fiftyone_pipeline_cloudrequestengine>=4.6.3",
     ],
     license="EUPL-1.2",
     classifiers=[

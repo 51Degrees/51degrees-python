@@ -23,9 +23,9 @@
 """
 A cache never stores or serves a Cloud Request Engine response made for one
 visitor. That is a response holding a 51Did, being a top-level member named
-fodid in any case, a sealed Human Confidence result, or the browser tests'
-script, and a response to a request carrying a session id, a sequence, a JA4
-or HTTP/2 settings, under any prefix in any letter case. The cache key holds
+fodid in any case, a sealed Human Confidence result, or a browser test, and a
+response to a request carrying a session id, a sequence, a JA4 or HTTP/2
+settings, under any prefix in any letter case. The cache key holds
 every query and cookie value whose name starts 51D_, so two requests that
 differ only in one share no answer.
 """
@@ -73,11 +73,13 @@ def human_confidence(value, source):
 
 
 class CountingClient(MockRequestClient):
-    """Answers every data request with the same text and counts them."""
+    """Counts the data requests and answers each with the same text. If
+    products are given, they answer the accessible properties request."""
 
-    def __init__(self, answer):
+    def __init__(self, answer, products=None):
         super(CountingClient, self).__init__()
         self.answer = answer
+        self.products = products
         self.data_requests = 0
 
     def request(self, type, url, content, originHeader):
@@ -86,6 +88,8 @@ class CountingClient(MockRequestClient):
         if "resource_key.json" in url:
             self.data_requests += 1
             response.text = self.answer
+        elif "accessibleProperties" in url and self.products is not None:
+            response.text = json.dumps({"Products": self.products})
         return response
 
 
@@ -147,24 +151,24 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
         data.process()
         return data.get("cloud").get("cloud")
 
-    def requests_for(self, answer):
+    def requests_for(self, answer, products=None):
         """Two requests with the same evidence, through a cache. Gives how
         many reached the cloud service."""
 
-        client = CountingClient(answer)
+        client = CountingClient(answer, products)
         _, pipeline = self.pipeline_for(client, BasicDictionaryCache())
         for _ in range(2):
             self.assertEqual(answer, self.answer_for(pipeline))
         return client.data_requests
 
-    def found_in_cache(self, entry_text):
+    def found_in_cache(self, entry_text, products=None):
         """One request whose cache answers with an entry holding entry_text,
         where the cloud service answers with something else. Gives the
         response text the request ended with and how many requests reached
         the service."""
 
         answer = json.dumps({"device": {"ismobile": False}})
-        client = CountingClient(answer)
+        client = CountingClient(answer, products)
         cache = AlwaysHitCache()
         engine, pipeline = self.pipeline_for(client, cache)
         cache.entry = AspectDataDictionary(engine, {"cloud": entry_text})
@@ -265,25 +269,79 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
         answer = json.dumps({"device": {"humanconfidence": SEALED}})
         self.assertEqual(1, self.requests_for(answer))
 
-    def test_a_response_with_the_browser_tests_is_neither_stored_nor_served(
-            self):
-        for data_key, name in (("browserderived", "browsertestsjavascript"),
-                               ("BrowserDerived", "BrowserTestsJavaScript")):
-            answer = json.dumps({data_key: {name: SCRIPT}})
-            self.assertEqual(2, self.requests_for(answer), data_key)
-            served, requests = self.found_in_cache(answer)
-            self.assertNotEqual(answer, served, data_key)
-            self.assertEqual(1, requests, data_key)
+    # Every name here is made up. A browser test is a JavaScript Property
+    # of browserderived, picked out as the caching rule gives.
 
-    def test_a_response_without_the_browser_tests_script_is_cached(self):
+    TYPED = {"device": {"Properties": [
+        {"Name": "IsMobile", "Type": "Boolean"}]},
+        "browserderived": {"Properties": [
+            {"Name": "Q7Hx2b", "Type": "JavaScript"},
+            {"Name": "R5Vn3D", "Type": "javascript"},
+            {"Name": "W4tLabel", "Type": "String"}]}}
+    # The type is text, which leaves javascriptProperties as the only way
+    # this can be a JavaScript Property.
+    TEXT_TYPED = {"device": {"Properties": [
+        {"Name": "IsMobile", "Type": "Boolean"}]},
+        "browserderived": {"Properties": [
+            {"Name": "K2Mz9P", "Type": "String"}]}}
+    UNTYPED = {"device": {"Properties": [
+        {"Name": "IsMobile", "Type": "Boolean"}]},
+        "browserderived": {"Properties": []}}
+
+    BROWSER_TEST_CASES = (
+        ("only the accessible properties type it, in another letter case",
+         TYPED, {"browserderived": {"Q7HX2B": SCRIPT},
+                 "javascriptProperties": []}),
+        ("only the accessible properties type the second one", TYPED,
+         {"browserderived": {"r5vn3d": SCRIPT, "q7hx2b": ""}}),
+        ("only javascriptProperties lists it", TEXT_TYPED,
+         {"browserderived": {"k2mz9p": SCRIPT},
+          "javascriptProperties": ["browserderived.k2mz9p"]}),
+        ("only javascriptProperties lists it, in another letter case",
+         TEXT_TYPED, {"browserderived": {"k2mz9p": SCRIPT},
+                      "javascriptProperties": ["BrowserDerived.K2Mz9P"]}),
+        ("the accessible properties give no type and nothing lists it",
+         UNTYPED, {"browserderived": {"k2mz9p": SCRIPT}}),
+        ("the accessible properties give no type and the list leaves it out",
+         UNTYPED, {"browserderived": {"k2mz9p": SCRIPT},
+                   "javascriptProperties": ["browserderived.other"]}),
+    )
+
+    def test_a_response_with_a_browser_test_is_neither_stored_nor_served(
+            self):
+        for case, products, body in self.BROWSER_TEST_CASES:
+            with self.subTest(case=case):
+                answer = json.dumps(body)
+                self.assertEqual(2, self.requests_for(answer, products))
+                served, requests = self.found_in_cache(answer, products)
+                self.assertNotEqual(answer, served)
+                self.assertEqual(1, requests)
+
+    def test_a_response_whose_browserderived_property_is_not_a_test_is_cached(
+            self):
+        for case, products, body in (
+                ("typed as text", self.TYPED,
+                 {"browserderived": {"w4tlabel": "x"},
+                  "javascriptProperties": []}),
+                ("typed as text and left out of the list", self.TEXT_TYPED,
+                 {"browserderived": {"k2mz9p": SCRIPT},
+                  "javascriptProperties": ["browserderived.q7hx2b"]}),
+                ("a JavaScript property of another element", self.TYPED,
+                 {"device": {"q7hx2b": SCRIPT},
+                  "javascriptProperties": ["device.q7hx2b"]})):
+            with self.subTest(case=case):
+                self.assertEqual(
+                    1, self.requests_for(json.dumps(body), products))
+
+    def test_a_response_with_a_blank_browser_test_is_cached(self):
         """The property comes back with no value where the keys in use do
         not cover it."""
 
         for value in (None, "", " "):
             answer = json.dumps({"browserderived": {
-                "browsertestsjavascript": value,
-                "browsertestsjavascriptnullreason": "Not covered."}})
-            self.assertEqual(1, self.requests_for(answer), repr(value))
+                "q7hx2b": value, "q7hx2bnullreason": "Not covered."}})
+            self.assertEqual(1, self.requests_for(answer, self.TYPED),
+                             repr(value))
 
     def assert_sent_and_never_cached(self, name, keys):
         """A request carrying the value PER_VISITOR_VALUES gives for name,
@@ -365,7 +423,7 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
         engine, _ = self.pipeline_for(
             MockRequestClient(), BasicDictionaryCache())
         key_filter = engine.get_evidence_key_filter()
-        for key in ("query.51d_q7hx2b", "cookie.51d_browsertests",
+        for key in ("query.51d_q7hx2b", "cookie.51d_w4tl8n",
                     "Query.51D_Q7Hx2b", "COOKIE.51D_x", "query.51d_",
                     "cookie.51D_", "query.User-Agent"):
             self.assertTrue(key_filter.filter_evidence_key(key), key)

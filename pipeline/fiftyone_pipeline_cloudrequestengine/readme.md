@@ -168,6 +168,14 @@ client script's complete handlers run later than they otherwise would, by the
 time the tests take and one more request. A page can read the first
 response's properties sooner through its change handlers.
 
+The `browserderived` element's JavaScript properties are the browser
+tests. The client script your server serves runs them once a
+`BrowserDerivedCloud` engine
+(`fiftyone_pipeline_cloudrequestengine.browserderived`) follows the
+`CloudRequestEngine` in the pipeline. The device detection cloud pipeline
+builders add that engine for you. If you build the pipeline another way,
+add it there yourself.
+
 Where a page sets a Content Security Policy, it must allow these for the
 browser tests to run. Otherwise HumanConfidenceSource stays `Passive`.
 

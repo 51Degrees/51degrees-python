@@ -23,13 +23,17 @@
 from __future__ import absolute_import
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import CloudRequestEngine
+from fiftyone_pipeline_cloudrequestengine.browserderived import BrowserDerivedCloud
 from .devicedetection_cloud import DeviceDetectionCloud
 from fiftyone_devicedetection_shared.utils import merge_two_dicts
 
 class DeviceDetectionCloudPipelineBuilder(PipelineBuilder):
     """!
     The Device Detection Pipeline Builder allows you to easily
-    Construct a pipeline containing the device detection cloud engine
+    Construct a pipeline containing the device detection cloud engine.
+    It also adds the browserderived cloud engine after the Cloud Request
+    Engine, which puts the browser tests into the FlowData as JavaScript
+    properties for the client script to run.
 
     Internal function for getting evidence keys used by cloud engines
     
@@ -91,5 +95,9 @@ class DeviceDetectionCloudPipelineBuilder(PipelineBuilder):
             request_engine.set_cache(settings["cache"])
 
         self.add(request_engine)
+        # A request for HumanConfidence gets browser tests back as
+        # JavaScript properties of browserderived, and the client script
+        # runs them.
+        self.add(BrowserDerivedCloud())
         self.add(DeviceDetectionCloud())
 
