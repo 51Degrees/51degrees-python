@@ -3686,20 +3686,30 @@ namespace swig {
 /* Held for each refresh, so that two never run at once. */
 static std::mutex oneRefreshAtATime;
 
-/* Calls refresh without the global interpreter lock, and takes the lock back
- * before an error from the refresh is raised in Python. */
-template <typename Refresh>
-static void refreshWithoutGil(Refresh refresh) {
+/* Calls call without the global interpreter lock, and takes the lock back
+ * before an error from the call is raised in Python. */
+template <typename Call>
+static void withoutGil(Call call) {
 	PyThreadState *state = PyEval_SaveThread();
 	try {
-		std::lock_guard<std::mutex> lock(oneRefreshAtATime);
-		refresh();
+		call();
 	}
 	catch (...) {
 		PyEval_RestoreThread(state);
 		throw;
 	}
 	PyEval_RestoreThread(state);
+}
+
+/* Calls refresh without the global interpreter lock, one refresh at a time.
+ * The refresh lock is taken without the global interpreter lock, so a thread
+ * waiting for it never stops other threads running Python. */
+template <typename Refresh>
+static void refreshWithoutGil(Refresh refresh) {
+	withoutGil([&]() {
+		std::lock_guard<std::mutex> lock(oneRefreshAtATime);
+		refresh();
+	});
 }
 
 
@@ -21144,7 +21154,10 @@ SWIGINTERN PyObject *_wrap_EngineBaseSwig_processBase(PyObject *self, PyObject *
   arg2 = reinterpret_cast< EvidenceBase * >(argp2);
   {
     try {
-      result = (ResultsBase *)(arg1)->processBase(arg2);;
+      withoutGil([&]() {
+        result = (ResultsBase *)arg1->processBase(arg2); 
+      });
+      ;
     }
     catch(FatalException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
@@ -45315,7 +45328,11 @@ SWIGINTERN PyObject *_wrap_new_EngineIpiSwig__SWIG_0(PyObject *self, Py_ssize_t 
   arg3 = reinterpret_cast< RequiredPropertiesConfig * >(argp3);
   {
     try {
-      result = (EngineIpi *)new EngineIpi((std::string const &)*arg1,arg2,arg3);;
+      withoutGil([&]() {
+        result = ((EngineIpi *)new EngineIpi(
+              (std::string const &)*arg1, arg2, arg3));
+        });
+      ;
     }
     catch(FatalException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
@@ -45413,7 +45430,10 @@ SWIGINTERN PyObject *_wrap_new_EngineIpiSwig__SWIG_1(PyObject *self, Py_ssize_t 
   arg4 = reinterpret_cast< RequiredPropertiesConfig * >(argp4);
   {
     try {
-      result = (EngineIpi *)new EngineIpi(arg1,arg2,arg3,arg4);;
+      withoutGil([&]() {
+        result = ((EngineIpi *)new EngineIpi(arg1, arg2, arg3, arg4));
+        });
+      ;
     }
     catch(FatalException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
@@ -46070,7 +46090,10 @@ SWIGINTERN PyObject *_wrap_EngineIpiSwig_process__SWIG_0(PyObject *self, Py_ssiz
   arg2 = reinterpret_cast< EvidenceIpi * >(argp2);
   {
     try {
-      result = (ResultsIpi *)(arg1)->process(arg2);;
+      withoutGil([&]() {
+        result = (ResultsIpi *)arg1->process(arg2); 
+      });
+      ;
     }
     catch(FatalException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
@@ -46132,7 +46155,10 @@ SWIGINTERN PyObject *_wrap_EngineIpiSwig_process__SWIG_1(PyObject *self, Py_ssiz
   arg2 = reinterpret_cast< char * >(buf2);
   {
     try {
-      result = (ResultsIpi *)(arg1)->process((char const *)arg2);;
+      withoutGil([&]() {
+        result = (ResultsIpi *)arg1->process((char const *)arg2);
+        });
+      ;
     }
     catch(FatalException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
@@ -46211,7 +46237,10 @@ SWIGINTERN PyObject *_wrap_EngineIpiSwig_process__SWIG_2(PyObject *self, Py_ssiz
   arg4 = static_cast< fiftyoneDegreesIpType >(val4);
   {
     try {
-      result = (ResultsIpi *)(arg1)->process(arg2,arg3,arg4);;
+      withoutGil([&]() {
+        result = (ResultsIpi *)arg1->process(arg2, arg3, arg4);
+        });
+      ;
     }
     catch(FatalException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
@@ -46314,7 +46343,10 @@ SWIGINTERN PyObject *_wrap_EngineIpiSwig_processBase(PyObject *self, PyObject *a
   arg2 = reinterpret_cast< EvidenceBase * >(argp2);
   {
     try {
-      result = (ResultsBase *)(arg1)->processBase(arg2);;
+      withoutGil([&]() {
+        result = (ResultsBase *)arg1->processBase(arg2); 
+      });
+      ;
     }
     catch(FatalException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
