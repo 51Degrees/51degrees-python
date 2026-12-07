@@ -33,8 +33,6 @@ import threading
 import time
 import unittest
 
-from ruamel.yaml import YAML
-
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_ipintelligence_onpremise.ipintelligence_onpremise import \
     IpIntelligenceOnPremise
@@ -78,11 +76,18 @@ MEASURED_ROUNDS = 3
 
 
 def read_addresses():
-    """The first ADDRESSES addresses of the evidence file."""
+    """The first ADDRESSES addresses of the evidence file. A record gives
+    its address on a line of its own, so the file is read as text, as the
+    tests do not depend on a YAML package."""
+    prefix = CLIENT_IP + ":"
+    addresses = []
     with open(EVIDENCE_FILE, encoding="utf-8") as file:
-        records = [record for record in YAML(typ="safe").load_all(file)
-                   if record and CLIENT_IP in record]
-    return [str(record[CLIENT_IP]) for record in records[:ADDRESSES]]
+        for line in file:
+            if line.startswith(prefix):
+                addresses.append(line[len(prefix):].strip())
+                if len(addresses) == ADDRESSES:
+                    break
+    return addresses
 
 
 def usable_processors():
