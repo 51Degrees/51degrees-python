@@ -143,11 +143,7 @@ class ExampleUtils:
     # Where a new resource key is created. A resource key's properties are
     # fixed when it is created, so a property it leaves out needs a new
     # resource key rather than a change to this one.
-    CONFIGURE = ("https://51degrees.com/configure/?utm_source=code&"
-                 "utm_medium=example&utm_campaign=51degrees-python&"
-                 "utm_content=fiftyone_ipintelligence_examples-src-"
-                 "fiftyone_ipintelligence_examples-example_utils.py&"
-                 "utm_term=resource-key-required")
+    CONFIGURE = "https://51degrees.com/configure/?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-example_utils.py&utm_term=resource-key-required"
 
     @staticmethod
     def needs_paid_key(data, property_name):
