@@ -31,6 +31,14 @@
 # reduces detection time compared with requesting properties from multiple components. If you
 # don't specify any properties to detect, then all properties are detected.
 #
+# The User-Agents are shared among threads, by default one for each
+# processor the process may run on, and every thread uses the one pipeline.
+# So there is one engine and one copy of the data file in memory, whatever
+# the number of threads. A detection holds Python's global interpreter lock,
+# so the threads take turns and more threads do not give more detections a
+# second. A Flow Data cannot be used by two threads at once, so each thread
+# creates its own for each User-Agent.
+#
 # Please review [performance options](/documentation/4.5/_device_detection__features__performance_options.html)
 # and [hash dataset options](/documentation/4.5/_device_detection__hash.html#DeviceDetection_Hash_DataSetProduction_Performance)
 # for more information about adjusting performance.
@@ -45,8 +53,8 @@
 import argparse
 import json
 import sys
+import threading
 import time
-import multiprocessing as mp
 
 from fiftyone_devicedetection_examples.example_utils import ExampleUtils
 # This example goes through the user agents of 20000 evidence records and processes them, returning the time and information about the matches
@@ -69,20 +77,32 @@ FIND_OUT_MORE = [
      "https://github.com/51Degrees/51degrees-cxx"),
 ]
 
-# Here we make a function that processes a user agent
-# And returns if it is a mobile device
+# The exit code when the data file loaded is not of a tier --allowed_tiers
+# names, in which case nothing is measured.
+TIER_NOT_ALLOWED_EXIT_CODE = 2
 
-# global variables will be assigned later in the main block:
-threads = 0
-split_lists = None
+# The number of User-Agents detected before timing starts, so that any lazy
+# initialization is not included in the timed run.
+WARM_UP_USER_AGENTS = 100
 
 
-def process_user_agent(user_agent):
+def build_pipeline(data_file):
+    return DeviceDetectionOnPremisePipelineBuilder(
+        data_file_path=data_file,
+        licence_keys="",
+        performance_profile='MaxPerformance',
+        add_javascript_builder=False,
+        restricted_properties=["ismobile"],
+        usage_sharing=False,
+        auto_update=False).build()
 
-    # First we create the flowdata using the global pipeline. Closing it,
-    # which the with statement does when the function returns, releases the
-    # results of the detection straight away.
-    with pipeline.create_flowdata() as flowdata:  # pylint: disable=used-before-assignment
+
+def process_user_agent(pipeline, user_agent):
+
+    # First we create the flowdata using the pipeline. Closing it, which the
+    # with statement does when the function returns, releases the results of
+    # the detection straight away.
+    with pipeline.create_flowdata() as flowdata:
 
         # Here we add the user agent as evidence
         flowdata.evidence.add("header.user-agent", user_agent)
@@ -100,76 +120,72 @@ def process_user_agent(user_agent):
         else:
             return None
 
-def process_user_agent_list(data_file, user_agent_list, list_number, output, skip=False):
-    global pipeline
-    pipeline = DeviceDetectionOnPremisePipelineBuilder(
-        data_file_path=data_file,
-        licence_keys="",
-        performance_profile='MaxPerformance',
-        add_javascript_builder=False,
-        restricted_properties=["ismobile"],
-        usage_sharing=False,
-        auto_update=False).build()
 
-    # The pipeline is closed at the end of the with block, which releases
-    # the native data it holds.
-    with pipeline:
-        results = {
-            "mobile": 0,
-            "notmobile": 0,
-            "unknown": 0
-        }
-        for user_agent in user_agent_list:
-            if skip:
-                break
-            result = process_user_agent(user_agent)
-            if(result == None):
-                results["unknown"] += 1
-            if(result == True):
-                results["mobile"] += 1
-            if(result == False):
-                results["notmobile"] += 1
+def process_user_agent_list(pipeline, user_agent_list, results):
+    for user_agent in user_agent_list:
+        result = process_user_agent(pipeline, user_agent)
+        if result is None:
+            results["unknown"] += 1
+        elif result:
+            results["mobile"] += 1
+        else:
+            results["notmobile"] += 1
 
-        output.put(results, list_number)
 
-# Run the process
-def run(data_file, skip = False):
-    # Make a queue to store the results in
+def run(pipeline, user_agents, threads):
 
-    output = mp.Queue()
+    """!
+    Detect every User-Agent, shared among the threads, with the one
+    pipeline. Returns the seconds from the moment every thread is ready
+    until the last one finishes, and the counts of each thread.
+    """
 
-    # Create processes
-    processes = []
+    # Give each thread every threads-th User-Agent, so that every one is
+    # processed whether or not the count divides by the number of threads.
+    split_lists = [user_agents[x::threads] for x in range(threads)]
+    results = [{"mobile": 0, "notmobile": 0, "unknown": 0}
+               for _ in split_lists]
+    # The clock starts in the barrier's action, which runs once every thread
+    # is ready and before any of them goes on.
+    start = []
+    ready = threading.Barrier(
+        threads + 1, action=lambda: start.append(time.perf_counter()))
+    errors = []
 
-    for x in range(threads):  # pylint: disable=used-before-assignment
-        processes.append(mp.Process(target=process_user_agent_list,
-                                    args=(data_file, split_lists[x], x, output, skip)))  # pylint: disable=used-before-assignment
+    def process(user_agent_list, counts):
+        ready.wait()
+        try:
+            process_user_agent_list(pipeline, user_agent_list, counts)
+        except Exception as e:
+            errors.append(e)
 
-    # Start timer
-
-    t0 = time.time()
-
-    for p in processes:
-        p.start()
-
-    # Exit the completed processes
-    for p in processes:
-        p.join()
-
-    # Get process results from the output queue
-    results = [output.get() for p in processes]
-
-    t1 = time.time()
-    total = t1-t0
+    workers = [threading.Thread(target=process, args=(split, counts))
+               for split, counts in zip(split_lists, results)]
+    for worker in workers:
+        worker.start()
+    ready.wait()
+    for worker in workers:
+        worker.join()
+    total = time.perf_counter() - start[0]
+    if errors:
+        raise errors[0]
 
     return {"time": total, "result": results}
 
-if __name__ == "__main__":
+
+def main(argv):
     ap = argparse.ArgumentParser(description='Run detection benchmark.')
     ap.add_argument('-d', '--data_file', default='', help='Path to data file')
     ap.add_argument('-e', '--evidence_file', default='', help='Path to the YAML evidence file')
     ap.add_argument('-j', '--json_output', default='', help='Output results in JSON format')
-    args = ap.parse_args()
+    ap.add_argument('--allowed_tiers', default=None,
+                    help='Comma separated data file tiers that may be '
+                         'measured, such as TAC,Enterprise. With another '
+                         'tier nothing is measured and the exit code is 2')
+    ap.add_argument('-t', '--threads', type=int, default=None,
+                    help='Number of threads (defaults to the number of '
+                         'processors this process may run on)')
+    args = ap.parse_args(argv)
     if args.data_file == "":
         args.data_file = ExampleUtils.find_file("51Degrees-LiteV4.1.hash")
     if args.evidence_file == "":
@@ -187,7 +203,7 @@ if __name__ == "__main__":
             EVIDENCE_FILE_NAME, "with the -e option"))
     if args.data_file is None or args.evidence_file is None:
         ExampleUtils.print_find_out_more(FIND_OUT_MORE)
-        sys.exit(0)
+        return
 
     # First we read the user agent of each of the 20000 evidence records as a list
     user_agents = ExampleUtils.read_user_agents(args.evidence_file)
@@ -196,21 +212,36 @@ if __name__ == "__main__":
 
     print("Processing " + str(number_of_user_agents) + " user agents")
 
-    # Now we make a function that returns results of the user agent matching
-
-    # One process for each processor, but never more processes than
-    # User-Agents.
-    threads = max(1, min(mp.cpu_count(), number_of_user_agents))
+    # One thread for each processor this process may run on, but never
+    # more threads than User-Agents.
+    threads = args.threads if args.threads is not None \
+        else ExampleUtils.usable_processors()
+    threads = max(1, min(threads, number_of_user_agents))
 
     print("Using " + str(threads) + " threads")
 
-    # Give each process every threads-th User-Agent, so that every one is
-    # processed whether or not the count divides by the number of processes.
-    split_lists = [user_agents[x::threads] for x in range(threads)]
+    # The pipeline is closed at the end of the with block, which releases
+    # the native data it holds.
+    with build_pipeline(args.data_file) as pipeline:
+        engine = pipeline.get_element("device")
+        print(ExampleUtils.describe_data_file(engine))
+        # The tier is the one the loaded data set reports, so a file is
+        # judged by its contents and not by its name.
+        tier = ExampleUtils.get_data_file_tier(engine)
+        allowed_tiers = args.allowed_tiers.split(",") \
+            if args.allowed_tiers else None
+        if allowed_tiers is not None and tier not in allowed_tiers:
+            print(f"The data file loaded is of the {tier} tier, which is not "
+                  f"one of {', '.join(allowed_tiers)}, so nothing was "
+                  f"measured.")
+            sys.exit(TIER_NOT_ALLOWED_EXIT_CODE)
 
-    calibration = run(args.data_file, skip=True)
+        for user_agent in user_agents[:WARM_UP_USER_AGENTS]:
+            process_user_agent(pipeline, user_agent)
 
-    real = run(args.data_file, skip=False)
+        real = run(pipeline, user_agents, threads)
+
+        is_lite = ExampleUtils.is_lite_data_file(engine)
 
     real_time = real["time"]
 
@@ -239,16 +270,12 @@ if __name__ == "__main__":
     print("Results", final_result)
 
     # Say what the Enterprise data file adds when the benchmark ran on the
-    # free Lite data file. The data file is opened with the low memory
-    # profile, which reads little of it.
-    with DeviceDetectionOnPremisePipelineBuilder(
-            data_file_path=args.data_file,
-            licence_keys="",
-            performance_profile='LowMemory',
-            add_javascript_builder=False,
-            usage_sharing=False,
-            auto_update=False).build() as check:
-        if ExampleUtils.is_lite_data_file(check.get_element("device")):
-            print(ExampleUtils.get_enterprise_offer(CONTACT_US))
+    # free Lite data file.
+    if is_lite:
+        print(ExampleUtils.get_enterprise_offer(CONTACT_US))
 
     ExampleUtils.print_find_out_more(FIND_OUT_MORE)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
