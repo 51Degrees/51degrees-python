@@ -51,7 +51,6 @@
 
 import argparse
 import json
-import os
 import sys
 import threading
 import time
@@ -78,7 +77,7 @@ FIND_OUT_MORE = [
 ]
 
 # The number of User-Agents detected before timing starts, so that any lazy
-# initialisation is not included in the timed run.
+# initialization is not included in the timed run.
 WARM_UP_USER_AGENTS = 100
 
 
@@ -141,7 +140,11 @@ def run(pipeline, user_agents, threads):
     split_lists = [user_agents[x::threads] for x in range(threads)]
     results = [{"mobile": 0, "notmobile": 0, "unknown": 0}
                for _ in split_lists]
-    ready = threading.Barrier(threads + 1)
+    # The clock starts in the barrier's action, which runs once every thread
+    # is ready and before any of them goes on.
+    start = []
+    ready = threading.Barrier(
+        threads + 1, action=lambda: start.append(time.perf_counter()))
     errors = []
 
     def process(user_agent_list, counts):
@@ -156,10 +159,9 @@ def run(pipeline, user_agents, threads):
     for worker in workers:
         worker.start()
     ready.wait()
-    t0 = time.time()
     for worker in workers:
         worker.join()
-    total = time.time() - t0
+    total = time.perf_counter() - start[0]
     if errors:
         raise errors[0]
 
@@ -172,7 +174,8 @@ def main(argv):
     ap.add_argument('-e', '--evidence_file', default='', help='Path to the YAML evidence file')
     ap.add_argument('-j', '--json_output', default='', help='Output results in JSON format')
     ap.add_argument('-t', '--threads', type=int, default=None,
-                    help='Number of threads (defaults to the number of CPUs)')
+                    help='Number of threads (defaults to the number of '
+                         'processors this process may run on)')
     args = ap.parse_args(argv)
     if args.data_file == "":
         args.data_file = ExampleUtils.find_file("51Degrees-LiteV4.1.hash")
@@ -200,9 +203,10 @@ def main(argv):
 
     print("Processing " + str(number_of_user_agents) + " user agents")
 
-    # One thread for each processor, but never more threads than
-    # User-Agents.
-    threads = args.threads if args.threads is not None else os.cpu_count() or 1
+    # One thread for each processor this process may run on, but never
+    # more threads than User-Agents.
+    threads = args.threads if args.threads is not None \
+        else ExampleUtils.usable_processors()
     threads = max(1, min(threads, number_of_user_agents))
 
     print("Using " + str(threads) + " threads")

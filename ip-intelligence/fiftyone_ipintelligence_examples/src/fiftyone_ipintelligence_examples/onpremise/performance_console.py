@@ -46,7 +46,6 @@
 
 import argparse
 import json
-import os
 import sys
 import threading
 import time
@@ -81,7 +80,7 @@ FIND_OUT_MORE = [
 ]
 
 # The number of records processed before timing starts, so that any lazy
-# initialisation is not included in the timed run.
+# initialization is not included in the timed run.
 WARM_UP_RECORDS = 100
 
 
@@ -128,7 +127,11 @@ def _time_lookups(pipeline, shares):
     ready until the last one finishes.
     """
 
-    ready = threading.Barrier(len(shares) + 1)
+    # The clock starts in the barrier's action, which runs once every thread
+    # is ready and before any of them goes on.
+    start = []
+    ready = threading.Barrier(
+        len(shares) + 1, action=lambda: start.append(time.perf_counter()))
     errors = []
 
     def process_share(records):
@@ -144,10 +147,9 @@ def _time_lookups(pipeline, shares):
     for thread in threads:
         thread.start()
     ready.wait()
-    start = time.time()
     for thread in threads:
         thread.join()
-    elapsed = time.time() - start
+    elapsed = time.perf_counter() - start[0]
     if errors:
         raise errors[0]
     return elapsed
@@ -163,7 +165,7 @@ class PerformanceConsole():
         """
 
         if threads is None:
-            threads = os.cpu_count() or 1
+            threads = ExampleUtils.usable_processors()
         threads = max(1, threads)
 
         # Each thread gets every threads-th record, so the shares differ by
@@ -224,7 +226,8 @@ def main(argv):
     ap.add_argument("-n", "--record_limit", type=int, default=5000,
         help="Maximum number of evidence records to process")
     ap.add_argument("-t", "--threads", type=int, default=None,
-        help="Number of threads (defaults to the number of CPUs)")
+        help="Number of threads (defaults to the number of processors "
+             "this process may run on)")
     ap.add_argument("-p", "--performance_profile", default="MaxPerformance",
         help="Performance profile, MaxPerformance by default")
     args = ap.parse_args(argv)

@@ -19,6 +19,8 @@ if (!$RunPerformance) {
 # read, so each lookup returns a value.
 $dataFileName = '51Degrees-EnterpriseIpiV41.ipi'
 $evidenceFileName = 'ip-intelligence-evidence.yml'
+# The records in the evidence file, all of which the console benchmark times.
+$recordLimit = 20000
 foreach ($file in $dataFileName, $evidenceFileName) {
     if (!(Test-Path "assets/$file")) {
         throw "$file is not in the assets, so the performance tests cannot run"
@@ -37,7 +39,9 @@ try {
     python fiftyone_ipintelligence_examples/performance-tests/test_performance.py "$assets/$dataFileName" "$assets/$evidenceFileName" --output || $(throw "benchmark failed with code: $LASTEXITCODE")
 
     Write-Output "Running Console performance tests on $dataFileName"
-    python fiftyone_ipintelligence_examples/src/fiftyone_ipintelligence_examples/onpremise/performance_console.py --data_file "$assets/$dataFileName" --evidence_file "$assets/$evidenceFileName" --json_output $pwd/summary.json || $(throw "performance tests failed with $LASTEXITCODE")
+    # Every record of the evidence file is timed, as the Device Detection
+    # benchmark times every User-Agent and the C benchmark every address.
+    python fiftyone_ipintelligence_examples/src/fiftyone_ipintelligence_examples/onpremise/performance_console.py --data_file "$assets/$dataFileName" --evidence_file "$assets/$evidenceFileName" --record_limit $recordLimit --json_output $pwd/summary.json || $(throw "performance tests failed with $LASTEXITCODE")
 
     # The root step puts every product's figures in the one summary of the
     # configuration, and Device Detection measures the same things, so these
