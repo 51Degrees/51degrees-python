@@ -25,6 +25,17 @@ from fiftyone_pipeline_core.logger import Logger
 from fiftyone_devicedetection_cloud.devicedetection_cloud_pipelinebuilder import DeviceDetectionCloudPipelineBuilder
 from fiftyone_devicedetection_examples.example_utils import ExampleUtils
 
+# Where to ask about a paid resource key, for the properties a free key
+# does not return.
+CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-configurator_console.py&utm_term=paid-resource-key"
+
+# The properties this example shows, as the name the note gives and the
+# property name.
+DISPLAY_PROPERTIES = [
+    ("IsMobile", "ismobile"),
+    ("HardwareVendor", "hardwarevendor"),
+    ("HardwareName", "hardwarename")]
+
 # Where to go next, printed when the example ends.
 FIND_OUT_MORE = [
     ("Device detection",
@@ -85,11 +96,19 @@ class ConfiguratorConsole():
         # Get the results.
         device = data.device
 
-        # Read through the helper so that a resource key without access to
-        # 'ismobile' reports the reason the cloud service gave, rather than
-        # stopping the example part way through.
-        output("device.ismobile: " +
-            f"{ExampleUtils.get_human_readable(device, 'ismobile')}")
+        # Read every property through the helper so that a resource key
+        # without access to one reports the reason the cloud service gave,
+        # rather than stopping the example part way through. Any property
+        # the key cannot return is named once in a note, so the example is
+        # right whatever the key includes.
+        missing = []
+        for label, property_name in DISPLAY_PROPERTIES:
+            output(f"device.{property_name}: " +
+                f"{ExampleUtils.get_human_readable(device, property_name)}")
+            if ExampleUtils.needs_paid_key(device, property_name):
+                missing.append(label)
+        if missing:
+            output(ExampleUtils.get_paid_key_note(missing, CONTACT_US))
 
         ExampleUtils.print_find_out_more(FIND_OUT_MORE, output)
 
@@ -111,8 +130,8 @@ def main(argv):
             "cloud service is accessed using a 'ResourceKey'. " +
             "For more detail see " +
             "https://51degrees.com/documentation/_services__cloud__resource_keys.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-configurator_console.py&utm_term=resource-key-required. " +
-            "A resource key with the properties required by this " +
-            "example can be created for free at " +
+            "A resource key with the free properties this " +
+            "example uses can be created for free at " +
             "https://51degrees.com/configure/1QWJwHxl?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-configurator_console.py&utm_term=resource-key-required. " +
             "Once complete, populate the environment variable " +
             "mentioned at the start of this message with the key.")

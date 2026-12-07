@@ -33,6 +33,10 @@ from fiftyone_devicedetection_cloud.devicedetection_cloud_pipelinebuilder import
 # it has no key.
 from fiftyone_devicedetection_examples.example_utils import ExampleUtils
 
+# Where to ask about a paid resource key, for the properties a free key
+# does not return.
+CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-failuretomatch.py&utm_term=paid-resource-key"
+
 # Where to go next, printed when the example ends.
 FIND_OUT_MORE = [
     ("Device detection",
@@ -51,7 +55,7 @@ if resource_key == "!!YOUR_RESOURCE_KEY!!":
     print(ExampleUtils.get_missing_resource_key_message())
     # The address stays on one line, because the campaign lint reads a
     # line at a time and a split address looks to it like a missing tag.
-    print("    To include the properties used in this example, go to "
+    print("    To include the free properties this example uses, go to "
           "https://51degrees.com/configure/bxXqZhLT?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-failuretomatch.py&utm_term=resource-key-required")
 else:
 
@@ -85,6 +89,14 @@ else:
     else:
         # Output why the value isn't meaningful
         print(flowdata1.device.ismobile.no_value_message())
+
+    # The hardware vendor is only returned by a paid resource key, so it is
+    # read through the helper, which says why a value is missing rather
+    # than stopping the example.
+    print("Who made the device?: ")
+    print(ExampleUtils.get_human_readable(flowdata1.device, "hardwarevendor"))
+    if ExampleUtils.needs_paid_key(flowdata1.device, "hardwarevendor"):
+        print(ExampleUtils.get_paid_key_note(["HardwareVendor"], CONTACT_US))
 
     # Now we do the same with a new User-Agent, this time a corrupted one
 

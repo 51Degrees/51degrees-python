@@ -45,6 +45,10 @@ from fiftyone_pipeline_core.logger import Logger
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_devicedetection_examples.example_utils import ExampleUtils
 
+# Where to ask about a paid resource key, for the properties a free key
+# does not return.
+CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-gettingstarted_console.py&utm_term=paid-resource-key"
+
 # Where to go next, printed when the example ends.
 FIND_OUT_MORE = [
     ("Device detection",
@@ -67,9 +71,15 @@ class GettingStartedConsole():
         # Create the pipeline using the service provider and the configured options.
         pipeline = PipelineBuilder().add_logger(logger).build_from_configuration(config)
 
-        # carry out some sample detections
+        # carry out some sample detections, noting the properties that the
+        # resource key cannot return
+        missing = []
         for values in self.EvidenceValues:
-            self.analyseEvidence(values, pipeline, output)
+            missing += self.analyseEvidence(values, pipeline, output)
+
+        # Say once what to do about them.
+        if missing:
+            output(ExampleUtils.get_paid_key_note(missing, CONTACT_US))
 
         ExampleUtils.print_find_out_more(FIND_OUT_MORE, output)
 
@@ -112,25 +122,31 @@ class GettingStartedConsole():
         # device properties. See the property dictionary at
         # https://51degrees.com/developers/property-dictionary?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-gettingstarted_console.py&utm_term=analyseevidence
         # for details of all available properties.
-        self.outputValue("Mobile Device", device.ismobile, message)
-        self.outputValue("Platform Name", device.platformname, message)
-        self.outputValue("Platform Version", device.platformversion, message)
-        self.outputValue("Browser Name", device.browsername, message)
-        self.outputValue("Browser Version", device.browserversion, message)
+        # Read every property through the helper, which says why a value is
+        # missing rather than stopping the example. Whether a property needs
+        # a paid resource key is not decided here. The key is asked for each
+        # one, and any it cannot return is named in a note at the end, so
+        # the example stays right whatever the key includes.
+        missing = []
+        for label, property_name in self.DisplayProperties:
+            message.append(f"\t{label}: "
+                f"{ExampleUtils.get_human_readable(device, property_name)}\n")
+            if ExampleUtils.needs_paid_key(device, property_name):
+                missing.append(label)
         output("".join(message))
+        return missing
 
-    def outputValue(self, name, value, message):
-        # Individual result values have a wrapper called
-        # `AspectPropertyValue`. This functions similarly to
-        # a null-able type.
-        # If the value has not been set then trying to access the
-        # `value` method will throw an exception.
-        # `AspectPropertyValue` also includes the `no_value_message`
-        # method, which describes why the value has not been set.
-        message.append(
-            f"\t{name}: {value.value()}\n" if value.has_value()
-            else f"\t{name}: {value.no_value_message()}\n")
 
+    # The properties this example shows, as the label to print and the
+    # property name to read.
+    DisplayProperties = [
+        ("Mobile Device", "ismobile"),
+        ("Platform Name", "platformname"),
+        ("Platform Version", "platformversion"),
+        ("Browser Name", "browsername"),
+        ("Browser Version", "browserversion"),
+        ("Hardware Vendor", "hardwarevendor"),
+        ("Hardware Name", "hardwarename")]
 
     # This collection contains the various input values that will 
     # be passed to the device detection algorithm.
@@ -189,7 +205,7 @@ def main(argv):
             "service is accessed using a 'ResourceKey'. For more information " +
             "see " +
             "https://51degrees.com/documentation/_services__cloud__resource_keys.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-gettingstarted_console.py&utm_term=resource-key-required. " +
-            "A resource key with the properties required by this example can be " +
+            "A resource key with the free properties this example uses can be " +
             "created for free at https://51degrees.com/configure/1QWJwHxl?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-gettingstarted_console.py&utm_term=resource-key-required. " +
             "Once complete, populate the config file or environment variable " +
             "mentioned at the start of this message with the key.")

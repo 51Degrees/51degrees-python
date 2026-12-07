@@ -33,7 +33,8 @@
 # 3. How to read the "All" lists used to build a country dropdown
 #
 # A resource key carrying the IP intelligence and the translated country
-# names properties is required. You can create one at
+# names properties is required. The translated country names need a paid
+# resource key, which you can create with a License Key at
 # https://51degrees.com/configure?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-countries_console.py&utm_term=top
 #
 # Required PyPi Dependencies:
@@ -66,8 +67,14 @@ LIST_LENGTH = 10
 # The line that introduces the "All" list of an address.
 LIST_HEADING = "Every country, most likely first:"
 
-# Where to create a resource key that carries the translated country names.
-CONFIGURE = "https://51degrees.com/configure?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-countries_console.py&utm_term=key-lacks-countries"
+# The translated country names, which only a paid resource key returns.
+TRANSLATED_PROPERTIES = [
+    "CountryNamesGeographicalTranslated",
+    "CountryNamesGeographicalAllTranslated"]
+
+# Where to ask about a paid resource key, for the properties a free key
+# does not return.
+CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-countries_console.py&utm_term=paid-resource-key"
 
 # Where to go next, printed when the example ends.
 FIND_OUT_MORE = [
@@ -104,9 +111,10 @@ class CountriesConsole():
             for evidence in EVIDENCE_VALUES:
                 self.analyse_evidence(evidence, pipeline, output)
         else:
-            output(
-                "The resource key in use does not carry the translated "
-                f"country names. Create a key that does at {CONFIGURE}\n")
+            # The translated country names are in every paid resource key,
+            # not only the Pro and Bespoke ones.
+            output(ExampleUtils.get_paid_key_note(
+                TRANSLATED_PROPERTIES, CONTACT_US, pro_only=False) + "\n")
 
     def analyse_evidence(self, evidence, pipeline, output):
 
@@ -192,8 +200,10 @@ def main(argv):
             "service is accessed using a 'ResourceKey'. For more "
             "information see "
             "https://51degrees.com/documentation/_services__cloud__resource_keys.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-countries_console.py&utm_term=resource-key-required. "
-            "A resource key with the properties required by this example "
-            "can be created for free at "
+            "The translated country names this example shows need a paid "
+            "resource key. To ask about one, contact us at " + CONTACT_US +
+            ". With a License Key, a resource key carrying them can be "
+            "created at "
             "https://51degrees.com/configure?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-countries_console.py&utm_term=resource-key-required. "
             "Once complete, populate the environment variable mentioned at "
             "the start of this message with the key.")
