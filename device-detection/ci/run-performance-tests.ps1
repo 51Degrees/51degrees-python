@@ -36,8 +36,11 @@ try {
     Write-Output "Running Web performance tests on $dataFileName"
     python fiftyone_devicedetection_examples/performance-tests/test_performance.py "$assets/$dataFileName" "$assets/$evidenceFileName" --output || $(throw "benchmark failed with code: $LASTEXITCODE")
 
+    # The benchmark reads the tier from the data set it loaded and fails,
+    # measuring nothing, when that is the free Lite data file, whatever the
+    # file is called. Only its figures are published.
     Write-Output "Running Console performance tests on $dataFileName"
-    python fiftyone_devicedetection_examples/src/fiftyone_devicedetection_examples/onpremise/performance.py --data_file "$assets/$dataFileName" --evidence_file "$assets/$evidenceFileName" --json_output $pwd/summary.json || $(throw "performance tests failed with $LASTEXITCODE")
+    python fiftyone_devicedetection_examples/src/fiftyone_devicedetection_examples/onpremise/performance.py --data_file "$assets/$dataFileName" --evidence_file "$assets/$evidenceFileName" --paid_data_file_only --json_output $pwd/summary.json || $(throw "performance tests failed with $LASTEXITCODE")
 
     $Results = Get-Content $pwd/summary.json | ConvertFrom-Json
     @{

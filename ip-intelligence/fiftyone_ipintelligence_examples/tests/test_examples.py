@@ -20,6 +20,7 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
+import io
 import os
 import unittest
 from unittest import mock
@@ -190,6 +191,40 @@ class ExampleTests(unittest.TestCase):
             threads=1,
             performance_profile="LowMemory")
         self.assertGreater(results["DetectionsPerSecond"], 0)
+
+    @unittest.skipUnless(
+        bool(data_file) and bool(evidence_file),
+        "No IP intelligence data file or evidence file available")
+    def test_onpremise_performance_console_refuses_a_free_file(self):
+        # The free file is refused when only a paid one may be measured,
+        # from the tier of the data set loaded, and nothing is measured.
+        from fiftyone_ipintelligence_examples.onpremise import performance_console
+        evidence = performance_console.load_evidence(evidence_file, 50)
+        output = []
+        with self.assertRaises(performance_console.FreeDataFileError):
+            performance_console.PerformanceConsole().run(
+                data_file,
+                evidence,
+                Logger(min_level="error"),
+                output.append,
+                threads=1,
+                paid_data_file_only=True)
+        self.assertFalse(
+            [line for line in output if line.startswith("Processed ")],
+            output)
+
+        # Run from the command line, as the performance step runs it, it
+        # says why and ends with its own exit code.
+        printed = io.StringIO()
+        with mock.patch("sys.stdout", printed), \
+                self.assertRaises(SystemExit) as ended:
+            performance_console.main([
+                "-d", data_file, "-e", evidence_file, "-n", "50",
+                "--paid_data_file_only"])
+        self.assertEqual(
+            performance_console.FREE_DATA_FILE_EXIT_CODE, ended.exception.code)
+        self.assertIn(
+            performance_console.FREE_DATA_FILE_REFUSED, printed.getvalue())
 
     @unittest.skipUnless(
         bool(data_file) and bool(evidence_file),

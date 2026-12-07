@@ -145,6 +145,21 @@ class OnPremisePerformanceTests(unittest.TestCase):
             ExampleUtils.get_enterprise_offer(performance.CONTACT_US), output)
         self.assertIn("Find out more:", output)
 
+    def test_refuses_the_lite_file_when_told_to_measure_a_paid_one(self):
+        # The tier comes from the data set loaded, so the free Lite file is
+        # refused whatever it is called, and nothing is measured.
+        finished = subprocess.run(
+            [sys.executable, "-m", MODULE, "-d", self.data_file,
+             "-e", self.evidence_file, "-t", str(THREADS),
+             "--paid_data_file_only"],
+            capture_output=True, text=True, timeout=HANG_TIMEOUT_SECONDS)
+
+        output = finished.stdout + finished.stderr
+        self.assertEqual(
+            performance.FREE_DATA_FILE_EXIT_CODE, finished.returncode, output)
+        self.assertIn(performance.FREE_DATA_FILE_REFUSED, output)
+        self.assertIsNone(counts(output), output)
+
     def test_runs_with_fewer_user_agents_than_threads(self):
         output, _ = self.run_example(1)
 

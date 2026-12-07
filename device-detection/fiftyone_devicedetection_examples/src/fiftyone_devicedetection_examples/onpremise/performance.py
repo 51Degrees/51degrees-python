@@ -76,6 +76,13 @@ FIND_OUT_MORE = [
      "https://github.com/51Degrees/51degrees-cxx"),
 ]
 
+# What the example prints, and the exit code it ends with, when it is told to
+# measure only a paid data file and the data file loaded is the free one.
+FREE_DATA_FILE_REFUSED = (
+    "The data file loaded is the free Lite data file, and only the TAC or "
+    "Enterprise data file may be measured, so nothing was measured.")
+FREE_DATA_FILE_EXIT_CODE = 2
+
 # The number of User-Agents detected before timing starts, so that any lazy
 # initialization is not included in the timed run.
 WARM_UP_USER_AGENTS = 100
@@ -173,6 +180,9 @@ def main(argv):
     ap.add_argument('-d', '--data_file', default='', help='Path to data file')
     ap.add_argument('-e', '--evidence_file', default='', help='Path to the YAML evidence file')
     ap.add_argument('-j', '--json_output', default='', help='Output results in JSON format')
+    ap.add_argument('--paid_data_file_only', action='store_true',
+                    help='Measure nothing, and end with an error, when the '
+                         'data file is the free Lite one')
     ap.add_argument('-t', '--threads', type=int, default=None,
                     help='Number of threads (defaults to the number of '
                          'processors this process may run on)')
@@ -216,6 +226,11 @@ def main(argv):
     with build_pipeline(args.data_file) as pipeline:
         engine = pipeline.get_element("device")
         print(ExampleUtils.describe_data_file(engine))
+        # The tier is read from the data set the engine loaded, so a free
+        # file under a paid file's name is still refused.
+        if args.paid_data_file_only and ExampleUtils.is_lite_data_file(engine):
+            print(FREE_DATA_FILE_REFUSED)
+            sys.exit(FREE_DATA_FILE_EXIT_CODE)
 
         for user_agent in user_agents[:WARM_UP_USER_AGENTS]:
             process_user_agent(pipeline, user_agent)

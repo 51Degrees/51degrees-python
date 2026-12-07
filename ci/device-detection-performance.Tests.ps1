@@ -76,9 +76,11 @@ It 'measures both benchmarks on the TAC file' {
     $output = & $script:Script -RepoName $script:Product -Name 'test' |
         Out-String
 
-    # The console benchmark takes the data file as an option.
+    # The console benchmark takes the data file as an option, and is told
+    # to refuse a data set whose tier is the free one.
     Should -Invoke python -Times 1 -Exactly -ParameterFilter {
-        (Get-DataFileArgument $args) -eq 'TAC-HashV41.hash'
+        (Get-DataFileArgument $args) -eq 'TAC-HashV41.hash' -and
+            $args -contains '--paid_data_file_only'
     }
     # The web benchmark takes the data file and then the evidence.
     Should -Invoke python -Times 1 -Exactly -ParameterFilter {

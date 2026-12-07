@@ -79,6 +79,21 @@ FIND_OUT_MORE = [
      "https://github.com/51Degrees/51degrees-cxx"),
 ]
 
+# What the benchmark prints, and the exit code it ends with, when it is told
+# to measure only a paid data file and the data file loaded is a free one.
+FREE_DATA_FILE_REFUSED = (
+    "The data file loaded is a free one, and only the Enterprise data file "
+    "may be measured, so nothing was measured.")
+FREE_DATA_FILE_EXIT_CODE = 2
+
+
+class FreeDataFileError(Exception):
+    """!
+    Raised when the benchmark must measure only a paid data file and the
+    data set loaded is from a free one.
+    """
+
+
 # The number of records processed before timing starts, so that any lazy
 # initialization is not included in the timed run.
 WARM_UP_RECORDS = 100
@@ -157,11 +172,13 @@ def _time_lookups(pipeline, shares):
 
 class PerformanceConsole():
     def run(self, data_file, evidence, logger, output, threads=None,
-            performance_profile="MaxPerformance"):
+            performance_profile="MaxPerformance", paid_data_file_only=False):
 
         """!
         Time how long it takes to process the supplied list of evidence
-        records, shared among the threads, with one pipeline.
+        records, shared among the threads, with one pipeline. With
+        paid_data_file_only, raise FreeDataFileError rather than measure
+        when the data set loaded is from a free data file.
         """
 
         if threads is None:
@@ -178,6 +195,11 @@ class PerformanceConsole():
                 data_file, performance_profile, logger) as pipeline:
             ExampleUtils.check_data_file(pipeline, logger)
             output(ExampleUtils.describe_data_file(pipeline))
+            # The tier is read from the data set the engine loaded, so a
+            # free file under a paid file's name is still refused.
+            if paid_data_file_only and ExampleUtils.is_free_data_file(
+                    pipeline.flow_elements_list["ip"]):
+                raise FreeDataFileError(FREE_DATA_FILE_REFUSED)
             for record in evidence[:WARM_UP_RECORDS]:
                 _process_record(pipeline, record)
             elapsed = _time_lookups(pipeline, shares)
@@ -230,6 +252,9 @@ def main(argv):
              "this process may run on)")
     ap.add_argument("-p", "--performance_profile", default="MaxPerformance",
         help="Performance profile, MaxPerformance by default")
+    ap.add_argument("--paid_data_file_only", action="store_true",
+        help="Measure nothing, and end with an error, when the data file is "
+             "a free one")
     args = ap.parse_args(argv)
 
     # By default the free ASN data file is used, which is far smaller than the
@@ -241,9 +266,15 @@ def main(argv):
 
     if data_file and evidence_file:
         evidence = load_evidence(evidence_file, args.record_limit)
-        results = PerformanceConsole().run(
-            data_file, evidence, logger, print,
-            threads=args.threads, performance_profile=args.performance_profile)
+        try:
+            results = PerformanceConsole().run(
+                data_file, evidence, logger, print,
+                threads=args.threads,
+                performance_profile=args.performance_profile,
+                paid_data_file_only=args.paid_data_file_only)
+        except FreeDataFileError as e:
+            print(e)
+            sys.exit(FREE_DATA_FILE_EXIT_CODE)
         if args.json_output:
             with open(args.json_output, "w") as fout:
                 json.dump(results, fout)
