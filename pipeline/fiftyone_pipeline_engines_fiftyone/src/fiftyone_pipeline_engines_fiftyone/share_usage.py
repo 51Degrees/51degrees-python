@@ -947,6 +947,14 @@ def is_valid_xml_char(code):
     return any(low <= code <= high for low, high in VALID_XML_RANGES)
 
 
+# Text of characters XML 1.0 allows, and any character written as an entity.
+# Text that is all allowed and has no entity character is written as it is.
+VALID_XML_TEXT = re.compile("[" + "".join(
+    re.escape(chr(low)) + "-" + re.escape(chr(high))
+    for low, high in VALID_XML_RANGES) + "]*")
+XML_ENTITY_CHARACTER = re.compile("[" + re.escape("".join(XML_ENTITIES)) + "]")
+
+
 # The characters XML 1.0 allows in a name, without the colon, which names a
 # namespace.
 XML_NAME_START = (
@@ -1105,8 +1113,14 @@ class ReplacedString:
             if not isinstance(text, str):
                 text = str(text)
             self.truncated = len(text) > SHARE_USAGE_MAX_EVIDENCE_LENGTH
-            self.result = "".join(
-                map(self.map_char, text[0:SHARE_USAGE_MAX_EVIDENCE_LENGTH]))
+            text = text[0:SHARE_USAGE_MAX_EVIDENCE_LENGTH]
+            # Most values need no change, which one match finds far faster
+            # than mapping each character.
+            if (VALID_XML_TEXT.fullmatch(text)
+                    and not XML_ENTITY_CHARACTER.search(text)):
+                self.result = text
+            else:
+                self.result = "".join(map(self.map_char, text))
 
     def map_char(self, char):
         code = ord(char)
