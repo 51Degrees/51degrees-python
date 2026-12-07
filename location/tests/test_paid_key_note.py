@@ -88,7 +88,7 @@ class StandInHandler(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0].lower()
         if path.endswith("/accessibleproperties"):
             self.answer(200, {"Products": {"location": {
-                "DataTier": "CloudV4Free",
+                "DataTier": "CloudV5Basic",
                 "Properties": [
                     {"Name": name, "Type": "String", "Category": "Location"}
                     for name in properties]}}})
@@ -184,6 +184,14 @@ class LocationPaidKeyNoteTests(unittest.TestCase):
         self.assertIn("United Kingdom", output)
         self.assertIn("Oxford Road", output)
 
+    def test_getting_started_missing_only_a_free_property_gets_no_note(self):
+        # The country is free, so a key that returns everything but it needs
+        # no paid resource key and gets no note.
+        output, _ = run_getting_started(
+            {"JavaScript": "// location snippet", "Road": "Oxford Road"})
+        self.assertNotIn("paid Resource Key", output)
+        self.assertIn("Oxford Road", output)
+
     def test_web_with_a_free_key_shows_the_note_once(self):
         page, module = web_page(FREE)
         self.assert_tagged(module.CONTACT_US, "web.py")
@@ -197,14 +205,20 @@ class LocationPaidKeyNoteTests(unittest.TestCase):
         page, _ = web_page(COMPLETE)
         self.assertNotIn("paid Resource Key", page)
 
-    def test_the_note_names_several_properties_as_them(self):
+    def test_the_note_says_to_create_a_new_key_and_contact_us(self):
         _, names = run_getting_started(COMPLETE)
-        self.assertEqual(
-            "These properties need a paid Resource Key: Country, Town. If "
-            "yours is paid, add them on the configuration page. If it is "
-            "free, contact us about a paid one at https://example.test/",
-            names["get_paid_key_note"](
-                ["Country", "Town", "Country"], "https://example.test/"))
+        note = names["get_paid_key_note"](["Road"], "https://example.test/")
+        self.assertTrue(note.startswith(
+            "Some of these properties need a paid Resource Key. A Resource "
+            "Key's properties are chosen when it is created and cannot be "
+            "changed, so create a new Resource Key that includes them at "
+            "https://51degrees.com/configure/"), note)
+        self.assertIn(
+            "\nA paid Resource Key needs a paid License Key. If you do not "
+            "have one, contact us at https://example.test/", note)
+        self.assertNotIn("configuration page", note)
+        self.assertNotIn("add them", note)
+        self.assertTrue(note.endswith("https://example.test/"))
 
 
 if __name__ == "__main__":

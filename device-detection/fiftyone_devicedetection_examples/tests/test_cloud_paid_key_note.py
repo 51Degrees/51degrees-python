@@ -141,7 +141,7 @@ class StandInHandler(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0].lower()
         if path.endswith("/accessibleproperties"):
             self.answer(200, {"Products": {"device": {
-                "DataTier": "CloudV4Free",
+                "DataTier": "CloudV5Basic",
                 "Properties": [
                     {"Name": name, "Type": kind, "Category": "Device"}
                     for name, kind in properties.items()]}}})
@@ -404,27 +404,39 @@ class FakeData:
 
 class PaidKeyHelperTests(unittest.TestCase):
 
-    def test_names_one_property_as_it(self):
+    def test_the_note_says_to_create_a_new_key_and_contact_us(self):
         self.assertEqual(
-            "This property needs a paid Resource Key: HardwareVendor. If "
-            "yours is paid, add it on the configuration page. If it is "
-            "free, contact us about a paid one at https://example.test/",
+            "Some of these properties need a paid Resource Key. A Resource "
+            "Key's properties are chosen when it is created and cannot be "
+            "changed, so create a new Resource Key that includes them at "
+            + ExampleUtils.CONFIGURE + "\n"
+            "A paid Resource Key needs a paid License Key. If you do not have "
+            "one, contact us at https://example.test/",
             ExampleUtils.get_paid_key_note(
-                ["HardwareVendor"], "https://example.test/"))
+                ["HardwareVendor", "HardwareName"], "https://example.test/"))
 
-    def test_names_several_properties_once_each_as_them(self):
-        self.assertEqual(
-            "These properties need a paid Resource Key: HardwareVendor, "
-            "HardwareName. If yours is paid, add them on the configuration "
-            "page. If it is free, contact us about a paid one at "
-            "https://example.test/",
-            ExampleUtils.get_paid_key_note(
-                ["HardwareVendor", "HardwareName", "HardwareVendor"],
-                "https://example.test/"))
+    def test_the_note_never_says_to_add_to_an_existing_key(self):
+        note = ExampleUtils.get_paid_key_note(
+            ["HardwareVendor"], "https://example.test/")
+        self.assertNotIn("configuration page", note)
+        self.assertNotIn("add it", note)
+        self.assertNotIn("add them", note)
+        self.assertTrue(note.endswith("https://example.test/"))
 
-    def test_needs_a_paid_key_for_a_property_left_out(self):
-        self.assertTrue(ExampleUtils.needs_paid_key(FakeData(), "x"))
-        self.assertTrue(ExampleUtils.needs_paid_key(None, "x"))
+    def test_needs_a_paid_key_for_a_paid_property_left_out(self):
+        # PlatformName needs a paid resource key though the old hard-coded
+        # list left it out, so a key that cannot return it needs a paid one.
+        self.assertTrue(
+            ExampleUtils.needs_paid_key(FakeData(), "platformname"))
+        self.assertTrue(ExampleUtils.needs_paid_key(None, "platformname"))
+
+    def test_needs_no_paid_key_for_a_free_property_left_out(self):
+        # DeviceType is free, so a key that leaves it out needs no paid one.
+        # The old hard-coded list counted DeviceType as paid, so this guards
+        # the correction.
+        self.assertFalse(
+            ExampleUtils.needs_paid_key(FakeData(), "devicetype"))
+        self.assertFalse(ExampleUtils.needs_paid_key(None, "ismobile"))
 
     def test_needs_a_paid_key_for_a_paid_feature(self):
         data = FakeData(x=FakeValue(reason=(

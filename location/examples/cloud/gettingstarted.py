@@ -31,7 +31,11 @@
 # What is at coordinates:-0.9822207999999999, 51.458048?
 # Country: United Kingdom
 # Road: Unknown (...)
-# This property needs a paid Resource Key: Road. ...
+# Some of these properties need a paid Resource Key. A Resource Key's
+# properties are chosen when it is created and cannot be changed, so create a
+# new Resource Key that includes them at ...
+# A paid Resource Key needs a paid License Key. If you do not have one,
+# contact us at ...
 #
 # ```
 

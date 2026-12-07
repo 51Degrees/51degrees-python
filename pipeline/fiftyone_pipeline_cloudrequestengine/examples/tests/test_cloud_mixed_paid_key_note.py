@@ -64,6 +64,12 @@ EVERY = {
     "ip": [name for _, name in EXAMPLE.IP_PROPERTIES],
 }
 
+def without(sections, section, name):
+    """The sections with one property of one section left out."""
+    return {s: [n for n in names if not (s == section and n == name)]
+            for s, names in sections.items()}
+
+
 # The labels a free key cannot return, as the note names them, in the order
 # the example shows them.
 MISSING = [
@@ -102,7 +108,7 @@ class StandInHandler(http.server.BaseHTTPRequestHandler):
         if path.endswith("/accessibleproperties"):
             self.answer(200, {"Products": {
                 section: {
-                    "DataTier": "CloudV4Free",
+                    "DataTier": "CloudV5Basic",
                     "Properties": [
                         {"Name": name, "Type": "String", "Category": ""}
                         for name in names]}
@@ -216,12 +222,40 @@ class MixedConsolePaidKeyNoteTests(unittest.TestCase):
             "ip": [name for _, name, _ in web.IP_PROPERTIES]})
         self.assertNotIn("paid Resource Key", page)
 
-    def test_the_note_names_one_property_as_it(self):
+    def test_a_key_missing_only_a_paid_property_gets_the_note(self):
+        # PlatformName needs a paid resource key though the old hard-coded
+        # list left it out, so a key that returns everything but it still
+        # gets the note.
+        output = run_example(without(EVERY, "device", "platformname"))
+        note = ExampleUtils.get_paid_key_note(
+            ["Platform Name"], EXAMPLE.CONTACT_US)
+        self.assertEqual(1, output.count(note), output)
+        self.assertNotIn("Traceback", output)
+
+    def test_a_key_missing_only_a_free_property_gets_no_note(self):
+        # DeviceType is free, so a key that returns everything but it needs
+        # no paid resource key and gets no note.
+        output = run_example(without(EVERY, "device", "devicetype"))
+        self.assertNotIn("paid Resource Key", output)
+        self.assertIn("Find out more:", output)
+
+    def test_the_note_says_to_create_a_new_key_and_contact_us(self):
         self.assertEqual(
-            "This property needs a paid Resource Key: Town. If yours is "
-            "paid, add it on the configuration page. If it is free, contact "
-            "us about a paid one at https://example.test/",
+            "Some of these properties need a paid Resource Key. A Resource "
+            "Key's properties are chosen when it is created and cannot be "
+            "changed, so create a new Resource Key that includes them at "
+            + ExampleUtils.CONFIGURE + "\n"
+            "A paid Resource Key needs a paid License Key. If you do not have "
+            "one, contact us at https://example.test/",
             ExampleUtils.get_paid_key_note(["Town"], "https://example.test/"))
+
+    def test_the_note_never_says_to_add_to_an_existing_key(self):
+        note = ExampleUtils.get_paid_key_note(
+            ["Town"], "https://example.test/")
+        self.assertNotIn("configuration page", note)
+        self.assertNotIn("add it", note)
+        self.assertNotIn("add them", note)
+        self.assertTrue(note.endswith("https://example.test/"))
 
 
 if __name__ == "__main__":

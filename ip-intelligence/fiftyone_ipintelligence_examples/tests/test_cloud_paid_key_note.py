@@ -30,7 +30,6 @@ stand-in answers as the cloud service does, so these tests need no key and
 no network.
 """
 
-import html
 import http.server
 import json
 import os
@@ -151,7 +150,7 @@ class StandInHandler(http.server.BaseHTTPRequestHandler):
         if path.endswith("/accessibleproperties"):
             self.answer(200, {"Products": {
                 product: {
-                    "DataTier": "CloudV4Free",
+                    "DataTier": "CloudV5Basic",
                     "Properties": [
                         {"Name": name, "Type": kind, "Category": ""}
                         for name, (kind, _) in properties.items()]}
@@ -219,12 +218,9 @@ def run_web():
 
 
 def web_note(missing, contact_us):
-    """The note as the web example's page shows it, with the link as a
+    """The note as the web example's page shows it, with each link as a
     link."""
-    link = html.escape(contact_us)
-    return html.escape(
-        ExampleUtils.get_paid_key_note(missing, contact_us)).replace(
-            link, f'<a href="{link}">{link}</a>')
+    return ExampleUtils.get_paid_key_note_html(missing, contact_us)
 
 
 # Each example, how it is run, the properties its note names, and how the
@@ -283,23 +279,57 @@ class PaidKeyNoteTests(unittest.TestCase):
                 self.assertNotIn("Traceback", output)
 
 
+def without(products, product, name):
+    """The products with one property of one product left out."""
+    trimmed = {p: dict(properties) for p, properties in products.items()}
+    trimmed[product].pop(name, None)
+    return trimmed
+
+
+class PaidKeyEdgeTests(unittest.TestCase):
+
+    def test_a_key_missing_only_a_paid_property_gets_the_note(self):
+        # RegisteredName needs a paid resource key though the old hard-coded
+        # list counted it free, so a key that returns everything but it still
+        # gets the note.
+        with stand_in_cloud(without(merge(FREE, PAID), "ip", "RegisteredName")):
+            output = run_console(
+                gettingstarted_console.GettingStartedConsole)
+        note = ExampleUtils.get_paid_key_note(
+            ["RegisteredName"], gettingstarted_console.CONTACT_US)
+        self.assertEqual(1, output.count(note), output)
+        self.assertNotIn("Traceback", output)
+
+    def test_a_key_missing_only_a_free_property_gets_no_note(self):
+        # Country is free, so a key that returns everything but it needs no
+        # paid resource key and gets no note.
+        with stand_in_cloud(without(merge(FREE, PAID), "ip", "Country")):
+            output = run_console(
+                gettingstarted_console.GettingStartedConsole)
+        self.assertNotIn(gettingstarted_console.CONTACT_US, output)
+        self.assertNotIn("Traceback", output)
+
+
 class PaidKeyHelperTests(unittest.TestCase):
 
-    def test_names_one_property_as_it(self):
+    def test_the_note_says_to_create_a_new_key_and_contact_us(self):
         self.assertEqual(
-            "This property needs a paid Resource Key: Country. If yours is "
-            "paid, add it on the configuration page. If it is free, contact "
-            "us about a paid one at https://example.test/",
+            "Some of these properties are not in your Resource Key, and a "
+            "Resource Key's properties cannot be changed after it is created. "
+            "Create a new Resource Key that includes the ones you need at "
+            + ExampleUtils.CONFIGURE + "\n"
+            "Several of them are only in the Pro and Bespoke Resource Keys, "
+            "so contact us about one at https://example.test/",
             ExampleUtils.get_paid_key_note(
-                ["Country"], "https://example.test/"))
+                ["RegisteredName", "Town"], "https://example.test/"))
 
-    def test_names_several_properties_once_each_as_them(self):
-        self.assertEqual(
-            "These properties need a paid Resource Key: Country, Town. If "
-            "yours is paid, add them on the configuration page. If it is "
-            "free, contact us about a paid one at https://example.test/",
-            ExampleUtils.get_paid_key_note(
-                ["Country", "Town", "Country"], "https://example.test/"))
+    def test_the_note_never_says_to_add_to_an_existing_key(self):
+        note = ExampleUtils.get_paid_key_note(
+            ["RegisteredName"], "https://example.test/")
+        self.assertNotIn("configuration page", note)
+        self.assertNotIn("add it", note)
+        self.assertNotIn("add them", note)
+        self.assertTrue(note.endswith("https://example.test/"))
 
 
 if __name__ == "__main__":
