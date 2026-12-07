@@ -102,7 +102,9 @@ class GetAllPropertiesConsole():
         # Say once what to do about any shown property the key could not
         # return.
         if missing:
-            output(ExampleUtils.get_paid_key_note(missing, CONTACT_US))
+            output(ExampleUtils.get_paid_key_note(
+                missing, CONTACT_US,
+                pro_only=ExampleUtils.needs_pro_key(missing)))
 
     def get_value_to_output(self, ip_data, property_name):
         # Retrieve the value via the engine. Missing properties return a
