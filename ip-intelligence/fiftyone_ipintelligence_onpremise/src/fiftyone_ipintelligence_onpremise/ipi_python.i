@@ -95,4 +95,6 @@ static void refreshWithoutGil(Refresh refresh) {
 	refreshWithoutGil([&]() { arg1->refreshData(arg2, arg3); });
 %}
 
+%include "free_threading.i"
+
 %include "cxx/src/ipi/ipi.i"
