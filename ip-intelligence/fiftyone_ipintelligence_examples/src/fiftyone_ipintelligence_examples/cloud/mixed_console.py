@@ -85,6 +85,15 @@ IP_PROPERTIES = [
     "Longitude",
 ]
 
+# The properties shown that are only in the Pro and Bespoke resource keys. The
+# note names those keys only when one of these is missing.
+PRO_ONLY_PROPERTIES = [
+    "CountryCode",
+    "RegisteredName",
+    "RegisteredOwner",
+    "RegisteredCountry",
+]
+
 # Where to ask about a paid resource key, for the properties a free key
 # does not return.
 CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-mixed_console.py&utm_term=paid-resource-key"
@@ -141,7 +150,9 @@ class MixedConsole():
         for evidence in COMBINED_EVIDENCE:
             missing += self.analyse_evidence(evidence, pipeline, output)
         if missing:
-            output(ExampleUtils.get_paid_key_note(missing, CONTACT_US))
+            output(ExampleUtils.get_paid_key_note(
+                missing, CONTACT_US,
+                pro_only=any(name in PRO_ONLY_PROPERTIES for name in missing)))
 
     def analyse_evidence(self, evidence, pipeline, output):
 
