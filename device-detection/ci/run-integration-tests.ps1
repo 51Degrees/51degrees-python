@@ -97,22 +97,34 @@ $env:_51DEGREES_EXAMPLE_LANG = 'python'
 # The examples run from their own virtual environment, created once here so a
 # running example never holds a file the second setup would need to replace.
 # .venv name is already taken by tox, so this venv uses another directory name.
+# The packages the publish built, which common-ci's run-integration-tests.ps1
+# above lists in this file when it runs in the publish Test job. Named from the
+# checkout root, so it is resolved before the push below.
+$builtPackages = "$PWD/package/pre-publish-requirements.txt"
 $examplesDir = (Resolve-Path "$PSScriptRoot/../fiftyone_devicedetection_examples").Path
 $py = Join-Path $examplesDir ($IsWindows ? ".virtualenv/Scripts/python.exe" : ".virtualenv/bin/python")
 Push-Location $examplesDir
 try {
     python3 -m venv .virtualenv
     if ($LASTEXITCODE -ne 0) { throw "failed to create the examples virtual environment" }
-    # Every 51Degrees package the examples need comes from this checkout rather
-    # than a package index, as in the examples' tox.ini, so the examples run
-    # with the code they are released with.
-    $deviceDetection = 'fiftyone_devicedetection', 'fiftyone_devicedetection_cloud',
-        'fiftyone_devicedetection_onpremise', 'fiftyone_devicedetection_shared'
-    $pipeline = 'fiftyone_pipeline_core', 'fiftyone_pipeline_engines',
-        'fiftyone_pipeline_engines_fiftyone', 'fiftyone_pipeline_cloudrequestengine'
-    $local = @($deviceDetection | ForEach-Object { '-e'; "../$_" }) +
-        @($pipeline | ForEach-Object { '-e'; "../../pipeline/$_" })
-    & $py -m pip install -e . @local
+    if ($env:GITHUB_JOB -eq 'Test' -and (Test-Path $builtPackages)) {
+        # The publish Test job runs the contract against the packages the publish
+        # built, not the checkout, so it tests what will be published, as the
+        # examples' pre-publish tox environment and the other languages' publish
+        # tests do.
+        & $py -m pip install -e . -r $builtPackages
+    } else {
+        # A pull request keeps the checkout: every 51Degrees package the examples
+        # need comes from here rather than a package index, as in the examples'
+        # tox.ini, so the examples run with the code they are released with.
+        $deviceDetection = 'fiftyone_devicedetection', 'fiftyone_devicedetection_cloud',
+            'fiftyone_devicedetection_onpremise', 'fiftyone_devicedetection_shared'
+        $pipeline = 'fiftyone_pipeline_core', 'fiftyone_pipeline_engines',
+            'fiftyone_pipeline_engines_fiftyone', 'fiftyone_pipeline_cloudrequestengine'
+        $local = @($deviceDetection | ForEach-Object { '-e'; "../$_" }) +
+            @($pipeline | ForEach-Object { '-e'; "../../pipeline/$_" })
+        & $py -m pip install -e . @local
+    }
     if ($LASTEXITCODE -ne 0) { throw "failed to install the examples package" }
 } finally { Pop-Location }
 
