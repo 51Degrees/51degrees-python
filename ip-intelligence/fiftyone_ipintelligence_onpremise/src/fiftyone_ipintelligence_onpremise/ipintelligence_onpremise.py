@@ -24,6 +24,7 @@ from __future__ import absolute_import
 import datetime
 import multiprocessing
 import os.path
+import threading
 
 from .constants import *
 
@@ -137,6 +138,11 @@ class IpIntelligenceOnPremise(Engine):
         self.datakey = "ip"
 
         self._element_data_pool = ElementDataPool()
+
+        # Held while the native engine is built, so that two threads which
+        # both find it missing, such as a pipeline being built and a data
+        # file update, load the data once between them.
+        self.engine_lock = threading.Lock()
 
         # The evidence key filter, with the key list it was made from. See
         # get_evidence_key_filter.
@@ -432,8 +438,9 @@ class IpIntelligenceOnPremise(Engine):
         super(IpIntelligenceOnPremise, self).on_registration(pipeline)
         # The native engine is built once, so an engine in several
         # pipelines loads its data file once and every pipeline uses it.
-        if getattr(self, "engine", None) is None:
-            self.init_engine()
+        with self.engine_lock:
+            if getattr(self, "engine", None) is None:
+                self.init_engine()
 
     def close(self):
 
