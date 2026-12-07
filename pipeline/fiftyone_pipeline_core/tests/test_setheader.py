@@ -241,3 +241,22 @@ class SetHeaderMultiPipelineTests(unittest.TestCase):
         self.assertEqual({}, response_headers(pipeline))
         source.properties = properties
         self.assertEqual(BROWSER_HEADERS, response_headers(pipeline))
+
+    # When every element has its properties and none is a SetHeader
+    # property, the empty list is final, so the Pipeline's properties are
+    # looked through once and not on every request.
+    def test_an_empty_list_is_kept_once_every_element_has_properties(self):
+        class CountingSetHeaderElement(SetHeaderElement):
+            scans = 0
+
+            def get_setheader_properties_pipeline(self, pipeline):
+                CountingSetHeaderElement.scans += 1
+                return super(CountingSetHeaderElement, self) \
+                    .get_setheader_properties_pipeline(pipeline)
+
+        pipeline = Pipeline([
+            HeaderSourceElement("browser", "BrowserName", "Chrome"),
+            CountingSetHeaderElement()])
+        for _ in range(3):
+            self.assertEqual({}, response_headers(pipeline))
+        self.assertEqual(1, CountingSetHeaderElement.scans)

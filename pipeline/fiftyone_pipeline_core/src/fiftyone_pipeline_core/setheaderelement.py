@@ -81,18 +81,22 @@ class SetHeaderElement(FlowElement):
     
         """
 
-        # An empty list is built again on the next request, because a cloud
-        # engine has no properties until the cloud service answers. Requests
-        # that build a list at the same time build the same one, so either
-        # may be kept.
+        # An empty list is built again on the next request while any element
+        # has no properties, because a cloud engine has none until the cloud
+        # service answers. Once every element has its properties an empty
+        # list is final and is kept. Requests that build a list at the same
+        # time build the same one, so either may be kept.
         pipeline = flowdata.pipeline
         setheader_properties = self._setheader_properties_by_pipeline.get(
             pipeline)
-        if not setheader_properties:
+        if setheader_properties is None:
             setheader_properties = self.get_setheader_properties_pipeline(
                 pipeline)
-            self._setheader_properties_by_pipeline[pipeline] = (
-                setheader_properties)
+            if setheader_properties or all(
+                    flow_element.get_properties()
+                    for flow_element in pipeline.flow_elements):
+                self._setheader_properties_by_pipeline[pipeline] = (
+                    setheader_properties)
             if setheader_properties and not self.setheader_properties:
                 self.setheader_properties = {
                     datakey: list(names)
