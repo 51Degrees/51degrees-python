@@ -13,9 +13,11 @@ if (!$RunPerformance) {
 }
 
 # The benchmarks measure on the Enterprise data file, the one customers run.
-# fetch-assets.ps1 fetches it from common-ci's shared copy under its own name,
-# along with the evidence, so either one missing is an error, not a reason to
-# skip. The Enterprise file has RegisteredCountry, the property the benchmarks
+# fetch-assets.ps1 puts it in the assets under its own name, along with the
+# evidence, so either one missing is an error, not a reason to skip. The
+# Distributor gives the file for the data license key, and in GitHub Actions
+# it comes from the copy that common-ci's Nightly Shared Assets workflow
+# downloads each day. The Enterprise file has RegisteredCountry, the property the benchmarks
 # read, so each lookup returns a value.
 $dataFileName = '51Degrees-EnterpriseIpiV41.ipi'
 $evidenceFileName = 'ip-intelligence-evidence.yml'

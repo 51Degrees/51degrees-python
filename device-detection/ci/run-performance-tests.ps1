@@ -14,8 +14,10 @@ if (!$RunPerformance) {
 
 # The published figures are only ever for a paid data file, so both
 # benchmarks measure on the TAC data file and no other file is measured in
-# its place. fetch-assets.ps1 fetches it from common-ci's shared copy, along
-# with the evidence, so either one missing is an error.
+# its place. fetch-assets.ps1 puts it in the assets with the evidence, so
+# either one missing is an error. The Distributor gives the file for the data
+# license key, and in GitHub Actions it comes from the copy that common-ci's
+# Nightly Shared Assets workflow downloads each day.
 $dataFileName = 'TAC-HashV41.hash'
 $evidenceFileName = '20000 Evidence Records.yml'
 foreach ($file in $dataFileName, $evidenceFileName) {
