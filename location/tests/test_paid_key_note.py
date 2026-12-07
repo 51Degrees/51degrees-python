@@ -45,12 +45,17 @@ from unittest import mock
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples" / "cloud"
 
-# The location properties of a key without the country, each with the
-# value the stand-in gives it.
-WITHOUT_COUNTRY = {"Town": "Reading", "State": "England"}
+# The genuinely free location properties a free resource key returns, each
+# with the value the stand-in gives it. The country and the location
+# JavaScript are in the free Cloud V5 product.
+FREE = {"Country": "United Kingdom", "JavaScript": "// location snippet"}
 
-# The location properties of a key with the country.
-WITH_COUNTRY = {**WITHOUT_COUNTRY, "Country": "United Kingdom"}
+# The paid location property the examples also show. The road needs a paid
+# resource key.
+PAID = {"Road": "Oxford Road"}
+
+# A key that returns every property the examples show.
+COMPLETE = {**FREE, **PAID}
 
 # Some of the evidence keys the cloud service accepts.
 EVIDENCE_KEYS = ["query.51D_Pos_latitude", "query.51D_Pos_longitude"]
@@ -163,35 +168,37 @@ class LocationPaidKeyNoteTests(unittest.TestCase):
         self.assertEqual(f"examples-cloud-{file_name}", match.group(1))
         self.assertEqual("paid-resource-key", match.group(2))
 
-    def test_getting_started_without_the_country_gets_the_note_once(self):
-        output, names = run_getting_started(WITHOUT_COUNTRY)
+    def test_getting_started_with_a_free_key_notes_the_paid_property(self):
+        output, names = run_getting_started(FREE)
         self.assert_tagged(names["CONTACT_US"], "gettingstarted.py")
-        note = names["get_paid_key_note"](["Country"], names["CONTACT_US"])
+        note = names["get_paid_key_note"](["Road"], names["CONTACT_US"])
         self.assertTrue(note.endswith(names["CONTACT_US"]))
         self.assertEqual(1, output.count(note), output)
         self.assertIn(note + "\n", output)
+        self.assertIn("United Kingdom", output)
         self.assertIn("Find out more:", output)
 
-    def test_getting_started_with_the_country_gets_no_note(self):
-        output, _ = run_getting_started(WITH_COUNTRY)
+    def test_getting_started_with_a_complete_key_gets_no_note(self):
+        output, _ = run_getting_started(COMPLETE)
         self.assertNotIn("paid Resource Key", output)
         self.assertIn("United Kingdom", output)
+        self.assertIn("Oxford Road", output)
 
-    def test_web_without_the_country_shows_the_note_once(self):
-        page, module = web_page(WITHOUT_COUNTRY)
+    def test_web_with_a_free_key_shows_the_note_once(self):
+        page, module = web_page(FREE)
         self.assert_tagged(module.CONTACT_US, "web.py")
         link = html.escape(module.CONTACT_US)
-        note = module.get_paid_key_note_html(["Country"], module.CONTACT_US)
+        note = module.get_paid_key_note_html(["Road"], module.CONTACT_US)
         self.assertIn(f"<a href=\"{link}\">{link}</a>", note)
         self.assertEqual(1, page.count(note), page)
         self.assertIn("Find out more", page)
 
-    def test_web_with_the_country_shows_no_note(self):
-        page, _ = web_page(WITH_COUNTRY)
+    def test_web_with_a_complete_key_shows_no_note(self):
+        page, _ = web_page(COMPLETE)
         self.assertNotIn("paid Resource Key", page)
 
     def test_the_note_names_several_properties_as_them(self):
-        _, names = run_getting_started(WITH_COUNTRY)
+        _, names = run_getting_started(COMPLETE)
         self.assertEqual(
             "These properties need a paid Resource Key: Country, Town. If "
             "yours is paid, add them on the configuration page. If it is "

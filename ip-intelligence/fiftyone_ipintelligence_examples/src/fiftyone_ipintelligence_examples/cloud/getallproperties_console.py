@@ -46,10 +46,6 @@ SOME_IP_ADDRESS = "8.8.8.8"
 # Long values are truncated to this many characters for readability.
 MAX_VALUE_LENGTH = 200
 
-# Properties that only a paid resource key returns, which the list above
-# leaves out when the key in use cannot return them.
-PAID_PROPERTIES = ["Country", "Town"]
-
 # Where to ask about a paid resource key, for the properties a free key
 # does not return.
 CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-getallproperties_console.py&utm_term=paid-resource-key"
@@ -95,14 +91,16 @@ class GetAllPropertiesConsole():
         # Enumerate every property exposed by the engine and display its
         # value, sorted by property name.
         engine = pipeline.flow_elements_list["ip"]
-        for property_name in sorted(engine.get_properties().keys()):
+        property_names = sorted(engine.get_properties().keys())
+        missing = []
+        for property_name in property_names:
             output(f"\t{property_name} = "
                    f"{self.get_value_to_output(ip_data, property_name)}")
+            if ExampleUtils.needs_paid_key(ip_data, property_name):
+                missing.append(property_name)
 
-        # The list only holds what the key returns, so say once what to do
-        # about the paid properties it cannot return.
-        missing = [name for name in PAID_PROPERTIES
-                   if ExampleUtils.needs_paid_key(ip_data, name.lower())]
+        # Say once what to do about any shown property the key could not
+        # return.
         if missing:
             output(ExampleUtils.get_paid_key_note(missing, CONTACT_US))
 

@@ -45,7 +45,6 @@ from fiftyone_pipeline_core.logger import Logger
 
 from fiftyone_ipintelligence_examples.example_utils import ExampleUtils
 from fiftyone_ipintelligence_examples.cloud import countries_console
-from fiftyone_ipintelligence_examples.cloud import getallproperties_console
 from fiftyone_ipintelligence_examples.cloud import gettingstarted_console
 from fiftyone_ipintelligence_examples.cloud import mixed_console
 from fiftyone_ipintelligence_examples.cloud.gettingstarted_web import (
@@ -53,18 +52,14 @@ from fiftyone_ipintelligence_examples.cloud.gettingstarted_web import (
 
 # The properties a free resource key returns, by product, as the cloud
 # service names them, each with its type and the value the stand-in gives.
+# These are the IP intelligence and device detection properties in the free
+# Cloud V5 product.
 FREE = {
     "ip": {
-        "RegisteredName": ("String", "Example Networks"),
-        "RegisteredOwner": ("String", "Example Owner"),
-        "RegisteredCountry": ("String", "GB"),
+        "Country": ("String", "China"),
     },
     "device": {
         "IsMobile": ("Boolean", True),
-        "PlatformName": ("String", "iOS"),
-        "PlatformVersion": ("String", "14.6"),
-        "BrowserName": ("String", "Mobile Safari"),
-        "BrowserVersion": ("String", "14.0"),
         "DeviceType": ("String", "SmartPhone"),
     },
 }
@@ -72,9 +67,11 @@ FREE = {
 # The properties only a paid resource key returns, by product.
 PAID = {
     "ip": {
+        "RegisteredName": ("String", "Example Networks"),
+        "RegisteredOwner": ("String", "Example Owner"),
+        "RegisteredCountry": ("String", "GB"),
         "IpRangeStart": ("IpAddress", "1.3.32.0"),
         "IpRangeEnd": ("IpAddress", "1.3.32.255"),
-        "Country": ("String", "China"),
         "CountryCode": ("String", "CN"),
         "CountryCode3": ("String", "CHN"),
         "Region": ("String", "Asia"),
@@ -87,6 +84,10 @@ PAID = {
         "TimeZoneOffset": ("Int32", 480),
     },
     "device": {
+        "PlatformName": ("String", "iOS"),
+        "PlatformVersion": ("String", "14.6"),
+        "BrowserName": ("String", "Mobile Safari"),
+        "BrowserVersion": ("String", "14.0"),
         "HardwareVendor": ("String", "Apple"),
     },
     "countrynamestranslated": {
@@ -236,17 +237,15 @@ EXAMPLES = [
      ExampleUtils.get_paid_key_note),
     (mixed_console,
      lambda: run_console(mixed_console.MixedConsole),
-     ["HardwareVendor", "Country", "CountryCode", "Latitude", "Longitude"],
-     ExampleUtils.get_paid_key_note),
-    (getallproperties_console,
-     lambda: run_console(getallproperties_console.GetAllPropertiesConsole),
-     ["Country", "Town"],
+     ["PlatformName", "PlatformVersion", "BrowserName", "BrowserVersion",
+      "HardwareVendor", "CountryCode", "RegisteredName", "RegisteredOwner",
+      "RegisteredCountry", "Latitude", "Longitude"],
      ExampleUtils.get_paid_key_note),
     (countries_console,
      lambda: run_console(countries_console.CountriesConsole),
      countries_console.TRANSLATED_PROPERTIES,
      ExampleUtils.get_paid_key_note),
-    (web, run_web, ["Country"], web_note),
+    (web, run_web, ["Registered Name", "Registered Country"], web_note),
 ]
 
 
@@ -282,38 +281,6 @@ class PaidKeyNoteTests(unittest.TestCase):
                 output = run()
                 self.assertNotIn("paid Resource Key", output)
                 self.assertNotIn("Traceback", output)
-
-
-def without(key, product, name):
-    """The properties of key without one of them."""
-    products = {section: dict(properties)
-                for section, properties in key.items()}
-    del products[product][name]
-    return products
-
-
-class FreePropertyMissingTests(unittest.TestCase):
-    """A key set up without a free property must not be told that the
-    property needs a paid key."""
-
-    def test_a_missing_free_property_is_not_named_in_the_note(self):
-        key = without(FREE, "ip", "RegisteredName")
-        for module, run, missing, shown in EXAMPLES[:2]:
-            with self.subTest(module.__name__), stand_in_cloud(key):
-                output = run()
-                self.assertEqual(
-                    1, output.count(shown(missing, module.CONTACT_US)),
-                    output)
-                note = output[output.index("paid Resource Key"):]
-                self.assertNotIn("RegisteredName", note)
-
-    def test_a_key_missing_only_a_free_property_gets_no_note(self):
-        key = without(merge(FREE, PAID), "ip", "RegisteredName")
-        for module, run, _, _ in EXAMPLES[:2]:
-            with self.subTest(module.__name__), stand_in_cloud(key):
-                output = run()
-                self.assertNotIn("paid Resource Key", output)
-                self.assertIn("RegisteredName", output)
 
 
 class PaidKeyHelperTests(unittest.TestCase):

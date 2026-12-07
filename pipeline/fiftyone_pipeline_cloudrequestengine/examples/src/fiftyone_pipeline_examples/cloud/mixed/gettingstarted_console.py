@@ -161,15 +161,6 @@ class GettingStartedConsole():
         ("Time Zone Offset", "timezoneoffset"),
     ]
 
-    # The properties above that only a paid resource key returns. The free
-    # Lite data files have none of them. A free property that is missing
-    # shows its reason and gets no note.
-    PAID_PROPERTIES = {
-        "hardwarename", "hardwarevendor", "devicetype",
-        "country", "countrycode", "region", "state", "town", "latitude",
-        "longitude", "iprangestart", "iprangeend", "accuracyradiusmin",
-        "timezoneoffset"}
-
     # Where to ask about a paid resource key, for the properties a free key
     # does not return.
     CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-mixed-gettingstarted_console.py&utm_term=paid-resource-key"
@@ -280,12 +271,14 @@ class GettingStartedConsole():
 
         message.append(heading)
         message.append("-" * len(heading))
+        # Which of these properties a free resource key returns is not fixed
+        # here. The key is asked for each one, and any it cannot return is
+        # named in a note, so the example is right whatever the key includes.
         missing = []
         for label, property_name in properties:
             value = ExampleUtils.get_human_readable(element_data, property_name)
             message.append(f"\t{label}: {value}")
-            if property_name in cls.PAID_PROPERTIES and \
-                    ExampleUtils.needs_paid_key(element_data, property_name):
+            if ExampleUtils.needs_paid_key(element_data, property_name):
                 missing.append(label)
         return missing
 

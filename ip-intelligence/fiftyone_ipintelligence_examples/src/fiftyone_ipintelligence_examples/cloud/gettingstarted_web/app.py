@@ -83,16 +83,28 @@ def get_value(ip_data, property):
     return ExampleUtils.get_human_readable(ip_data, property)
 
 
+# The properties the page shows, as the label on the page and the property
+# name. Which of them a free resource key returns is not fixed here. The
+# key is asked for each one, and any it cannot return is named in the note.
+DISPLAY_PROPERTIES = [
+    ("Registered Name", "registeredname"),
+    ("Registered Country", "registeredcountry"),
+    ("Country", "country"),
+]
+
+
 def get_paid_key_note_html(ip_data):
     """!
-    A paragraph saying what to do about the country, which only a paid
-    resource key returns, with the contact link as a link, or nothing when
-    the key returns it.
+    A paragraph saying what to do about the properties the resource key in
+    use cannot return, with the contact link as a link, or nothing when the
+    key returns them all.
     """
-    if not ExampleUtils.needs_paid_key(ip_data, "country"):
+    missing = [label for label, name in DISPLAY_PROPERTIES
+               if ExampleUtils.needs_paid_key(ip_data, name)]
+    if not missing:
         return ""
     return ("<p>" +
-            ExampleUtils.get_paid_key_note_html(["Country"], CONTACT_US) +
+            ExampleUtils.get_paid_key_note_html(missing, CONTACT_US) +
             "</p>")
 
 

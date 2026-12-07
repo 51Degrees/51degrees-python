@@ -24,6 +24,31 @@
 
 import html
 
+
+def get_human_readable(data, property_name):
+    """Format a property value for display. A property can have a value, have
+    none with a reason the cloud service gave, or not be in the results at
+    all, and each one reads differently so the person running the example
+    can tell them apart."""
+    try:
+        value = data.get(property_name)
+    except Exception:  # pylint: disable=broad-exception-caught
+        value = None
+    if value is None:
+        return (f"Unknown (the property '{property_name}' is not in the "
+                "results, so the current resource key does not include it)")
+    if value.has_value():
+        result = value.value()
+        if isinstance(result, list):
+            return ", ".join(str(item) for item in result)
+        return result
+    reason = value.no_value_message()
+    if not reason:
+        return (f"Unknown (the cloud service returned no value for "
+                f"'{property_name}' and gave no reason)")
+    return f"Unknown ({reason})"
+
+
 # The cloud service gives a property the resource key is not entitled to
 # with no value and a reason that contains this.
 PAID_FEATURE = "paid feature"
