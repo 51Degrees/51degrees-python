@@ -3664,25 +3664,42 @@ namespace swig {
 }
 
 
+/* A buffer taken from a Python object, released after the call. */
+struct HeldBuffer {
+	Py_buffer view;
+	bool held = false;
+};
+
+
 #include <mutex>
 
 /* Held for each refresh, so that two never run at once. */
 static std::mutex oneRefreshAtATime;
 
-/* Calls refresh without the global interpreter lock, and takes the lock back
- * before an error from the refresh is raised in Python. */
-template <typename Refresh>
-static void refreshWithoutGil(Refresh refresh) {
+/* Calls call without the global interpreter lock, and takes the lock back
+ * before an error from the call is raised in Python. */
+template <typename Call>
+static void withoutGil(Call call) {
 	PyThreadState *state = PyEval_SaveThread();
 	try {
-		std::lock_guard<std::mutex> lock(oneRefreshAtATime);
-		refresh();
+		call();
 	}
 	catch (...) {
 		PyEval_RestoreThread(state);
 		throw;
 	}
 	PyEval_RestoreThread(state);
+}
+
+/* Calls refresh without the global interpreter lock, one refresh at a time.
+ * The refresh lock is taken without the global interpreter lock, so a thread
+ * waiting for it never stops other threads running Python. */
+template <typename Refresh>
+static void refreshWithoutGil(Refresh refresh) {
+	withoutGil([&]() {
+		std::lock_guard<std::mutex> lock(oneRefreshAtATime);
+		refresh();
+	});
 }
 
 
@@ -6184,21 +6201,6 @@ SWIGINTERN std::vector< unsigned char >::iterator std_vector_Sl_uint8_t_Sg__eras
 SWIGINTERN std::vector< unsigned char >::iterator std_vector_Sl_uint8_t_Sg__erase__SWIG_1(std::vector< uint8_t > *self,std::vector< unsigned char >::iterator first,std::vector< unsigned char >::iterator last){ return self->erase(first, last); }
 SWIGINTERN std::vector< unsigned char >::iterator std_vector_Sl_uint8_t_Sg__insert__SWIG_0(std::vector< uint8_t > *self,std::vector< unsigned char >::iterator pos,std::vector< unsigned char >::value_type const &x){ return self->insert(pos, x); }
 SWIGINTERN void std_vector_Sl_uint8_t_Sg__insert__SWIG_1(std::vector< uint8_t > *self,std::vector< unsigned char >::iterator pos,std::vector< unsigned char >::size_type n,std::vector< unsigned char >::value_type const &x){ self->insert(pos, n, x); }
-
-#if !defined(SWIG_NO_PYTHON_OLD_BUFFER_PROTOCOL)
-#if defined(Py_LIMITED_API) && Py_LIMITED_API<0x030b0000
-#if !defined(SWIG_PYTHON_OLD_BUFFER_PROTOCOL)
-#define SWIG_PYTHON_OLD_BUFFER_PROTOCOL
-#endif
-#endif
-#endif
-
-#if defined(SWIG_PYTHON_OLD_BUFFER_PROTOCOL) && PY_VERSION_HEX >= 0x030d0000
-#if defined(Py_LIMITED_API) && Py_LIMITED_API<0x030b0000
-#error "The old Buffer Protocol was removed in python-3.13, including from the Stable ABI. Note that the new Buffer Protocol must be used from python-3.13, however, it is only available in the Stable ABI from python-3.11, so Py_LIMITED_API must be >= 0x030b0000 for python-3.13 and later."
-#endif
-#endif
-
 
 SWIGINTERN int
 SWIG_AsVal_unsigned_SS_int (PyObject * obj, unsigned int *val)
@@ -17916,6 +17918,7 @@ SWIGINTERN PyObject *_wrap_new_ValueMetaDataKeySwig__SWIG_1(PyObject *self, Py_s
   std::string arg1 ;
   unsigned char *arg2 = (unsigned char *)0 ;
   long arg3 ;
+  HeldBuffer buffer2 ;
   ValueMetaDataKey *result = 0 ;
   
   (void)self;
@@ -17930,37 +17933,14 @@ SWIGINTERN PyObject *_wrap_new_ValueMetaDataKeySwig__SWIG_1(PyObject *self, Py_s
     if (SWIG_IsNewObj(res)) delete ptr;
   }
   {
-    int res; Py_ssize_t size = 0; const void *buf = 0;
-#if !defined(SWIG_PYTHON_OLD_BUFFER_PROTOCOL)
-    Py_buffer view;
-    res = PyObject_GetBuffer(swig_obj[1], &view, PyBUF_CONTIG_RO);
-#else
-#if defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6))
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated"
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#elif defined(_MSC_VER)
-#pragma warning(push)
-#pragma warning(disable: 4996)
-#endif
-    res = PyObject_AsReadBuffer(swig_obj[1], &buf, &size);
-#if defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6))
-#pragma GCC diagnostic pop
-#elif defined(_MSC_VER)
-#pragma warning(pop)
-#endif
-#endif
-    if (res < 0) {
+    if (PyObject_GetBuffer(swig_obj[1], &buffer2.view, PyBUF_CONTIG_RO) != 0) {
       PyErr_Clear();
-      SWIG_exception_fail(SWIG_ArgError(res), "in method '" "new_ValueMetaDataKeySwig" "', argument " "2"" of type '" "(unsigned char data[], long length)""'");
+      SWIG_exception_fail(SWIG_ArgError(SWIG_TypeError), "in method '" "new_ValueMetaDataKeySwig" "', argument " "2"" of type '" "(unsigned char data[], long length)""'")
+      ;
     }
-#if !defined(SWIG_PYTHON_OLD_BUFFER_PROTOCOL)
-    size = view.len;
-    buf = view.buf;
-    PyBuffer_Release(&view);
-#endif
-    arg2 = (unsigned char *) buf;
-    arg3 = (long) (size / sizeof(unsigned char));
+    buffer2.held = true;
+    arg2 = (unsigned char *)buffer2.view.buf;
+    arg3 = (long)buffer2.view.len;
   }
   {
     try {
@@ -17995,8 +17975,20 @@ SWIGINTERN PyObject *_wrap_new_ValueMetaDataKeySwig__SWIG_1(PyObject *self, Py_s
     }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ValueMetaDataKey, SWIG_POINTER_NEW |  0 );
+  {
+    if (buffer2.held) {
+      PyBuffer_Release(&buffer2.view);
+      buffer2.held = false;
+    }
+  }
   return resultobj;
 fail:
+  {
+    if (buffer2.held) {
+      PyBuffer_Release(&buffer2.view);
+      buffer2.held = false;
+    }
+  }
   return NULL;
 }
 
@@ -20574,7 +20566,10 @@ SWIGINTERN PyObject *_wrap_EngineBaseSwig_processBase(PyObject *self, PyObject *
   arg2 = reinterpret_cast< EvidenceBase * >(argp2);
   {
     try {
-      result = (ResultsBase *)(arg1)->processBase(arg2);;
+      withoutGil([&]() {
+        result = (ResultsBase *)arg1->processBase(arg2); 
+      });
+      ;
     }
     catch(FatalException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
@@ -20742,6 +20737,7 @@ SWIGINTERN PyObject *_wrap_EngineBaseSwig_refreshDataFromMemory(PyObject *self, 
   long arg3 ;
   void *argp1 = 0 ;
   int res1 = 0 ;
+  HeldBuffer buffer2 ;
   PyObject *swig_obj[2] ;
   
   (void)self;
@@ -20752,37 +20748,14 @@ SWIGINTERN PyObject *_wrap_EngineBaseSwig_refreshDataFromMemory(PyObject *self, 
   }
   arg1 = reinterpret_cast< EngineBase * >(argp1);
   {
-    int res; Py_ssize_t size = 0; const void *buf = 0;
-#if !defined(SWIG_PYTHON_OLD_BUFFER_PROTOCOL)
-    Py_buffer view;
-    res = PyObject_GetBuffer(swig_obj[1], &view, PyBUF_CONTIG_RO);
-#else
-#if defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6))
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated"
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#elif defined(_MSC_VER)
-#pragma warning(push)
-#pragma warning(disable: 4996)
-#endif
-    res = PyObject_AsReadBuffer(swig_obj[1], &buf, &size);
-#if defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6))
-#pragma GCC diagnostic pop
-#elif defined(_MSC_VER)
-#pragma warning(pop)
-#endif
-#endif
-    if (res < 0) {
+    if (PyObject_GetBuffer(swig_obj[1], &buffer2.view, PyBUF_CONTIG_RO) != 0) {
       PyErr_Clear();
-      SWIG_exception_fail(SWIG_ArgError(res), "in method '" "EngineBaseSwig_refreshDataFromMemory" "', argument " "2"" of type '" "(unsigned char data[], long length)""'");
+      SWIG_exception_fail(SWIG_ArgError(SWIG_TypeError), "in method '" "EngineBaseSwig_refreshDataFromMemory" "', argument " "2"" of type '" "(unsigned char data[], long length)""'")
+      ;
     }
-#if !defined(SWIG_PYTHON_OLD_BUFFER_PROTOCOL)
-    size = view.len;
-    buf = view.buf;
-    PyBuffer_Release(&view);
-#endif
-    arg2 = (unsigned char *) buf;
-    arg3 = (long) (size / sizeof(unsigned char));
+    buffer2.held = true;
+    arg2 = (unsigned char *)buffer2.view.buf;
+    arg3 = (long)buffer2.view.len;
   }
   {
     try {
@@ -20820,8 +20793,20 @@ SWIGINTERN PyObject *_wrap_EngineBaseSwig_refreshDataFromMemory(PyObject *self, 
     }
   }
   resultobj = SWIG_Py_Void();
+  {
+    if (buffer2.held) {
+      PyBuffer_Release(&buffer2.view);
+      buffer2.held = false;
+    }
+  }
   return resultobj;
 fail:
+  {
+    if (buffer2.held) {
+      PyBuffer_Release(&buffer2.view);
+      buffer2.held = false;
+    }
+  }
   return NULL;
 }
 
@@ -22655,7 +22640,10 @@ SWIGINTERN PyObject *_wrap_EngineDeviceDetectionSwig_processDeviceDetection__SWI
   arg2 = reinterpret_cast< EvidenceDeviceDetection * >(argp2);
   {
     try {
-      result = (ResultsDeviceDetection *)(arg1)->processDeviceDetection(arg2);;
+      withoutGil([&]() {
+        result = (ResultsDeviceDetection *)arg1->processDeviceDetection(arg2);
+        });
+      ;
     }
     catch(FatalException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
@@ -22717,7 +22705,11 @@ SWIGINTERN PyObject *_wrap_EngineDeviceDetectionSwig_processDeviceDetection__SWI
   arg2 = reinterpret_cast< char * >(buf2);
   {
     try {
-      result = (ResultsDeviceDetection *)(arg1)->processDeviceDetection((char const *)arg2);;
+      withoutGil([&]() {
+        result = (ResultsDeviceDetection *)arg1->processDeviceDetection(
+            (char const *)arg2);
+        });
+      ;
     }
     catch(FatalException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
@@ -29205,7 +29197,11 @@ SWIGINTERN PyObject *_wrap_new_EngineHashSwig__SWIG_0(PyObject *self, Py_ssize_t
   arg3 = reinterpret_cast< RequiredPropertiesConfig * >(argp3);
   {
     try {
-      result = (EngineHash *)new EngineHash((std::string const &)*arg1,arg2,arg3);;
+      withoutGil([&]() {
+        result = ((EngineHash *)new EngineHash(
+              (std::string const &)*arg1, arg2, arg3));
+        });
+      ;
     }
     catch(FatalException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
@@ -29250,6 +29246,7 @@ SWIGINTERN PyObject *_wrap_new_EngineHashSwig__SWIG_1(PyObject *self, Py_ssize_t
   long arg2 ;
   ConfigHash *arg3 = 0 ;
   RequiredPropertiesConfig *arg4 = 0 ;
+  HeldBuffer buffer1 ;
   void *argp3 = 0 ;
   int res3 = 0 ;
   void *argp4 = 0 ;
@@ -29259,37 +29256,14 @@ SWIGINTERN PyObject *_wrap_new_EngineHashSwig__SWIG_1(PyObject *self, Py_ssize_t
   (void)self;
   if ((nobjs < 3) || (nobjs > 3)) SWIG_fail;
   {
-    int res; Py_ssize_t size = 0; const void *buf = 0;
-#if !defined(SWIG_PYTHON_OLD_BUFFER_PROTOCOL)
-    Py_buffer view;
-    res = PyObject_GetBuffer(swig_obj[0], &view, PyBUF_CONTIG_RO);
-#else
-#if defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6))
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated"
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#elif defined(_MSC_VER)
-#pragma warning(push)
-#pragma warning(disable: 4996)
-#endif
-    res = PyObject_AsReadBuffer(swig_obj[0], &buf, &size);
-#if defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6))
-#pragma GCC diagnostic pop
-#elif defined(_MSC_VER)
-#pragma warning(pop)
-#endif
-#endif
-    if (res < 0) {
+    if (PyObject_GetBuffer(swig_obj[0], &buffer1.view, PyBUF_CONTIG_RO) != 0) {
       PyErr_Clear();
-      SWIG_exception_fail(SWIG_ArgError(res), "in method '" "new_EngineHashSwig" "', argument " "1"" of type '" "(unsigned char data[], long length)""'");
+      SWIG_exception_fail(SWIG_ArgError(SWIG_TypeError), "in method '" "new_EngineHashSwig" "', argument " "1"" of type '" "(unsigned char data[], long length)""'")
+      ;
     }
-#if !defined(SWIG_PYTHON_OLD_BUFFER_PROTOCOL)
-    size = view.len;
-    buf = view.buf;
-    PyBuffer_Release(&view);
-#endif
-    arg1 = (unsigned char *) buf;
-    arg2 = (long) (size / sizeof(unsigned char));
+    buffer1.held = true;
+    arg1 = (unsigned char *)buffer1.view.buf;
+    arg2 = (long)buffer1.view.len;
   }
   res3 = SWIG_ConvertPtr(swig_obj[1], &argp3,SWIGTYPE_p_ConfigHash, 0 |  0 );
   if (!SWIG_IsOK(res3)) {
@@ -29303,7 +29277,10 @@ SWIGINTERN PyObject *_wrap_new_EngineHashSwig__SWIG_1(PyObject *self, Py_ssize_t
   arg4 = reinterpret_cast< RequiredPropertiesConfig * >(argp4);
   {
     try {
-      result = (EngineHash *)new EngineHash(arg1,arg2,arg3,arg4);;
+      withoutGil([&]() {
+        result = ((EngineHash *)new EngineHash(arg1, arg2, arg3, arg4));
+        });
+      ;
     }
     catch(FatalException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
@@ -29334,8 +29311,20 @@ SWIGINTERN PyObject *_wrap_new_EngineHashSwig__SWIG_1(PyObject *self, Py_ssize_t
     }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_EngineHash, SWIG_POINTER_NEW |  0 );
+  {
+    if (buffer1.held) {
+      PyBuffer_Release(&buffer1.view);
+      buffer1.held = false;
+    }
+  }
   return resultobj;
 fail:
+  {
+    if (buffer1.held) {
+      PyBuffer_Release(&buffer1.view);
+      buffer1.held = false;
+    }
+  }
   return NULL;
 }
 
@@ -29852,6 +29841,7 @@ SWIGINTERN PyObject *_wrap_EngineHashSwig_refreshDataFromMemory(PyObject *self, 
   long arg3 ;
   void *argp1 = 0 ;
   int res1 = 0 ;
+  HeldBuffer buffer2 ;
   PyObject *swig_obj[2] ;
   
   (void)self;
@@ -29862,37 +29852,14 @@ SWIGINTERN PyObject *_wrap_EngineHashSwig_refreshDataFromMemory(PyObject *self, 
   }
   arg1 = reinterpret_cast< EngineHash * >(argp1);
   {
-    int res; Py_ssize_t size = 0; const void *buf = 0;
-#if !defined(SWIG_PYTHON_OLD_BUFFER_PROTOCOL)
-    Py_buffer view;
-    res = PyObject_GetBuffer(swig_obj[1], &view, PyBUF_CONTIG_RO);
-#else
-#if defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6))
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated"
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#elif defined(_MSC_VER)
-#pragma warning(push)
-#pragma warning(disable: 4996)
-#endif
-    res = PyObject_AsReadBuffer(swig_obj[1], &buf, &size);
-#if defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6))
-#pragma GCC diagnostic pop
-#elif defined(_MSC_VER)
-#pragma warning(pop)
-#endif
-#endif
-    if (res < 0) {
+    if (PyObject_GetBuffer(swig_obj[1], &buffer2.view, PyBUF_CONTIG_RO) != 0) {
       PyErr_Clear();
-      SWIG_exception_fail(SWIG_ArgError(res), "in method '" "EngineHashSwig_refreshDataFromMemory" "', argument " "2"" of type '" "(unsigned char data[], long length)""'");
+      SWIG_exception_fail(SWIG_ArgError(SWIG_TypeError), "in method '" "EngineHashSwig_refreshDataFromMemory" "', argument " "2"" of type '" "(unsigned char data[], long length)""'")
+      ;
     }
-#if !defined(SWIG_PYTHON_OLD_BUFFER_PROTOCOL)
-    size = view.len;
-    buf = view.buf;
-    PyBuffer_Release(&view);
-#endif
-    arg2 = (unsigned char *) buf;
-    arg3 = (long) (size / sizeof(unsigned char));
+    buffer2.held = true;
+    arg2 = (unsigned char *)buffer2.view.buf;
+    arg3 = (long)buffer2.view.len;
   }
   {
     try {
@@ -29930,8 +29897,20 @@ SWIGINTERN PyObject *_wrap_EngineHashSwig_refreshDataFromMemory(PyObject *self, 
     }
   }
   resultobj = SWIG_Py_Void();
+  {
+    if (buffer2.held) {
+      PyBuffer_Release(&buffer2.view);
+      buffer2.held = false;
+    }
+  }
   return resultobj;
 fail:
+  {
+    if (buffer2.held) {
+      PyBuffer_Release(&buffer2.view);
+      buffer2.held = false;
+    }
+  }
   return NULL;
 }
 
@@ -29960,7 +29939,10 @@ SWIGINTERN PyObject *_wrap_EngineHashSwig_process__SWIG_0(PyObject *self, Py_ssi
   arg2 = reinterpret_cast< EvidenceDeviceDetection * >(argp2);
   {
     try {
-      result = (ResultsHash *)(arg1)->process(arg2);;
+      withoutGil([&]() {
+        result = (ResultsHash *)arg1->process(arg2); 
+      });
+      ;
     }
     catch(FatalException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
@@ -30022,7 +30004,10 @@ SWIGINTERN PyObject *_wrap_EngineHashSwig_process__SWIG_1(PyObject *self, Py_ssi
   arg2 = reinterpret_cast< char * >(buf2);
   {
     try {
-      result = (ResultsHash *)(arg1)->process((char const *)arg2);;
+      withoutGil([&]() {
+        result = (ResultsHash *)arg1->process((char const *)arg2);
+        });
+      ;
     }
     catch(FatalException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
@@ -30205,7 +30190,10 @@ SWIGINTERN PyObject *_wrap_EngineHashSwig_processBase(PyObject *self, PyObject *
   arg2 = reinterpret_cast< EvidenceBase * >(argp2);
   {
     try {
-      result = (ResultsBase *)(arg1)->processBase(arg2);;
+      withoutGil([&]() {
+        result = (ResultsBase *)arg1->processBase(arg2); 
+      });
+      ;
     }
     catch(FatalException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
@@ -30266,7 +30254,10 @@ SWIGINTERN PyObject *_wrap_EngineHashSwig_processDeviceDetection__SWIG_0(PyObjec
   arg2 = reinterpret_cast< EvidenceDeviceDetection * >(argp2);
   {
     try {
-      result = (ResultsDeviceDetection *)(arg1)->processDeviceDetection(arg2);;
+      withoutGil([&]() {
+        result = (ResultsDeviceDetection *)arg1->processDeviceDetection(arg2);
+        });
+      ;
     }
     catch(FatalException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
@@ -30328,7 +30319,11 @@ SWIGINTERN PyObject *_wrap_EngineHashSwig_processDeviceDetection__SWIG_1(PyObjec
   arg2 = reinterpret_cast< char * >(buf2);
   {
     try {
-      result = (ResultsDeviceDetection *)(arg1)->processDeviceDetection((char const *)arg2);;
+      withoutGil([&]() {
+        result = (ResultsDeviceDetection *)arg1->processDeviceDetection(
+            (char const *)arg2);
+        });
+      ;
     }
     catch(FatalException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());

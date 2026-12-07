@@ -25,11 +25,12 @@
 # device-detection/fiftyone_devicedetection_examples/performance-tests. Each
 # IP address in the evidence file is made the client address of a mock Flask
 # request, whose evidence the pipeline then processes. The performance step
-# runs it on the free Lite data file, so it needs no licensed file.
+# runs it on the Enterprise data file.
 
 import sys
 import json
 import argparse
+from fiftyone_ipintelligence_examples.example_utils import ExampleUtils
 from fiftyone_ipintelligence_onpremise.ipintelligence_onpremise_pipelinebuilder import IpIntelligenceOnPremisePipelineBuilder
 from fiftyone_pipeline_core.web import webevidence
 from flask import Flask, request
@@ -101,6 +102,8 @@ def benchmark(data_file, evidence_file, output=False):
         ip_addresses_list = load_ip_addresses(evidence_file)
         ip_addresses = iter(ip_addresses_list)
 
+        # The data file measured, from the data set the engine loaded.
+        print(ExampleUtils.describe_data_file(pipeline), file=sys.stderr)
         print(f"Benchmarking with {len(ip_addresses_list)} IP addresses", file=sys.stderr)
         environment = {"detect": detect, "app": app, "pipeline": pipeline, "ip_addresses": ip_addresses}
         time = timeit("detect(app, pipeline, ip_addresses)", globals=environment, number=len(ip_addresses_list))

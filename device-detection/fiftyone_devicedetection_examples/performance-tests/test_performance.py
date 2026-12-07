@@ -23,6 +23,7 @@
 import sys
 import json
 import argparse
+from fiftyone_devicedetection_examples.example_utils import ExampleUtils
 from fiftyone_devicedetection_onpremise.devicedetection_onpremise_pipelinebuilder import DeviceDetectionOnPremisePipelineBuilder
 from fiftyone_pipeline_core.web import webevidence
 from flask import Flask, request
@@ -98,6 +99,9 @@ def benchmark(data_file, evidence_file, output=False):
         user_agents_list = read_user_agents(evidence_file)
         user_agents = iter(user_agents_list)
 
+        # The data file measured, from the data set the engine loaded.
+        print(ExampleUtils.describe_data_file(pipeline.get_element("device")),
+              file=sys.stderr)
         print(f"Benchmarking with {len(user_agents_list)} user agents", file=sys.stderr)
         environment = {"detect": detect, "app": app, "pipeline": pipeline, "user_agents": user_agents}
         time = timeit("detect(app, pipeline, user_agents)", globals=environment, number=len(user_agents_list))

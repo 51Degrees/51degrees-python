@@ -22,15 +22,13 @@
 
 """!
 Runs the on-premise performance example as a person runs it, with python -m,
-once with no arguments and otherwise with its -d, -e and -j options, on the
-free Lite data file and a short file of evidence records so that it takes
-seconds. Its work is done under if __name__ == "__main__", in a separate
-process for each processor, so it runs in a process of its own here.
+once with no arguments and otherwise with its -d, -e, -j and -t options, on
+the free Lite data file and a short file of evidence records so that it
+takes seconds. It runs in a process of its own here, as a person runs it.
 """
 
 import ast
 import json
-import multiprocessing
 import os
 import subprocess
 import sys
@@ -44,9 +42,12 @@ from fiftyone_devicedetection_shared.example_constants import \
 
 MODULE = "fiftyone_devicedetection_examples.onpremise.performance"
 
-# The User-Agents each process is given when the example runs normally,
+# The threads the example is told to use.
+THREADS = 4
+
+# The User-Agents each thread is given when the example runs normally,
 # enough to time detection without making the test slow.
-USER_AGENTS_PER_PROCESS = 10
+USER_AGENTS_PER_THREAD = 10
 
 # Stops a run that never finishes. A run takes seconds, so this does not
 # limit how fast the example has to be.
@@ -82,9 +83,6 @@ class OnPremisePerformanceTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = folder.name
-        # The example starts one process for each processor.
-        self.processes = multiprocessing.cpu_count()
-
     def run_example(self, count):
         """Runs the example on the first count User-Agents of the free
         evidence file, each written as a record of its own, and returns
@@ -99,7 +97,8 @@ class OnPremisePerformanceTests(unittest.TestCase):
 
         finished = subprocess.run(
             [sys.executable, "-m", MODULE,
-             "-d", self.data_file, "-e", evidence, "-j", results],
+             "-d", self.data_file, "-e", evidence, "-j", results,
+             "-t", str(THREADS)],
             capture_output=True, text=True, timeout=HANG_TIMEOUT_SECONDS)
 
         output = finished.stdout + finished.stderr
@@ -107,11 +106,17 @@ class OnPremisePerformanceTests(unittest.TestCase):
         return output, results
 
     def test_runs_with_its_options(self):
-        count = self.processes * USER_AGENTS_PER_PROCESS
+        count = THREADS * USER_AGENTS_PER_THREAD
 
         output, results = self.run_example(count)
 
         self.assertIn(f"Processing {count} user agents", output)
+        self.assertIn(f"Using {THREADS} threads", output)
+        # The data file is named from the data set the engine loaded.
+        self.assertIn(
+            "Using a Lite data file created ", output)
+        self.assertIn(
+            " from location " + os.path.abspath(self.data_file), output)
         with open(results, encoding="utf-8") as file:
             timings = json.load(file)
         self.assertGreater(timings["DetectionsPerSecond"], 0)
@@ -140,13 +145,29 @@ class OnPremisePerformanceTests(unittest.TestCase):
             ExampleUtils.get_enterprise_offer(performance.CONTACT_US), output)
         self.assertIn("Find out more:", output)
 
-    def test_runs_with_fewer_user_agents_than_processors(self):
+    def test_refuses_the_lite_file_when_told_to_measure_a_paid_one(self):
+        # The tier comes from the data set loaded, so the free Lite file is
+        # refused whatever it is called, and nothing is measured.
+        finished = subprocess.run(
+            [sys.executable, "-m", MODULE, "-d", self.data_file,
+             "-e", self.evidence_file, "-t", str(THREADS),
+             "--paid_data_file_only"],
+            capture_output=True, text=True, timeout=HANG_TIMEOUT_SECONDS)
+
+        output = finished.stdout + finished.stderr
+        self.assertEqual(
+            performance.FREE_DATA_FILE_EXIT_CODE, finished.returncode, output)
+        self.assertIn(performance.FREE_DATA_FILE_REFUSED, output)
+        self.assertIsNone(counts(output), output)
+
+    def test_runs_with_fewer_user_agents_than_threads(self):
         output, _ = self.run_example(1)
 
+        self.assertIn("Using 1 threads", output)
         self.assertEqual(1, sum((counts(output) or {}).values()), output)
 
     def test_counts_every_user_agent_when_they_do_not_divide_evenly(self):
-        count = self.processes + 1
+        count = THREADS + 1
 
         output, _ = self.run_example(count)
 

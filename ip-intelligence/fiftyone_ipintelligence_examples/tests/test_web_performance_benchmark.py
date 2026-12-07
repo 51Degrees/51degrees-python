@@ -23,10 +23,10 @@
 """!
 Runs the web performance benchmark the performance step runs, as that step
 runs it, with python and the --output option, on a free data file and a short
-file of evidence so that it takes seconds. The step gives it the free Lite
-file. This test gives it the free Asn file, which the other example tests use
-and which is far smaller, because the benchmark measures any data file the
-same way.
+file of evidence so that it takes seconds. The step gives it the Enterprise
+data file. This test gives it the free Asn file, which the other example
+tests use and which is far smaller, because the benchmark measures any data
+file the same way.
 """
 
 import itertools
@@ -111,6 +111,23 @@ class WebPerformanceBenchmarkTests(unittest.TestCase):
         self.assertEqual("", finished.stdout)
         self.assertIn(f"Benchmarking with {RECORDS} IP addresses",
                       finished.stderr)
+
+    def test_names_the_data_file_the_engine_loaded(self):
+        evidence = self.short_evidence(RECORDS)
+
+        finished = subprocess.run(
+            [sys.executable, BENCHMARK, self.data_file, evidence],
+            capture_output=True, text=True, timeout=HANG_TIMEOUT_SECONDS)
+
+        self.assertEqual(0, finished.returncode,
+                         finished.stdout + finished.stderr)
+        self.assertRegex(
+            finished.stderr,
+            r"Using a \S+ data file created \d{4}-\d{2}-\d{2} from "
+            r"location ")
+        self.assertIn(
+            " from location " + os.path.abspath(self.data_file),
+            finished.stderr)
 
 
 if __name__ == "__main__":

@@ -52,30 +52,64 @@
 %feature("fastdispatch");
 
 %include <pybuffer.i>
-%pybuffer_binary(unsigned char data[], long length);
+
+/* Data given in memory is read through the buffer protocol, and the buffer
+ * is held until the call returns, as the native code reads it without the
+ * global interpreter lock. While it is held, a bytearray cannot be resized,
+ * so another thread that tries gets BufferError rather than freeing the
+ * memory being read. */
+%{
+/* A buffer taken from a Python object, released after the call. */
+struct HeldBuffer {
+	Py_buffer view;
+	bool held = false;
+};
+%}
+%typemap(in) (unsigned char data[], long length) (HeldBuffer buffer) {
+	if (PyObject_GetBuffer($input, &buffer.view, PyBUF_CONTIG_RO) != 0) {
+		PyErr_Clear();
+		%argument_fail(SWIG_TypeError, "(unsigned char data[], long length)",
+			$symname, $argnum);
+	}
+	buffer.held = true;
+	$1 = (unsigned char *)buffer.view.buf;
+	$2 = (long)buffer.view.len;
+}
+%typemap(freearg) (unsigned char data[], long length) {
+	if (buffer$argnum.held) {
+		PyBuffer_Release(&buffer$argnum.view);
+		buffer$argnum.held = false;
+	}
+}
 %pybuffer_mutable_binary(unsigned char copy[], uint32_t size);
 %rename(refreshDataFromFile) refreshData(const char *fileName);
 %rename(refreshDataFromMemory) refreshData(unsigned char data[], long length);
 
-/* A refresh lets go of the Python global interpreter lock while the native
- * code loads the new data, so other threads go on processing Flow Data.
+/* The engine lets go of the Python global interpreter lock while the native
+ * code loads a data file, processes evidence or refreshes its data, so other
+ * threads run Python meanwhile, and threads process evidence in parallel
+ * with one engine. The native engine is safe to share between threads. A
+ * results object and an evidence object are not, and each Flow Data has its
+ * own. The arguments are converted before the lock is let go, and the
+ * results are wrapped after it is taken back, so no Python API is called
+ * without it. Data given in memory is copied by the native code while the
+ * lock is let go, so the caller must not change it until the call returns.
+ *
  * Refreshes still run one at a time, so that only one new copy of the data
- * is loaded at once beside the one in use. Each refreshData overload is
- * called through refreshWithoutGil. */
+ * is loaded at once beside the one in use. */
 %{
 #include <mutex>
 
 /* Held for each refresh, so that two never run at once. */
 static std::mutex oneRefreshAtATime;
 
-/* Calls refresh without the global interpreter lock, and takes the lock back
- * before an error from the refresh is raised in Python. */
-template <typename Refresh>
-static void refreshWithoutGil(Refresh refresh) {
+/* Calls call without the global interpreter lock, and takes the lock back
+ * before an error from the call is raised in Python. */
+template <typename Call>
+static void withoutGil(Call call) {
 	PyThreadState *state = PyEval_SaveThread();
 	try {
-		std::lock_guard<std::mutex> lock(oneRefreshAtATime);
-		refresh();
+		call();
 	}
 	catch (...) {
 		PyEval_RestoreThread(state);
@@ -83,8 +117,56 @@ static void refreshWithoutGil(Refresh refresh) {
 	}
 	PyEval_RestoreThread(state);
 }
+
+/* Calls refresh without the global interpreter lock, one refresh at a time.
+ * The refresh lock is taken without the global interpreter lock, so a thread
+ * waiting for it never stops other threads running Python. */
+template <typename Refresh>
+static void refreshWithoutGil(Refresh refresh) {
+	withoutGil([&]() {
+		std::lock_guard<std::mutex> lock(oneRefreshAtATime);
+		refresh();
+	});
+}
 %}
 
+%feature("action") EngineIpi(
+	const std::string &fileName,
+	ConfigIpi *config,
+	RequiredPropertiesConfig *properties) %{
+	withoutGil([&]() {
+		result = ((EngineIpi *)new EngineIpi(
+			(std::string const &)*arg1, arg2, arg3));
+	});
+%}
+%feature("action") EngineIpi(
+	unsigned char data[],
+	long length,
+	ConfigIpi *config,
+	RequiredPropertiesConfig *properties) %{
+	withoutGil([&]() {
+		result = ((EngineIpi *)new EngineIpi(arg1, arg2, arg3, arg4));
+	});
+%}
+%feature("action") process(EvidenceIpi *evidence) %{
+	withoutGil([&]() { result = (ResultsIpi *)arg1->process(arg2); });
+%}
+%feature("action") process(const char *ipAddress) %{
+	withoutGil([&]() {
+		result = (ResultsIpi *)arg1->process((char const *)arg2);
+	});
+%}
+%feature("action") process(
+	unsigned char ipAddress[],
+	long length,
+	fiftyoneDegreesIpType type) %{
+	withoutGil([&]() {
+		result = (ResultsIpi *)arg1->process(arg2, arg3, arg4);
+	});
+%}
+%feature("action") processBase(EvidenceBase *evidence) %{
+	withoutGil([&]() { result = (ResultsBase *)arg1->processBase(arg2); });
+%}
 %feature("action") refreshData() %{
 	refreshWithoutGil([&]() { arg1->refreshData(); });
 %}

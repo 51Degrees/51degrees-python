@@ -85,7 +85,9 @@ It 'runs the console benchmark on the Enterprise file and the evidence' {
     Should -Invoke python -Times 1 -Exactly -ParameterFilter {
         $args[0] -eq $script:ConsoleBenchmark -and
         (Get-OptionFile $args '--data_file') -eq $script:DataFile -and
-        (Get-OptionFile $args '--evidence_file') -eq $script:EvidenceFile
+        (Get-OptionFile $args '--evidence_file') -eq $script:EvidenceFile -and
+        $args[[Array]::IndexOf($args, '--record_limit') + 1] -eq 20000 -and
+        $args -contains '--paid_data_file_only'
     }
     $output | Should -Match 'on 51Degrees-EnterpriseIpiV41\.ipi'
 }

@@ -401,6 +401,18 @@ class ExampleUtils:
                 pipeline.flow_elements_list["ip"])
 
     @staticmethod
+    def has_property_at(data_file, name):
+
+        """!
+        True when the data file at the path has the property. The data file
+        is opened with the low memory profile, which reads little of it.
+        """
+
+        with ExampleUtils.__open(data_file) as pipeline:
+            return ExampleUtils.has_property(
+                pipeline.flow_elements_list["ip"], name)
+
+    @staticmethod
     def get_enterprise_value(engine, ip_data, property):
 
         """!
@@ -525,6 +537,33 @@ class ExampleUtils:
     def get_data_file_date(pipeline):
         engine = pipeline.flow_elements_list["ip"]
         return engine.data_file.get_date_published() if engine.data_file else None
+
+    @staticmethod
+    def usable_processors():
+        """!
+        The processors this process may run on, which an affinity mask or a
+        container can make fewer than the machine has, or the machine's
+        count where the platform cannot say.
+        """
+        if hasattr(os, "sched_getaffinity"):
+            return len(os.sched_getaffinity(0))
+        return os.cpu_count() or 1
+
+    @staticmethod
+    def describe_data_file(pipeline):
+
+        """!
+        The tier, publish date and full path of the data file the engine
+        loaded, read from the loaded data set rather than from the path the
+        engine was given, in the words the C examples use.
+        """
+
+        engine = pipeline.flow_elements_list["ip"].engine
+        published = engine.getPublishedTime()
+        return (f"Using a {engine.getProduct()} data file created "
+                f"{published.getYear():04d}-{published.getMonth():02d}-"
+                f"{published.getDay():02d} from location "
+                f"{os.path.abspath(engine.getDataFilePath())}")
 
     @staticmethod
     def check_data_file(pipeline, logger):

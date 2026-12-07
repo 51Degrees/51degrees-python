@@ -33,14 +33,12 @@
 # more detail on performance options:
 # https://51degrees.com/documentation/_features__performance_options.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-onpremise-performance_console.py&utm_term=top
 #
-# The native engine holds the Python GIL for the duration of each lookup, so
-# threads cannot run lookups in parallel. Parallelism therefore uses worker
-# processes, each building its own pipeline. With the default MaxPerformance
-# profile each worker loads the whole data file into its own memory, so the
-# memory used grows with the number of workers. With -p LowMemory each worker
-# reads the data file from disk as it needs it, and the operating system's
-# file cache holds one copy for all the workers, so a large Enterprise data
-# file is not held once per worker.
+# One pipeline, and so one copy of the data file, is shared by a thread for
+# each processor. The engine lets go of the global interpreter lock while it
+# looks up an address, so other threads run while one is in the native
+# lookup. The rest of the work on a Flow Data is Python, which runs on one
+# thread at a time. A Flow Data cannot be used by two threads at once, so
+# each thread creates its own for each address.
 #
 # Required PyPi Dependencies:
 # - fiftyone_ipintelligence
@@ -48,10 +46,9 @@
 
 import argparse
 import json
-import multiprocessing
 import sys
+import threading
 import time
-from multiprocessing import cpu_count
 
 from ruamel.yaml import YAML
 
@@ -61,8 +58,9 @@ from fiftyone_pipeline_core.logger import Logger
 from fiftyone_ipintelligence_shared.example_constants import ASN_DATAFILE_NAME
 from fiftyone_ipintelligence_shared.example_constants import EVIDENCE_FILE_NAME
 
-# The IP intelligence properties used to measure performance. Restricting the
-# work to a single component keeps the benchmark focused on lookup speed.
+# The IP intelligence property the benchmark reads. Only this property is
+# looked up, which keeps the benchmark focused on lookup speed. The free ASN
+# data file does not have it, so with that file every property is looked up.
 PERFORMANCE_PROPERTY = "registeredcountry"
 
 # Where to ask for a copy of the Enterprise data file, tagged with this
@@ -81,24 +79,46 @@ FIND_OUT_MORE = [
      "https://github.com/51Degrees/51degrees-cxx"),
 ]
 
+# What the benchmark prints, and the exit code it ends with, when it is told
+# to measure only a paid data file and the data file loaded is a free one.
+FREE_DATA_FILE_REFUSED = (
+    "The data file loaded is a free one, and only the Enterprise data file "
+    "may be measured, so nothing was measured.")
+FREE_DATA_FILE_EXIT_CODE = 2
+
+
+class FreeDataFileError(Exception):
+    """!
+    Raised when the benchmark must measure only a paid data file and the
+    data set loaded is from a free one.
+    """
+
+
 # The number of records processed before timing starts, so that any lazy
-# initialisation is not included in the timed run.
+# initialization is not included in the timed run.
 WARM_UP_RECORDS = 100
 
 
 def _build_pipeline(data_file, performance_profile, logger=None):
+    properties = [PERFORMANCE_PROPERTY] \
+        if ExampleUtils.has_property_at(data_file, PERFORMANCE_PROPERTY) \
+        else None
     builder = IpIntelligencePipelineBuilder(
         data_file_path = data_file,
         performance_profile = performance_profile,
+        restricted_properties = properties,
         # Usage sharing is off for this example. In production turn it on,
         # because the requests shared improve the data every user gets.
         usage_sharing = False,
         auto_update = False,
-        # Auto update is disabled, so the data file can be used in place.
-        # This avoids every worker process spilling its own temporary copy
-        # of a potentially very large file.
+        # Auto update is disabled, so the data file can be used in place
+        # rather than through a temporary copy of a potentially very large
+        # file.
         create_temp_data_copy = False,
-        licence_keys = "")
+        licence_keys = "",
+        # The JavaScript the pipeline would otherwise build for each Flow
+        # Data is not timed, as it is not part of a lookup.
+        settings = {"add_javascript_builder": False})
     if logger is not None:
         builder.add_logger(logger)
     return builder.build()
@@ -114,83 +134,81 @@ def _process_record(pipeline, record):
         return value is not None and value.has_value()
 
 
-def _time_lookups(pipeline, records):
+def _time_lookups(pipeline, shares):
 
     """!
-    Warm up, then time how long the pipeline takes to process the records.
-    Returns the elapsed seconds.
+    Process each share of the records on a thread of its own, all with the
+    one pipeline, and return the seconds from the moment every thread is
+    ready until the last one finishes.
     """
 
-    for record in records[:min(len(records), WARM_UP_RECORDS)]:
-        _process_record(pipeline, record)
+    # The clock starts in the barrier's action, which runs once every thread
+    # is ready and before any of them goes on.
+    start = []
+    ready = threading.Barrier(
+        len(shares) + 1, action=lambda: start.append(time.perf_counter()))
+    errors = []
 
-    start = time.time()
-    for record in records:
-        _process_record(pipeline, record)
-    return time.time() - start
+    def process_share(records):
+        ready.wait()
+        try:
+            for record in records:
+                _process_record(pipeline, record)
+        except Exception as e:
+            errors.append(e)
 
-
-def _worker(data_file, performance_profile, records, queue):
-
-    """!
-    Worker process entry point. Builds its own pipeline (the engine cannot be
-    shared across processes), times its share of the records and reports the
-    count and elapsed seconds back to the parent.
-    """
-
-    # The pipeline is closed at the end of the with block, which releases
-    # the native data it holds.
-    with _build_pipeline(data_file, performance_profile) as pipeline:
-        elapsed = _time_lookups(pipeline, records)
-    queue.put((len(records), elapsed))
+    threads = [threading.Thread(target=process_share, args=(share,))
+               for share in shares]
+    for thread in threads:
+        thread.start()
+    ready.wait()
+    for thread in threads:
+        thread.join()
+    elapsed = time.perf_counter() - start[0]
+    if errors:
+        raise errors[0]
+    return elapsed
 
 
 class PerformanceConsole():
-    def run(self, data_file, evidence, logger, output, workers=None,
-            performance_profile="MaxPerformance"):
+    def run(self, data_file, evidence, logger, output, threads=None,
+            performance_profile="MaxPerformance", paid_data_file_only=False):
 
         """!
         Time how long it takes to process the supplied list of evidence
-        records. With one worker the pipeline runs in this process; with
-        more, the records are split across worker processes that each build
-        their own pipeline, since the native lookup holds the GIL and
-        threads cannot run lookups in parallel.
+        records, shared among the threads, with one pipeline. With
+        paid_data_file_only, raise FreeDataFileError rather than measure
+        when the data set loaded is from a free data file.
         """
 
-        if workers is None:
-            workers = cpu_count()
+        if threads is None:
+            threads = ExampleUtils.usable_processors()
+        threads = max(1, threads)
 
+        # Each thread gets every threads-th record, so the shares differ by
+        # one record at most, and no thread is started with none.
+        shares = [evidence[index::threads] for index in range(threads)]
+        shares = [share for share in shares if share]
         count = len(evidence)
 
-        if workers > 1:
-            # Round-robin split so every worker gets a near equal share.
-            chunks = [evidence[index::workers] for index in range(workers)]
-            queue = multiprocessing.Queue()
-            processes = [
-                multiprocessing.Process(
-                    target=_worker,
-                    args=(data_file, performance_profile, chunk, queue))
-                for chunk in chunks if chunk]
-            for process in processes:
-                process.start()
-            results = [queue.get() for _process in processes]
-            for process in processes:
-                process.join()
-            count = sum(records for records, _elapsed in results)
-            # The workers run concurrently, so the slowest one defines the
-            # wall time of the run.
-            elapsed = max(elapsed for _records, elapsed in results)
-        else:
-            with _build_pipeline(
-                    data_file, performance_profile, logger) as pipeline:
-                ExampleUtils.check_data_file(pipeline, logger)
-                elapsed = _time_lookups(pipeline, evidence)
+        with _build_pipeline(
+                data_file, performance_profile, logger) as pipeline:
+            ExampleUtils.check_data_file(pipeline, logger)
+            output(ExampleUtils.describe_data_file(pipeline))
+            # The tier is read from the data set the engine loaded, so a
+            # free file under a paid file's name is still refused.
+            if paid_data_file_only and ExampleUtils.is_free_data_file(
+                    pipeline.flow_elements_list["ip"]):
+                raise FreeDataFileError(FREE_DATA_FILE_REFUSED)
+            for record in evidence[:WARM_UP_RECORDS]:
+                _process_record(pipeline, record)
+            elapsed = _time_lookups(pipeline, shares)
 
         per_second = count / elapsed if elapsed > 0 else 0
         ms_per_lookup = (elapsed / count) * 1000 if count > 0 else 0
 
-        output(f"Processed {count} IP addresses using {workers} worker "
-               f"process(es)")
+        output(f"Processed {count} IP addresses on {len(shares)} "
+               f"thread(s) with one pipeline")
         output(f"Total time: {elapsed:.3f} seconds")
         output(f"IP lookups per second: {per_second:.0f}")
         output(f"Time per IP lookup (ms): {ms_per_lookup:.4f}")
@@ -229,10 +247,14 @@ def main(argv):
         help="Optional path to write JSON format results to")
     ap.add_argument("-n", "--record_limit", type=int, default=5000,
         help="Maximum number of evidence records to process")
-    ap.add_argument("-w", "--workers", type=int, default=None,
-        help="Number of worker processes (defaults to the number of CPUs)")
+    ap.add_argument("-t", "--threads", type=int, default=None,
+        help="Number of threads (defaults to the number of processors "
+             "this process may run on)")
     ap.add_argument("-p", "--performance_profile", default="MaxPerformance",
-        help="Performance profile: MaxPerformance (default) or LowMemory")
+        help="Performance profile, MaxPerformance by default")
+    ap.add_argument("--paid_data_file_only", action="store_true",
+        help="Measure nothing, and end with an error, when the data file is "
+             "a free one")
     args = ap.parse_args(argv)
 
     # By default the free ASN data file is used, which is far smaller than the
@@ -244,9 +266,15 @@ def main(argv):
 
     if data_file and evidence_file:
         evidence = load_evidence(evidence_file, args.record_limit)
-        results = PerformanceConsole().run(
-            data_file, evidence, logger, print,
-            workers=args.workers, performance_profile=args.performance_profile)
+        try:
+            results = PerformanceConsole().run(
+                data_file, evidence, logger, print,
+                threads=args.threads,
+                performance_profile=args.performance_profile,
+                paid_data_file_only=args.paid_data_file_only)
+        except FreeDataFileError as e:
+            print(e)
+            sys.exit(FREE_DATA_FILE_EXIT_CODE)
         if args.json_output:
             with open(args.json_output, "w") as fout:
                 json.dump(results, fout)

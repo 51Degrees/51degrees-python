@@ -161,8 +161,11 @@ class IpIntelligenceDataFile(DataFile):
         Once the datafile has updated, refresh the engine
         """
 
-        if not hasattr(self.flow_element, "engine"):
-            self.flow_element.init_engine()
+        # The engine is built here when the update came before it was built,
+        # under the lock the engine's registration takes too.
+        with self.flow_element.engine_lock:
+            if not hasattr(self.flow_element, "engine"):
+                self.flow_element.init_engine()
 
         if self.download == False:
             self.flow_element.engine.refreshDataFromMemory(self.data)
