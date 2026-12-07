@@ -45,6 +45,7 @@ from fiftyone_pipeline_core.logger import Logger
 
 from fiftyone_ipintelligence_examples.example_utils import ExampleUtils
 from fiftyone_ipintelligence_examples.cloud import countries_console
+from fiftyone_ipintelligence_examples.cloud import getallproperties_console
 from fiftyone_ipintelligence_examples.cloud import gettingstarted_console
 from fiftyone_ipintelligence_examples.cloud import mixed_console
 from fiftyone_ipintelligence_examples.cloud.gettingstarted_web import (
@@ -159,9 +160,12 @@ class StandInHandler(http.server.BaseHTTPRequestHandler):
         elif path.endswith("/evidencekeys"):
             self.answer(200, EVIDENCE_KEYS)
         elif path.endswith(".json"):
+            # A hidden property is offered but has no value in the results,
+            # as for a key that is not entitled to it.
             results = {
                 product: {name.lower(): value
-                          for name, (_, value) in properties.items()}
+                          for name, (_, value) in properties.items()
+                          if (product, name) not in self.server.hidden}
                 for product, properties in products.items()}
             results["javascriptProperties"] = []
             self.answer(200, results)
@@ -181,12 +185,14 @@ class StandInHandler(http.server.BaseHTTPRequestHandler):
 
 
 @contextmanager
-def stand_in_cloud(products):
+def stand_in_cloud(products, hidden=()):
     """A stand-in for the cloud service, on a free port of this machine, for
     a key that carries products, with the cloud endpoint and the resource
-    key in the environment."""
+    key in the environment. Each (product, property) pair in hidden is
+    offered by the key but has no value in the results."""
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), StandInHandler)
     server.products = products
+    server.hidden = set(hidden)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -317,6 +323,42 @@ class PaidKeyEdgeTests(unittest.TestCase):
         self.assertNotIn("Pro and Bespoke", output)
         self.assertNotIn("Traceback", output)
 
+    def test_a_key_missing_only_an_essentials_property_names_no_pro_key(self):
+        # Town is in every paid resource key, so a key that returns everything
+        # but it is told to get any paid key and not a Pro or Bespoke one.
+        with stand_in_cloud(without(merge(FREE, PAID), "ip", "Town")):
+            output = run_console(
+                gettingstarted_console.GettingStartedConsole)
+        note = ExampleUtils.get_paid_key_note(
+            ["Town"], gettingstarted_console.CONTACT_US, pro_only=False)
+        self.assertEqual(1, output.count(note), output)
+        self.assertNotIn("Pro and Bespoke", output)
+        self.assertNotIn("Traceback", output)
+
+    def test_get_all_properties_missing_only_an_essentials_property(self):
+        # The same gap in the example that shows every property.
+        with stand_in_cloud(merge(FREE, PAID), hidden=[("ip", "Town")]):
+            output = run_console(
+                getallproperties_console.GetAllPropertiesConsole)
+        note = ExampleUtils.get_paid_key_note(
+            ["Town"], getallproperties_console.CONTACT_US, pro_only=False)
+        self.assertEqual(1, output.count(note), output)
+        self.assertNotIn("Pro and Bespoke", output)
+        self.assertNotIn("Traceback", output)
+
+    def test_get_all_properties_missing_a_pro_only_property(self):
+        # RegisteredName is only in the Pro and Bespoke resource keys, so the
+        # note names them, even when an Essentials property is missing too.
+        with stand_in_cloud(merge(FREE, PAID),
+                            hidden=[("ip", "RegisteredName"), ("ip", "Town")]):
+            output = run_console(
+                getallproperties_console.GetAllPropertiesConsole)
+        note = ExampleUtils.get_paid_key_note(
+            ["RegisteredName", "Town"], getallproperties_console.CONTACT_US,
+            pro_only=True)
+        self.assertEqual(1, output.count(note), output)
+        self.assertNotIn("Traceback", output)
+
     def test_a_key_missing_only_a_free_property_gets_no_note(self):
         # Country is free, so a key that returns everything but it needs no
         # paid resource key and gets no note.
@@ -350,6 +392,14 @@ class PaidKeyHelperTests(unittest.TestCase):
             "one, contact us at https://example.test/",
             ExampleUtils.get_paid_key_note(
                 ["Town"], "https://example.test/", pro_only=False))
+
+    def test_only_a_pro_only_property_calls_for_a_pro_key(self):
+        self.assertFalse(ExampleUtils.needs_pro_key(["Town"]))
+        self.assertFalse(ExampleUtils.needs_pro_key(
+            ["Town", "Latitude", "CountryCode3", "TimeZoneOffset"]))
+        self.assertTrue(ExampleUtils.needs_pro_key(["RegisteredName"]))
+        self.assertTrue(ExampleUtils.needs_pro_key(["Town", "CountryCode"]))
+        self.assertFalse(ExampleUtils.needs_pro_key([]))
 
     def test_the_note_never_says_to_add_to_an_existing_key(self):
         note = ExampleUtils.get_paid_key_note(

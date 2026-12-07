@@ -117,7 +117,9 @@ class GettingStartedConsole():
 
         # Say once what to do about them.
         if missing:
-            output(ExampleUtils.get_paid_key_note(missing, CONTACT_US))
+            output(ExampleUtils.get_paid_key_note(
+                missing, CONTACT_US,
+                pro_only=ExampleUtils.needs_pro_key(missing)))
 
     def analyseEvidence(self, evidence, pipeline, output):
 
