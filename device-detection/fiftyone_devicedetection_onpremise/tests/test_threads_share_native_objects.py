@@ -1,0 +1,126 @@
+# *********************************************************************
+# This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+#
+# This Original Work is licensed under the European Union Public Licence
+# (EUPL) v.1.2 and is subject to its terms as set out below.
+#
+# If a copy of the EUPL was not distributed with this file, You can obtain
+# one at https://opensource.org/licenses/EUPL-1.2.
+#
+# The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+# amended by the European Commission) shall be deemed incompatible for
+# the purposes of the Work and the provisions of the compatibility
+# clause in Article 5 of the EUPL shall not apply.
+#
+# If using the Work as, or as part of, a network application, by
+# including the attribution notice(s) required under Article 5 of the EUPL
+# in the end user terms of the application under an appropriate heading,
+# such notice(s) shall fulfill the requirements of that article.
+# *********************************************************************
+
+"""
+On a free-threaded build of Python, with no global interpreter lock, two
+threads can use one native evidence or results object at once. Processing
+rebuilds the evidence's array and reading a value writes into the results, so
+without a lock that crashed the process. Each check runs in a new
+interpreter with the GIL off, so a crash fails the test rather than ending
+the test run.
+"""
+
+import os
+import subprocess
+import sys
+import sysconfig
+import unittest
+
+FREE_THREADED = sysconfig.get_config_var("Py_GIL_DISABLED") == 1
+
+DATA_FILE = os.path.join(
+    os.path.dirname(__file__), "..", "..", "..", "cxx", "data",
+    "device-detection", "51Degrees-LiteV4.1.hash")
+
+# The seconds each check runs its threads for.
+SECONDS = 3
+
+# The threads that share the object.
+THREADS = 8
+
+USER_AGENT = (
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+    "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 "
+    "Safari/604.1")
+
+SETUP = "\n".join([
+    "import sys, threading, time",
+    "from fiftyone_devicedetection_onpremise"
+    ".devicedetection_onpremise_pipelinebuilder import \\",
+    "    DeviceDetectionOnPremisePipelineBuilder",
+    "pipeline = DeviceDetectionOnPremisePipelineBuilder(",
+    "    data_file_path=sys.argv[1], licence_keys='', auto_update=False,",
+    "    usage_sharing=False, create_temp_data_copy=False,",
+    "    settings={'add_javascript_builder': False}).build()",
+    "engine = pipeline.get_element('device').engine",
+    "stop = time.time() + %d" % SECONDS,
+    "def run(work):",
+    "    threads = [threading.Thread(target=work) for _ in range(%d)]"
+    % THREADS,
+    "    for thread in threads:",
+    "        thread.start()",
+    "    for thread in threads:",
+    "        thread.join()",
+    "    print('done')",
+])
+
+# Every thread processes the one evidence object.
+SHARED_EVIDENCE = SETUP + "\n" + "\n".join([
+    "from fiftyone_devicedetection_onpremise"
+    ".DeviceDetectionHashEngineModule import EvidenceDeviceDetectionSwig",
+    "evidence = EvidenceDeviceDetectionSwig()",
+    "evidence.__setitem__('header.user-agent', %r)" % USER_AGENT,
+    "def work():",
+    "    while time.time() < stop:",
+    "        engine.process(evidence)",
+    "run(work)",
+])
+
+# Every thread reads the values of one results object.
+SHARED_RESULTS = SETUP + "\n" + "\n".join([
+    "flowdata = pipeline.create_flowdata()",
+    "flowdata.evidence.add('header.user-agent', %r)" % USER_AGENT,
+    "flowdata.process()",
+    "device = flowdata.device",
+    "names = sorted(pipeline.get_element('device').get_properties())",
+    "def work():",
+    "    while time.time() < stop:",
+    "        for name in names:",
+    "            try:",
+    "                device.get(name).has_value()",
+    "            except Exception:",
+    "                pass",
+    "run(work)",
+])
+
+
+@unittest.skipUnless(FREE_THREADED, "Python is not a free-threaded build")
+class ThreadsShareNativeObjectsTests(unittest.TestCase):
+
+    def run_check(self, check):
+        env = dict(os.environ)
+        env.pop("PYTHON_GIL", None)
+        result = subprocess.run(
+            [sys.executable, "-X", "gil=0", "-c", check, DATA_FILE],
+            env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(0, result.returncode, result.stderr[-2000:])
+        self.assertEqual("done", result.stdout.strip())
+
+    def test_threads_process_one_evidence_object(self):
+        self.run_check(SHARED_EVIDENCE)
+
+    def test_threads_read_one_results_object(self):
+        self.run_check(SHARED_RESULTS)
+
+
+if __name__ == "__main__":
+    unittest.main()
