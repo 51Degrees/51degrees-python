@@ -187,9 +187,36 @@ class ExampleTests(unittest.TestCase):
             evidence,
             Logger(min_level="error"),
             lambda x: None,
-            workers=1,
+            threads=1,
             performance_profile="LowMemory")
         self.assertGreater(results["DetectionsPerSecond"], 0)
+
+    @unittest.skipUnless(
+        bool(data_file) and bool(evidence_file),
+        "No IP intelligence data file or evidence file available")
+    def test_onpremise_performance_console_on_threads(self):
+        # Every record is processed once, shared among the threads, and the
+        # data file named is the one the engine loaded, with its tier.
+        from fiftyone_ipintelligence_examples.onpremise import performance_console
+        evidence = performance_console.load_evidence(evidence_file, 50)
+        output = []
+        performance_console.PerformanceConsole().run(
+            data_file,
+            evidence,
+            Logger(min_level="error"),
+            output.append,
+            threads=4)
+        self.assertIn(
+            "Processed 50 IP addresses on 4 thread(s) with one pipeline",
+            output)
+        described = [line for line in output if line.startswith("Using a ")]
+        self.assertEqual(1, len(described), output)
+        self.assertRegex(
+            described[0],
+            r"^Using a \S+ data file created \d{4}-\d{2}-\d{2} from "
+            r"location ")
+        self.assertTrue(described[0].endswith(
+            " from location " + os.path.abspath(data_file)), described[0])
 
     @unittest.skipUnless(
         bool(data_file) and bool(truth_file),
