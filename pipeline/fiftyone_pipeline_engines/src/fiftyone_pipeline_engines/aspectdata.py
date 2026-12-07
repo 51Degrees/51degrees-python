@@ -73,11 +73,13 @@ class AspectData(ElementData):
                     "Property " + key + " was excluded from " +
                     self.flow_element.datakey)
 
+        # The value is fetched once and that value is returned.
         try:
-            if self.get_internal(key) == None:
+            value = self.get_internal(key)
+            if value == None:
                 return self.missing_property_service.check(key, self.flow_element)
             else:
-                return self.get_internal(key)
+                return value
 
         except:
             return self.missing_property_service.check(key, self.flow_element)
