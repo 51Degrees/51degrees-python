@@ -63,6 +63,33 @@ EXCLUDED_PARAMETERS = [
 # The data key of the SequenceElement, which is the element that produces the
 # session id and the sequence, and the two names its Element Data holds them
 # under. A pipeline without that element renders the defaults below.
+# The template's sections. Only these and the values in PLACEHOLDERS change
+# the script from one request to the next.
+SECTION_NAMES = (
+    "_enableCookies", "_hasDelayedProperties", "_supportsFetch",
+    "_supportsPromises", "_updateEnabled", "_userPrompt")
+
+# Stand-ins rendered into the template in place of each request's values, so
+# the template can be minified once. Each is written so that it minifies to
+# itself in the place its value goes, as the value does.
+PLACEHOLDERS = {
+    "_jsonObject": '{"fodJsonPlaceholder":0}',
+    "_parameters": '{"fodParametersPlaceholder":0}',
+    "_sequence": "fodSequencePlaceholder",
+    "_sessionId": "fodSessionIdPlaceholder",
+    "_objName": "fodObjNamePlaceholder",
+    "_url": "fodUrlPlaceholder",
+}
+
+PLACEHOLDER_PATTERN = re.compile(
+    "|".join(re.escape(value) for value in PLACEHOLDERS.values()))
+
+PLACEHOLDER_NAMES = dict((value, key) for key, value in PLACEHOLDERS.items())
+
+# Characters that would change how the minifier reads the text around a
+# value written inside quotes.
+UNSAFE_IN_QUOTES = re.compile(r"['\"\\\r\n]")
+
 SEQUENCE_ELEMENT_DATA_KEY = "sequence"
 SESSION_ID_NAME = "session-id"
 SEQUENCE_NAME = "sequence"
@@ -342,6 +369,12 @@ class JavascriptBuilderElement(FlowElement):
         # a misconfigured element would otherwise log on every request.
         self._invalid_url_logged = False
 
+        # The minified template for each combination of sections, split at
+        # the placeholders, or None where the placeholders did not give the
+        # same script. Filled on first use. Threads that fill the same entry
+        # at once each compute the same value.
+        self._minified_parts = {}
+
         # Load template file contents into memory
 
         template = Path(__file__).absolute().parent / "js_templates" / "JavaScriptResource.mustache"
@@ -356,6 +389,75 @@ class JavascriptBuilderElement(FlowElement):
         f.close()
 
     
+    def _render_minified(self, variables, json_object):
+
+        """!
+        The rendered template, minified. Minifying the whole script takes
+        most of the time of a request, and only the sections and the values
+        in PLACEHOLDERS change between requests. So the template is rendered
+        with placeholders and minified once for each combination of sections,
+        and each request's values are put in its place. The minified form of
+        the JSON is the JSON written without spaces. The first request with
+        each combination checks the result against minifying the whole
+        script, and that combination always takes the whole script if they
+        differ, as do values that the placeholders cannot stand in for.
+
+        @type variables: dict
+        @param variables: The values the template is rendered with
+        @type json_object: dict
+        @param json_object: The JSON bundler's output
+        @rtype: str
+        @return: The minified script
+        """
+
+        sections = tuple(
+            bool(variables.get(name)) for name in SECTION_NAMES)
+        url = variables.get("_url")
+        if (any(not isinstance(variables.get(name), (bool, type(None)))
+                for name in SECTION_NAMES)
+                or (url is not None and UNSAFE_IN_QUOTES.search(str(url)))):
+            return jsmin(chevron.render(self.template, variables))
+
+        values = {
+            "_jsonObject": json.dumps(json_object, separators=(",", ":"))
+                .replace("<", "\\u003c")
+                .replace(">", "\\u003e")
+                .replace("&", "\\u0026"),
+            "_parameters": variables["_parameters"],
+            "_sequence": str(variables["_sequence"]),
+            "_sessionId": str(variables["_sessionId"]),
+            "_objName": chevron.renderer._html_escape(
+                str(variables["_objName"])),
+            "_url": "" if url is None else str(url),
+        }
+
+        if sections not in self._minified_parts:
+            whole = jsmin(chevron.render(self.template, variables))
+            placeholders = dict(variables)
+            placeholders.update(PLACEHOLDERS)
+            minified = jsmin(chevron.render(self.template, placeholders))
+            parts = PLACEHOLDER_PATTERN.split(minified)
+            names = [PLACEHOLDER_NAMES[match] for match
+                     in PLACEHOLDER_PATTERN.findall(minified)]
+            if self._join(parts, names, values) != whole:
+                self._minified_parts[sections] = None
+                return whole
+            self._minified_parts[sections] = (parts, names)
+            return whole
+
+        cached = self._minified_parts[sections]
+        if cached is None:
+            return jsmin(chevron.render(self.template, variables))
+        return self._join(cached[0], cached[1], values)
+
+    @staticmethod
+    def _join(parts, names, values):
+        output = [parts[0]]
+        for name, part in zip(names, parts[1:]):
+            output.append(values[name])
+            output.append(part)
+        return "".join(output)
+
     def get_evidence_key_filter(self):
 
         """!
@@ -523,11 +625,11 @@ class JavascriptBuilderElement(FlowElement):
         # Check if any delayedproperties exist in the json
         variables["_hasDelayedProperties"] = True if "delayexecution" in variables["_jsonObject"] else False
          
-        output = chevron.render(self.template, variables)
-        
         if self.minify:
-            # Minify the output
-            output = jsmin(output)
+            output = self._render_minified(
+                variables, flowdata.jsonbundler.json)
+        else:
+            output = chevron.render(self.template, variables)
         
         data = self._element_data_pool.take()
         if data is None:
