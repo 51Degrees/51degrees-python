@@ -111,8 +111,10 @@ class CountriesConsole():
             for evidence in EVIDENCE_VALUES:
                 self.analyse_evidence(evidence, pipeline, output)
         else:
+            # The translated country names are in every paid resource key,
+            # not only the Pro and Bespoke ones.
             output(ExampleUtils.get_paid_key_note(
-                TRANSLATED_PROPERTIES, CONTACT_US) + "\n")
+                TRANSLATED_PROPERTIES, CONTACT_US, pro_only=False) + "\n")
 
     def analyse_evidence(self, evidence, pipeline, output):
 
