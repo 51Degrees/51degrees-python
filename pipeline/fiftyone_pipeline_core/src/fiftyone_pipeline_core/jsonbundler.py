@@ -177,9 +177,18 @@ class JSONBundlerElement(FlowElement):
 
             # Create empty area for FlowElement properties to go
 
-            output[flow_element.datakey.lower()] = {}
+            datakey = flow_element.datakey.lower()
+            element_output = output[datakey] = {}
+
+            # The element's data is found once for all its properties. When
+            # it cannot be found, no property of the element gets a value.
+            try:
+                element_data = flowdata.get(flow_element.datakey)
+            except Exception:
+                element_data = None
 
             for propertykey, propertymeta in properties.items():
+                name = propertykey.lower()
                 value = None
                 null_reason = "Unknown"
                 no_value = False
@@ -187,12 +196,14 @@ class JSONBundlerElement(FlowElement):
                 # Check if property has any delayed execution evidence properties and set in JSON if yes
 
                 if propertykey in property_cache["evidenceProperties"]:
-                    output[flow_element.datakey.lower()][propertykey.lower() + 'evidenceproperties'] = property_cache["evidenceProperties"][propertykey]
+                    element_output[name + 'evidenceproperties'] = property_cache["evidenceProperties"][propertykey]
                 
 
                 try:
 
-                    value_container = flowdata.get(flow_element.datakey).get(propertykey)
+                    if element_data is None:
+                        continue
+                    value_container = element_data.get(propertykey)
 
                     # Check if value is of the aspect property value type
 
@@ -245,21 +256,21 @@ class JSONBundlerElement(FlowElement):
                 # that is not an engine can give, has no entry of its own. A
                 # JavaScript Property is still listed below.
                 if value is not None or no_value:
-                    output[flow_element.datakey.lower()][propertykey.lower()] = value
+                    element_output[name] = value
                     if value is None:
-                        output[flow_element.datakey.lower()][propertykey.lower() + "nullreason"] = null_reason
+                        element_output[name + "nullreason"] = null_reason
 
                 # A Property with delayed execution is marked only when it
                 # has a value.
                 if (value is not None and
                         propertykey in property_cache["delayExecutionList"]):
-                    output[flow_element.datakey.lower()][propertykey.lower() + "delayexecution"] = True
+                    element_output[name + "delayexecution"] = True
 
                 if sequence < 10:
 
                     if "type" in propertymeta and propertymeta["type"].lower() == "javascript":
 
-                        output["javascriptProperties"].append(flow_element.datakey.lower() + "." + propertykey.lower())
+                        output["javascriptProperties"].append(datakey + "." + name)
                  
         data = self._element_data_pool.take()
         if data is None:
