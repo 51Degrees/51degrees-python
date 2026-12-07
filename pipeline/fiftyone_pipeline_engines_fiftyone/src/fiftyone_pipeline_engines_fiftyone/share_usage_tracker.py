@@ -23,6 +23,7 @@
 from fiftyone_pipeline_engines.tracker import Tracker
 from cachetools import LRUCache
 
+import threading
 import time
 
 class ShareUsageTracker(Tracker):
@@ -45,6 +46,28 @@ class ShareUsageTracker(Tracker):
         self.interval = interval
         
         self.cache = LRUCache(maxsize=size)
+        # Requests on several threads share the tracker, and the cache is
+        # not safe to change from two threads at once, so each use of it
+        # holds this lock. A request's check and update hold it together.
+        self._lock = threading.RLock()
+
+    def track(self, key):
+
+        """!
+        Whether the evidence with this key should be shared, being when it
+        has not been seen within the interval.
+
+        @type key: string
+        @param key: The cache key of the evidence
+        @rtype: bool
+        @return: Whether to share the evidence
+        """
+
+        with self._lock:
+            value = self.cache.get(key)
+            if value is None:
+                return True
+            return self.match(key, value)
 
     def match(self, key, value):
         """!
@@ -76,7 +99,8 @@ class ShareUsageTracker(Tracker):
         @param key : None , or the stored data
         """
 
-        return self.cache.get(cachekey)
+        with self._lock:
+            return self.cache.get(cachekey)
 
     def set_cache_value(self, cachekey, value = None):
 
@@ -89,4 +113,5 @@ class ShareUsageTracker(Tracker):
 
         """
         
-        self.cache.__setitem__(cachekey, time.time())
+        with self._lock:
+            self.cache.__setitem__(cachekey, time.time())
