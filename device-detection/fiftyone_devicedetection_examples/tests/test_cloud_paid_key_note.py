@@ -62,20 +62,26 @@ from fiftyone_devicedetection_examples.cloud.useragentclienthints_web import (
 FAILURE_TO_MATCH = "fiftyone_devicedetection_examples.cloud.failuretomatch"
 
 # The properties a free resource key returns, as the cloud service names
-# them, with their types.
+# them, with their types. These are the device detection properties in the
+# free Cloud V5 product.
 FREE_PROPERTIES = {
     "IsMobile": "Boolean",
-    "PlatformName": "String",
-    "PlatformVersion": "String",
-    "BrowserName": "String",
-    "BrowserVersion": "String",
+    "DeviceType": "String",
 }
 
 # The properties only a paid resource key returns.
 PAID_PROPERTIES = {
+    "PlatformName": "String",
+    "PlatformVersion": "String",
+    "BrowserName": "String",
+    "BrowserVersion": "String",
     "HardwareVendor": "String",
     "HardwareName": "Array",
-    "DeviceType": "String",
+    "PlatformVendor": "String",
+    "BrowserVendor": "String",
+    "ScreenPixelsWidth": "Int32",
+    "ScreenPixelsHeight": "Int32",
+    "DeviceId": "String",
 }
 
 # The values the stand-in gives each property.
@@ -88,6 +94,11 @@ VALUES = {
     "hardwarevendor": "Samsung",
     "hardwarename": ["Galaxy S9"],
     "devicetype": "SmartPhone",
+    "platformvendor": "Google",
+    "browservendor": "Samsung",
+    "screenpixelswidth": 1440,
+    "screenpixelsheight": 2960,
+    "deviceid": "17595-131215-132535-18092",
 }
 
 # Some of the evidence keys the cloud service accepts.
@@ -130,7 +141,7 @@ class StandInHandler(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0].lower()
         if path.endswith("/accessibleproperties"):
             self.answer(200, {"Products": {"device": {
-                "DataTier": "CloudV4Free",
+                "DataTier": "CloudV5Basic",
                 "Properties": [
                     {"Name": name, "Type": kind, "Category": "Device"}
                     for name, kind in properties.items()]}}})
@@ -215,10 +226,12 @@ def contact_us(module_name):
     return path, None
 
 
-# Each example, how it is run, and the properties its note names.
+# Each example, how it is run, and the properties its note names, in the
+# order the example shows them.
 EXAMPLES = [
     (gettingstarted_console.__name__, run_getting_started,
-     ["Hardware Vendor", "Hardware Name"]),
+     ["Platform Name", "Platform Version", "Browser Name", "Browser Version",
+      "Hardware Vendor", "Hardware Name"]),
     (configurator_console.__name__, run_configurator,
      ["HardwareVendor", "HardwareName"]),
     (FAILURE_TO_MATCH, run_failure_to_match, ["HardwareVendor"]),
@@ -256,15 +269,26 @@ class PaidKeyNoteTests(unittest.TestCase):
                 self.assertIn("Samsung", output)
 
 
-# Each web example's module and the class that builds its pipeline and app.
-WEB_EXAMPLES = [
-    (gettingstarted_web, gettingstarted_web.GettingStartedWeb),
-    (useragentclienthints_web,
-     useragentclienthints_web.UserAgentClientHintsWeb),
-]
+# The labels a free key cannot return, as each web page names them in its
+# note, in the order the page shows them. Device Type is free, so it is not
+# among them.
+GETTINGSTARTED_WEB_LABELS = [
+    "Hardware Vendor", "Hardware Name", "Platform Vendor", "Platform Name",
+    "Platform Version", "Browser Vendor", "Browser Name", "Browser Version",
+    "Screen width (pixels)", "Screen height (pixels)", "Device Id"]
+USERAGENTCLIENTHINTS_WEB_LABELS = [
+    "Hardware Vendor", "Hardware Name", "Platform Vendor", "Platform Name",
+    "Platform Version", "Browser Vendor", "Browser Name", "Browser Version"]
 
-# The labels of the paid properties each web page shows.
-WEB_PAID_LABELS = ["Hardware Vendor", "Hardware Name", "Device Type"]
+# Each web example's module, the class that builds its pipeline and app,
+# and the labels its note names for a free key.
+WEB_EXAMPLES = [
+    (gettingstarted_web, gettingstarted_web.GettingStartedWeb,
+     GETTINGSTARTED_WEB_LABELS),
+    (useragentclienthints_web,
+     useragentclienthints_web.UserAgentClientHintsWeb,
+     USERAGENTCLIENTHINTS_WEB_LABELS),
+]
 
 # A User-Agent for the web pages to detect.
 USER_AGENT = (
@@ -299,7 +323,7 @@ def web_page(example):
 class WebPaidKeyNoteTests(unittest.TestCase):
 
     def test_each_contact_link_is_tagged_with_its_file(self):
-        for module, _ in WEB_EXAMPLES:
+        for module, _, _ in WEB_EXAMPLES:
             with self.subTest(module.__name__):
                 match = CONTACT_LINK.fullmatch(module.CONTACT_US)
                 self.assertIsNotNone(match, module.CONTACT_US)
@@ -309,18 +333,18 @@ class WebPaidKeyNoteTests(unittest.TestCase):
                 self.assertEqual("paid-resource-key", match.group(2))
 
     def test_a_key_without_the_paid_properties_shows_the_note_once(self):
-        for module, example in WEB_EXAMPLES:
+        for module, example, labels in WEB_EXAMPLES:
             with self.subTest(module.__name__), \
                     stand_in_cloud(FREE_PROPERTIES):
                 page = web_page(example)
                 note = ExampleUtils.get_paid_key_note_html(
-                    WEB_PAID_LABELS, module.CONTACT_US)
+                    labels, module.CONTACT_US)
                 self.assertEqual(1, page.count(note), page)
                 self.assertIn(f'<a href="{html.escape(module.CONTACT_US)}">',
                               page)
 
     def test_a_key_with_the_paid_properties_shows_no_note(self):
-        for module, example in WEB_EXAMPLES:
+        for module, example, _ in WEB_EXAMPLES:
             with self.subTest(module.__name__), stand_in_cloud(
                     {**FREE_PROPERTIES, **PAID_PROPERTIES}):
                 page = web_page(example)
@@ -331,7 +355,7 @@ class WebPaidKeyNoteTests(unittest.TestCase):
         # Later web tests use the pipeline on the class. A page built here
         # must not leave one pointing at a stand-in that has stopped.
         earlier = object()
-        for module, example in WEB_EXAMPLES:
+        for module, example, _ in WEB_EXAMPLES:
             kept = example.__dict__.get("pipeline")
             try:
                 for had in (earlier, None):
@@ -380,27 +404,39 @@ class FakeData:
 
 class PaidKeyHelperTests(unittest.TestCase):
 
-    def test_names_one_property_as_it(self):
+    def test_the_note_says_to_create_a_new_key_and_contact_us(self):
         self.assertEqual(
-            "This property needs a paid Resource Key: HardwareVendor. If "
-            "yours is paid, add it on the configuration page. If it is "
-            "free, contact us about a paid one at https://example.test/",
+            "Some of these properties need a paid Resource Key. A Resource "
+            "Key's properties are chosen when it is created and cannot be "
+            "changed, so create a new Resource Key that includes them at "
+            + ExampleUtils.CONFIGURE + "\n"
+            "A paid Resource Key needs a paid License Key. If you do not have "
+            "one, contact us at https://example.test/",
             ExampleUtils.get_paid_key_note(
-                ["HardwareVendor"], "https://example.test/"))
+                ["HardwareVendor", "HardwareName"], "https://example.test/"))
 
-    def test_names_several_properties_once_each_as_them(self):
-        self.assertEqual(
-            "These properties need a paid Resource Key: HardwareVendor, "
-            "HardwareName. If yours is paid, add them on the configuration "
-            "page. If it is free, contact us about a paid one at "
-            "https://example.test/",
-            ExampleUtils.get_paid_key_note(
-                ["HardwareVendor", "HardwareName", "HardwareVendor"],
-                "https://example.test/"))
+    def test_the_note_never_says_to_add_to_an_existing_key(self):
+        note = ExampleUtils.get_paid_key_note(
+            ["HardwareVendor"], "https://example.test/")
+        self.assertNotIn("configuration page", note)
+        self.assertNotIn("add it", note)
+        self.assertNotIn("add them", note)
+        self.assertTrue(note.endswith("https://example.test/"))
 
-    def test_needs_a_paid_key_for_a_property_left_out(self):
-        self.assertTrue(ExampleUtils.needs_paid_key(FakeData(), "x"))
-        self.assertTrue(ExampleUtils.needs_paid_key(None, "x"))
+    def test_needs_a_paid_key_for_a_paid_property_left_out(self):
+        # PlatformName needs a paid resource key though the old hard-coded
+        # list left it out, so a key that cannot return it needs a paid one.
+        self.assertTrue(
+            ExampleUtils.needs_paid_key(FakeData(), "platformname"))
+        self.assertTrue(ExampleUtils.needs_paid_key(None, "platformname"))
+
+    def test_needs_no_paid_key_for_a_free_property_left_out(self):
+        # DeviceType is free, so a key that leaves it out needs no paid one.
+        # The old hard-coded list counted DeviceType as paid, so this guards
+        # the correction.
+        self.assertFalse(
+            ExampleUtils.needs_paid_key(FakeData(), "devicetype"))
+        self.assertFalse(ExampleUtils.needs_paid_key(None, "ismobile"))
 
     def test_needs_a_paid_key_for_a_paid_feature(self):
         data = FakeData(x=FakeValue(reason=(

@@ -74,15 +74,6 @@ OUTPUT_PROPERTIES = [
     "AccuracyRadiusMin",
     "TimeZoneOffset"]
 
-# The properties above that the free resource key returns. The free Lite
-# data file has the same ones. Every other property needs a paid resource
-# key.
-FREE_PROPERTIES = ["RegisteredName", "RegisteredOwner", "RegisteredCountry"]
-
-# The properties above that only a paid resource key returns.
-PAID_PROPERTIES = [
-    name for name in OUTPUT_PROPERTIES if name not in FREE_PROPERTIES]
-
 # Where to ask about a paid resource key, for the properties a free key
 # does not return.
 CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-gettingstarted_console.py&utm_term=paid-resource-key"
@@ -161,13 +152,14 @@ class GettingStartedConsole():
         # Display the results of the lookup. See the property dictionary
         # at https://51degrees.com/developers/property-dictionary?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-gettingstarted_console.py&utm_term=analyseevidence for
         # details of all available properties.
+        # Which of these properties a free resource key returns is not fixed
+        # here. The key is asked for each one, and any it cannot return is
+        # named in a note at the end, so the example stays right whatever
+        # the key includes.
         missing = []
         for name in OUTPUT_PROPERTIES:
             self.outputValue(ip_data, name, message)
-            # Only a paid property the key cannot return is noted. A free
-            # one that is missing shows its reason above and no note.
-            if name in PAID_PROPERTIES and \
-                    ExampleUtils.needs_paid_key(ip_data, name.lower()):
+            if ExampleUtils.needs_paid_key(ip_data, name.lower()):
                 missing.append(name)
         output("".join(message))
         return missing

@@ -154,15 +154,6 @@ WEIGHTED_IP_PROPERTIES = [
 COUNTRY_CODES_PROPERTY = "countrycodesgeographicalall"
 COUNTRY_NAMES_PROPERTY = "countrynamesgeographicalalltranslated"
 
-# The properties above that only a paid resource key returns. The free
-# Lite data files have none of them. The page names any the key cannot
-# return in the paid key note.
-PAID_PROPERTIES = {
-    "hardwarevendor", "hardwarename", "devicetype",
-    "iprangestart", "iprangeend", "country", "countrycode", "countrycode3",
-    "region", "state", "town", "latitude", "longitude", "areas",
-    "accuracyradiusmin", "timezoneoffset"}
-
 # Where to ask about a paid resource key, for the properties a free key
 # does not return.
 CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-mixed-gettingstarted_web-app.py&utm_term=paid-resource-key"
@@ -379,16 +370,17 @@ def page_model(flowdata):
     ip_rows.append(ip_row(
         "Countries (geographical):", options=country_options(countries)))
 
-    # Name the paid properties the key cannot return, once, under the
-    # tables.
+    # Name the properties the key cannot return, once, under the tables.
+    # Which of them need a paid resource key is not fixed here. The key is
+    # asked for each shown property, so the page is right whatever it
+    # includes.
     missing = [
         label.rstrip(":")
         for element_data, properties in (
             (device, DEVICE_PROPERTIES),
             (ip, [(label, name) for label, name, _ in IP_PROPERTIES]))
         for label, name in properties
-        if name in PAID_PROPERTIES and
-        ExampleUtils.needs_paid_key(element_data, name)]
+        if ExampleUtils.needs_paid_key(element_data, name)]
 
     return {
         "device_message": device_message,

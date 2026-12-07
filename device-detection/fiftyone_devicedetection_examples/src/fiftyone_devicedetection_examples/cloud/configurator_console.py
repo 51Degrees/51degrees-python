@@ -29,9 +29,10 @@ from fiftyone_devicedetection_examples.example_utils import ExampleUtils
 # does not return.
 CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-configurator_console.py&utm_term=paid-resource-key"
 
-# The properties that only a paid resource key returns, as the name the
-# note gives and the property name.
-PAID_PROPERTIES = [
+# The properties this example shows, as the name the note gives and the
+# property name.
+DISPLAY_PROPERTIES = [
+    ("IsMobile", "ismobile"),
     ("HardwareVendor", "hardwarevendor"),
     ("HardwareName", "hardwarename")]
 
@@ -95,16 +96,13 @@ class ConfiguratorConsole():
         # Get the results.
         device = data.device
 
-        # Read through the helper so that a resource key without access to
-        # 'ismobile' reports the reason the cloud service gave, rather than
-        # stopping the example part way through.
-        output("device.ismobile: " +
-            f"{ExampleUtils.get_human_readable(device, 'ismobile')}")
-
-        # The same for the properties only a paid resource key returns,
-        # saying once what to do about any the key cannot return.
+        # Read every property through the helper so that a resource key
+        # without access to one reports the reason the cloud service gave,
+        # rather than stopping the example part way through. Any property
+        # the key cannot return is named once in a note, so the example is
+        # right whatever the key includes.
         missing = []
-        for label, property_name in PAID_PROPERTIES:
+        for label, property_name in DISPLAY_PROPERTIES:
             output(f"device.{property_name}: " +
                 f"{ExampleUtils.get_human_readable(device, property_name)}")
             if ExampleUtils.needs_paid_key(device, property_name):

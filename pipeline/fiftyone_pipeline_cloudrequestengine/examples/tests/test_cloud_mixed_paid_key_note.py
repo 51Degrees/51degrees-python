@@ -49,11 +49,12 @@ from fiftyone_pipeline_examples.example_utils import ExampleUtils
 
 EXAMPLE = gettingstarted_console.GettingStartedConsole
 
-# The properties a free resource key returns, by section.
+# The properties a free resource key returns, by section. These are the
+# device detection and IP intelligence properties in the free Cloud V5
+# product.
 FREE = {
-    "device": ["ismobile", "platformname", "platformversion", "browsername",
-               "browserversion", "devicetype"],
-    "ip": ["registeredname", "registeredowner", "registeredcountry"],
+    "device": ["ismobile", "devicetype"],
+    "ip": ["country"],
 }
 
 # Every property the example shows, by section, which a paid key set up
@@ -63,22 +64,17 @@ EVERY = {
     "ip": [name for _, name in EXAMPLE.IP_PROPERTIES],
 }
 
-# The labels of the paid properties a free key cannot return, as the note
-# names them.
+def without(sections, section, name):
+    """The sections with one property of one section left out."""
+    return {s: [n for n in names if not (s == section and n == name)]
+            for s, names in sections.items()}
+
+
+# The labels a free key cannot return, as the note names them, in the order
+# the example shows them.
 MISSING = [
     label for label, name in EXAMPLE.DEVICE_PROPERTIES + EXAMPLE.IP_PROPERTIES
-    if name in EXAMPLE.PAID_PROPERTIES
-    and name not in FREE["device"] + FREE["ip"]]
-
-# A key set up without a free property.
-WITHOUT_REGISTERED_NAME = {
-    "device": FREE["device"],
-    "ip": [name for name in FREE["ip"] if name != "registeredname"]}
-
-# A key with every property but one free one.
-ALL_BUT_REGISTERED_NAME = {
-    "device": EVERY["device"],
-    "ip": [name for name in EVERY["ip"] if name != "registeredname"]}
+    if name not in FREE["device"] + FREE["ip"]]
 
 # Some of the evidence keys the cloud service accepts.
 EVIDENCE_KEYS = ["header.user-agent", "query.client-ip"]
@@ -112,7 +108,7 @@ class StandInHandler(http.server.BaseHTTPRequestHandler):
         if path.endswith("/accessibleproperties"):
             self.answer(200, {"Products": {
                 section: {
-                    "DataTier": "CloudV4Free",
+                    "DataTier": "CloudV5Basic",
                     "Properties": [
                         {"Name": name, "Type": "String", "Category": ""}
                         for name in names]}
@@ -209,24 +205,13 @@ class MixedConsolePaidKeyNoteTests(unittest.TestCase):
         self.assertIn("value of hardwarevendor", output)
         self.assertIn("Find out more:", output)
 
-    def test_a_missing_free_property_is_not_named_in_the_note(self):
-        output = run_example(WITHOUT_REGISTERED_NAME)
-        note = ExampleUtils.get_paid_key_note(MISSING, EXAMPLE.CONTACT_US)
-        self.assertEqual(1, output.count(note), output)
-        self.assertNotIn("Registered Name", note)
-
-    def test_a_key_missing_only_a_free_property_gets_no_note(self):
-        output = run_example(ALL_BUT_REGISTERED_NAME)
-        self.assertNotIn("paid Resource Key", output)
-
     def test_the_web_page_shows_the_note_once(self):
         page = web_page(FREE)
         missing = [
             label.rstrip(":")
             for label, name in web.DEVICE_PROPERTIES + [
                 (label, name) for label, name, _ in web.IP_PROPERTIES]
-            if name in web.PAID_PROPERTIES
-            and name not in FREE["device"] + FREE["ip"]]
+            if name not in FREE["device"] + FREE["ip"]]
         note = ExampleUtils.get_paid_key_note_html(missing, web.CONTACT_US)
         self.assertEqual(1, page.count(note), page)
         self.assertIsNotNone(CONTACT_LINK.fullmatch(web.CONTACT_US))
@@ -237,12 +222,40 @@ class MixedConsolePaidKeyNoteTests(unittest.TestCase):
             "ip": [name for _, name, _ in web.IP_PROPERTIES]})
         self.assertNotIn("paid Resource Key", page)
 
-    def test_the_note_names_one_property_as_it(self):
+    def test_a_key_missing_only_a_paid_property_gets_the_note(self):
+        # PlatformName needs a paid resource key though the old hard-coded
+        # list left it out, so a key that returns everything but it still
+        # gets the note.
+        output = run_example(without(EVERY, "device", "platformname"))
+        note = ExampleUtils.get_paid_key_note(
+            ["Platform Name"], EXAMPLE.CONTACT_US)
+        self.assertEqual(1, output.count(note), output)
+        self.assertNotIn("Traceback", output)
+
+    def test_a_key_missing_only_a_free_property_gets_no_note(self):
+        # DeviceType is free, so a key that returns everything but it needs
+        # no paid resource key and gets no note.
+        output = run_example(without(EVERY, "device", "devicetype"))
+        self.assertNotIn("paid Resource Key", output)
+        self.assertIn("Find out more:", output)
+
+    def test_the_note_says_to_create_a_new_key_and_contact_us(self):
         self.assertEqual(
-            "This property needs a paid Resource Key: Town. If yours is "
-            "paid, add it on the configuration page. If it is free, contact "
-            "us about a paid one at https://example.test/",
+            "Some of these properties need a paid Resource Key. A Resource "
+            "Key's properties are chosen when it is created and cannot be "
+            "changed, so create a new Resource Key that includes them at "
+            + ExampleUtils.CONFIGURE + "\n"
+            "A paid Resource Key needs a paid License Key. If you do not have "
+            "one, contact us at https://example.test/",
             ExampleUtils.get_paid_key_note(["Town"], "https://example.test/"))
+
+    def test_the_note_never_says_to_add_to_an_existing_key(self):
+        note = ExampleUtils.get_paid_key_note(
+            ["Town"], "https://example.test/")
+        self.assertNotIn("configuration page", note)
+        self.assertNotIn("add it", note)
+        self.assertNotIn("add them", note)
+        self.assertTrue(note.endswith("https://example.test/"))
 
 
 if __name__ == "__main__":

@@ -87,14 +87,23 @@ def print_find_out_more():
         print(f"\t{label}: {url}")
 
 
+# The properties the page shows, as the label on the page and the property
+# name. The country is free and the road needs a paid resource key, but
+# which the key returns is not decided here. The key is asked for each one,
+# and any it cannot return is named in the note.
+DISPLAY_PROPERTIES = [("Country", "country"), ("Road", "road")]
+
+
 def paid_key_note_html(location):
-    """A paragraph saying what to do about the country, which the resource
-    key in use cannot return, with the contact link as a link, or nothing
-    when the key returns it."""
-    if not needs_paid_key(location, "country"):
+    """A paragraph saying what to do about the properties the resource key in
+    use cannot return, with the contact link as a link, or nothing when the
+    key returns them all."""
+    missing = [label for label, name in DISPLAY_PROPERTIES
+               if needs_paid_key(location, name)]
+    if not missing:
         return ""
     return ("<p id=paid-key-note>" +
-            get_paid_key_note_html(["Country"], CONTACT_US) + "</p>")
+            get_paid_key_note_html(missing, CONTACT_US) + "</p>")
 
 
 def find_out_more_html():

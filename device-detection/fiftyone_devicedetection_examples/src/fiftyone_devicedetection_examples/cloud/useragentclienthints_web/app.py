@@ -64,21 +64,30 @@ from fiftyone_pipeline_core.web import webevidence, set_response_header
 # does not return.
 CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-useragentclienthints_web-app.py&utm_term=paid-resource-key"
 
-# The properties on the page that only a paid resource key returns, as
-# label and property name.
-PAID_PROPERTIES = [
+# The properties the page shows, as label and property name, in the order
+# of the table in templates/index.html. Whether a property needs a paid
+# resource key is not decided here. The key is asked for each one, and any
+# it cannot return is named in the note under the table, so the page is
+# right for a free key and for a paid one.
+DISPLAY_PROPERTIES = [
     ("Hardware Vendor", "hardwarevendor"),
     ("Hardware Name", "hardwarename"),
     ("Device Type", "devicetype"),
+    ("Platform Vendor", "platformvendor"),
+    ("Platform Name", "platformname"),
+    ("Platform Version", "platformversion"),
+    ("Browser Vendor", "browservendor"),
+    ("Browser Name", "browsername"),
+    ("Browser Version", "browserversion"),
 ]
 
 
 def get_paid_key_note_html(device):
     """!
-    The paid key note for the page, naming the paid properties the key
-    cannot return, or an empty string when it returns them all.
+    The paid key note for the page, naming the properties the key cannot
+    return, or an empty string when it returns them all.
     """
-    missing = [label for label, name in PAID_PROPERTIES
+    missing = [label for label, name in DISPLAY_PROPERTIES
                if ExampleUtils.needs_paid_key(device, name)]
     return ExampleUtils.get_paid_key_note_html(missing, CONTACT_US)
 

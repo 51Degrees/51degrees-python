@@ -122,17 +122,13 @@ class GettingStartedConsole():
         # device properties. See the property dictionary at
         # https://51degrees.com/developers/property-dictionary?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-gettingstarted_console.py&utm_term=analyseevidence
         # for details of all available properties.
-        self.outputValue("Mobile Device", device.ismobile, message)
-        self.outputValue("Platform Name", device.platformname, message)
-        self.outputValue("Platform Version", device.platformversion, message)
-        self.outputValue("Browser Name", device.browsername, message)
-        self.outputValue("Browser Version", device.browserversion, message)
-
-        # These properties are only returned by a paid resource key, so they
-        # are read through the helper, which says why a value is missing
-        # rather than stopping the example.
+        # Read every property through the helper, which says why a value is
+        # missing rather than stopping the example. Whether a property needs
+        # a paid resource key is not decided here. The key is asked for each
+        # one, and any it cannot return is named in a note at the end, so
+        # the example stays right whatever the key includes.
         missing = []
-        for label, property_name in self.PaidProperties:
+        for label, property_name in self.DisplayProperties:
             message.append(f"\t{label}: "
                 f"{ExampleUtils.get_human_readable(device, property_name)}\n")
             if ExampleUtils.needs_paid_key(device, property_name):
@@ -140,22 +136,15 @@ class GettingStartedConsole():
         output("".join(message))
         return missing
 
-    def outputValue(self, name, value, message):
-        # Individual result values have a wrapper called
-        # `AspectPropertyValue`. This functions similarly to
-        # a null-able type.
-        # If the value has not been set then trying to access the
-        # `value` method will throw an exception.
-        # `AspectPropertyValue` also includes the `no_value_message`
-        # method, which describes why the value has not been set.
-        message.append(
-            f"\t{name}: {value.value()}\n" if value.has_value()
-            else f"\t{name}: {value.no_value_message()}\n")
 
-
-    # The properties that only a paid resource key returns, as label and
-    # property name.
-    PaidProperties = [
+    # The properties this example shows, as the label to print and the
+    # property name to read.
+    DisplayProperties = [
+        ("Mobile Device", "ismobile"),
+        ("Platform Name", "platformname"),
+        ("Platform Version", "platformversion"),
+        ("Browser Name", "browsername"),
+        ("Browser Version", "browserversion"),
         ("Hardware Vendor", "hardwarevendor"),
         ("Hardware Name", "hardwarename")]
 
