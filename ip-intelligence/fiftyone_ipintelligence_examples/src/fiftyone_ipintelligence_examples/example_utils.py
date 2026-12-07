@@ -167,20 +167,30 @@ class ExampleUtils:
         return ExampleUtils.PAID_FEATURE in reason.lower()
 
     @staticmethod
-    def get_paid_key_note(missing, contact_us):
+    def get_paid_key_note(missing, contact_us, pro_only=True):
 
         """!
         What to do about the properties the resource key in use cannot
         return, written once after an example has shown them. A resource
         key's properties cannot be changed once it is created, so the note
-        says to create a new resource key that includes them, and notes that
-        several are only in the Pro and Bespoke resource keys, with the link
-        to contact us about one. missing is the properties the example shows
-        that the key cannot return, used to tell whether a note is needed.
-        The contact link is tagged with the example's file, so that an
-        enquiry can be traced to the example.
+        says to create a new resource key that includes them, with the link
+        to contact us. When pro_only is set, some of the missing properties
+        are only in the Pro and Bespoke resource keys, and the note says so.
+        Otherwise they are in every paid resource key, and the note says a
+        paid resource key needs a paid license key. missing is the properties
+        the example shows that the key cannot return, used to tell whether a
+        note is needed. The contact link is tagged with the example's file, so
+        that an enquiry can be traced to the example.
         """
 
+        if not pro_only:
+            return (
+                "Some of these properties need a paid Resource Key. A "
+                "Resource Key's properties are chosen when it is created and "
+                "cannot be changed, so create a new Resource Key that "
+                f"includes them at {ExampleUtils.CONFIGURE}\n"
+                "A paid Resource Key needs a paid License Key. If you do not "
+                f"have one, contact us at {contact_us}")
         return (
             "Some of these properties are not in your Resource Key, and a "
             "Resource Key's properties cannot be changed after it is created. "
@@ -190,7 +200,7 @@ class ExampleUtils:
             f"so contact us about one at {contact_us}")
 
     @staticmethod
-    def get_paid_key_note_html(missing, contact_us):
+    def get_paid_key_note_html(missing, contact_us, pro_only=True):
         """!
         The paid key note as HTML for a page, with each link shown as a link,
         or an empty string when nothing is missing.
@@ -199,7 +209,7 @@ class ExampleUtils:
         if not missing:
             return ""
         note = html.escape(
-            ExampleUtils.get_paid_key_note(missing, contact_us))
+            ExampleUtils.get_paid_key_note(missing, contact_us, pro_only))
         for url in (ExampleUtils.CONFIGURE, contact_us):
             link = html.escape(url)
             note = note.replace(link, f'<a href="{link}">{link}</a>')

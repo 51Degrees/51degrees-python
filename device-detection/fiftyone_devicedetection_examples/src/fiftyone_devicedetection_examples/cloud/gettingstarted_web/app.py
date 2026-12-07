@@ -171,15 +171,6 @@ class GettingStartedWeb():
 
         builder = DeviceDetectionCloudPipelineBuilder(**pipeline_settings)
 
-        # The builder adds the browserderived engine, which this page leaves
-        # out. The browser tests count as done only once the page holds a
-        # sealed HumanConfidence, and the package never sends that to the
-        # page. With the browserderived engine, the client script would run
-        # them again and call the JSON endpoint on every page view.
-        builder.flow_elements = [
-            element for element in builder.flow_elements
-            if element.datakey != "browserderived"]
-
         GettingStartedWeb.pipeline = builder.add_logger(logger).build()
 
         return self

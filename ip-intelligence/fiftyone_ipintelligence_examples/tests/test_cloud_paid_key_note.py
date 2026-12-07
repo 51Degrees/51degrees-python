@@ -30,6 +30,7 @@ stand-in answers as the cloud service does, so these tests need no key and
 no network.
 """
 
+import html
 import http.server
 import json
 import os
@@ -240,7 +241,8 @@ EXAMPLES = [
     (countries_console,
      lambda: run_console(countries_console.CountriesConsole),
      countries_console.TRANSLATED_PROPERTIES,
-     ExampleUtils.get_paid_key_note),
+     lambda missing, contact_us: ExampleUtils.get_paid_key_note(
+         missing, contact_us, pro_only=False)),
     (web, run_web, ["Registered Name", "Registered Country"], web_note),
 ]
 
@@ -275,7 +277,10 @@ class PaidKeyNoteTests(unittest.TestCase):
             with self.subTest(module.__name__), \
                     stand_in_cloud(merge(FREE, PAID)):
                 output = run()
-                self.assertNotIn("paid Resource Key", output)
+                # Every note ends with the example's contact link, which a
+                # page shows escaped.
+                self.assertNotIn(module.CONTACT_US, output)
+                self.assertNotIn(html.escape(module.CONTACT_US), output)
                 self.assertNotIn("Traceback", output)
 
 
@@ -300,6 +305,18 @@ class PaidKeyEdgeTests(unittest.TestCase):
         self.assertEqual(1, output.count(note), output)
         self.assertNotIn("Traceback", output)
 
+    def test_a_key_missing_only_paid_device_properties_gets_the_paid_key_note(self):
+        # HardwareVendor is in every paid resource key, so the mixed example
+        # names no Pro or Bespoke key when it is the only one missing.
+        with stand_in_cloud(
+                without(merge(FREE, PAID), "device", "HardwareVendor")):
+            output = run_console(mixed_console.MixedConsole)
+        note = ExampleUtils.get_paid_key_note(
+            ["HardwareVendor"], mixed_console.CONTACT_US, pro_only=False)
+        self.assertEqual(1, output.count(note), output)
+        self.assertNotIn("Pro and Bespoke", output)
+        self.assertNotIn("Traceback", output)
+
     def test_a_key_missing_only_a_free_property_gets_no_note(self):
         # Country is free, so a key that returns everything but it needs no
         # paid resource key and gets no note.
@@ -322,6 +339,17 @@ class PaidKeyHelperTests(unittest.TestCase):
             "so contact us about one at https://example.test/",
             ExampleUtils.get_paid_key_note(
                 ["RegisteredName", "Town"], "https://example.test/"))
+
+    def test_the_paid_key_note_names_no_tier_beyond_a_paid_key(self):
+        self.assertEqual(
+            "Some of these properties need a paid Resource Key. A Resource "
+            "Key's properties are chosen when it is created and cannot be "
+            "changed, so create a new Resource Key that includes them at "
+            + ExampleUtils.CONFIGURE + "\n"
+            "A paid Resource Key needs a paid License Key. If you do not have "
+            "one, contact us at https://example.test/",
+            ExampleUtils.get_paid_key_note(
+                ["Town"], "https://example.test/", pro_only=False))
 
     def test_the_note_never_says_to_add_to_an_existing_key(self):
         note = ExampleUtils.get_paid_key_note(
