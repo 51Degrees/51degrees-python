@@ -136,6 +136,9 @@
                 <tr class="c-eg-table__row"><td class="c-eg-table__cell c-eg-table__cell--key">Device Id:</td><td class="c-eg-table__cell">{{ utils.get_human_readable(data.device, "deviceid") }}</td></tr>
             </tbody>
         </table>
+        {% if paid_key_note %}
+        <div class="c-eg-message"><p class="c-eg-message__text">{{ paid_key_note|safe }}</p></div>
+        {% endif %}
 
         <h3 class="c-eg-page__heading">Client-side evidence and Apple models</h3>
         <p class="c-eg-page__lead">

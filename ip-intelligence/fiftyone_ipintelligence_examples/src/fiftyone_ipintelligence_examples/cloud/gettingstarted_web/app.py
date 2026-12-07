@@ -51,6 +51,10 @@ from fiftyone_ipintelligence.ipintelligence_pipelinebuilder import IpIntelligenc
 from fiftyone_ipintelligence_examples.example_utils import ExampleUtils
 from fiftyone_ipintelligence_shared.constants import Constants
 
+# Where to ask about a paid resource key, for the properties a free key
+# does not return.
+CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-gettingstarted_web-app.py&utm_term=paid-resource-key"
+
 # Where to go next, shown at the end of the page.
 FIND_OUT_MORE = [
     ("IP intelligence",
@@ -77,6 +81,31 @@ def build_pipeline(resource_key):
 
 def get_value(ip_data, property):
     return ExampleUtils.get_human_readable(ip_data, property)
+
+
+# The properties the page shows, as the label on the page and the property
+# name. Which of them a free resource key returns is not fixed here. The
+# key is asked for each one, and any it cannot return is named in the note.
+DISPLAY_PROPERTIES = [
+    ("Registered Name", "registeredname"),
+    ("Registered Country", "registeredcountry"),
+    ("Country", "country"),
+]
+
+
+def get_paid_key_note_html(ip_data):
+    """!
+    A paragraph saying what to do about the properties the resource key in
+    use cannot return, with the contact link as a link, or nothing when the
+    key returns them all.
+    """
+    missing = [label for label, name in DISPLAY_PROPERTIES
+               if ExampleUtils.needs_paid_key(ip_data, name)]
+    if not missing:
+        return ""
+    return ("<p>" +
+            ExampleUtils.get_paid_key_note_html(missing, CONTACT_US) +
+            "</p>")
 
 
 @app.route("/")
@@ -107,7 +136,9 @@ def index():
     <ul>
         <li>Registered Name: {get_value(ip_data, "registeredname")}</li>
         <li>Registered Country: {get_value(ip_data, "registeredcountry")}</li>
+        <li>Country: {get_value(ip_data, "country")}</li>
     </ul>
+    {get_paid_key_note_html(ip_data)}
     <p>Add ?client-ip=x.x.x.x to the url to lookup a different address.</p>
     {ExampleUtils.get_find_out_more_html(FIND_OUT_MORE)}
     """
@@ -129,7 +160,7 @@ def main(resource_key = None):
             "service is accessed using a 'ResourceKey'. For more "
             "information see "
             "https://51degrees.com/documentation/_services__cloud__resource_keys.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-gettingstarted_web-app.py&utm_term=resource-key-required. "
-            "A resource key with the properties required by this example "
+            "A resource key with the free properties this example uses "
             "can be created for free at "
             "https://51degrees.com/configure/?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-gettingstarted_web-app.py&utm_term=resource-key-required. "
             "Once complete, populate the environment variable mentioned at "

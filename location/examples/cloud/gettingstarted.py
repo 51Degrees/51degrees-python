@@ -25,11 +25,18 @@
 # 
 # @include{doc} example-require-resourcekey.txt
 # 
-# Expected output, before the Find out more section:
+# Expected output, before the Find out more section, with a free resource
+# key that returns the country but not the road:
 # ```
-# What country is at coordinates:-0.9822207999999999, 51.458048?
-# United Kingdom
-# 
+# What is at coordinates:-0.9822207999999999, 51.458048?
+# Country: United Kingdom
+# Road: Unknown (...)
+# Some of these properties need a paid Resource Key. A Resource Key's
+# properties are chosen when it is created and cannot be changed, so create a
+# new Resource Key that includes them at ...
+# A paid Resource Key needs a paid License Key. If you do not have one,
+# contact us at ...
+#
 # ```
 
 from fiftyone_location.location_pipelinebuilder import LocationPipelineBuilder
@@ -40,6 +47,28 @@ from fiftyone_location.location_pipelinebuilder import LocationPipelineBuilder
 # and paste it into the code, replacing !!YOUR_RESOURCE_KEY!! below.
 # Alternatively, add a _51DEGREES_RESOURCE_KEY environment variable.
 import os
+import sys
+from pathlib import Path
+
+try:
+    # Imported as part of a package, as the tests do.
+    from .example_utils import (
+        get_human_readable, get_paid_key_note, needs_paid_key)
+except ImportError:
+    # Run as a script, so the helper is read from the folder beside it.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from example_utils import (  # pylint: disable=import-error
+        get_human_readable, get_paid_key_note, needs_paid_key)
+
+# The properties this example shows, as the label to print and the property
+# name to read. The country is free and the road needs a paid resource key,
+# but which the key returns is not decided here. The key is asked for each
+# one, and any it cannot return is named in a note at the end.
+DISPLAY_PROPERTIES = [("Country", "country"), ("Road", "road")]
+
+# Where to ask about a paid resource key, for the properties a free key
+# does not return.
+CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=examples-cloud-gettingstarted.py&utm_term=paid-resource-key"
 
 # Where to go next, printed when the example ends.
 FIND_OUT_MORE = [
@@ -64,7 +93,7 @@ if resource_key == "!!YOUR_RESOURCE_KEY!!":
     https://51degrees.com/configure?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=examples-cloud-gettingstarted.py&utm_term=resource-key-required and set the
     _51DEGREES_RESOURCE_KEY environment variable to it, or paste it into the
     code in place of !!YOUR_RESOURCE_KEY!!.
-    To get a resource key with the properties used in this example go to https://51degrees.com/configure/GCrtGh1L?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=examples-cloud-gettingstarted.py&utm_term=resource-key-required
+    To get a resource key set up for this example go to https://51degrees.com/configure/GCrtGh1L?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=examples-cloud-gettingstarted.py&utm_term=resource-key-required
     """)
 else:
 
@@ -87,11 +116,16 @@ else:
 
     flow_data.process()
 
-    print("What country is at coordinates:" + longitude + ", " + latitude + "?")
-    if flow_data.location.country.has_value():
-        print(flow_data.location.country.value())
-    else:
-        print(flow_data.location.country.no_value_message())
+    print("What is at coordinates:" + longitude + ", " + latitude + "?")
+
+    # Show each property, and note any the resource key in use cannot return.
+    missing = []
+    for label, name in DISPLAY_PROPERTIES:
+        print(f"{label}: {get_human_readable(flow_data.location, name)}")
+        if needs_paid_key(flow_data.location, name):
+            missing.append(label)
+    if missing:
+        print(get_paid_key_note(missing, CONTACT_US))
 
 print("=" * 79)
 print("Find out more:")

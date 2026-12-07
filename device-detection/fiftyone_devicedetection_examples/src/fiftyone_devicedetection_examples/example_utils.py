@@ -22,6 +22,7 @@
 
 from datetime import datetime, timedelta
 from threading import Event, Thread
+import html
 import os
 import shlex
 import shutil
@@ -137,6 +138,97 @@ class ExampleUtils:
                     f"'{property}' and gave no reason)")
 
         return f"Unknown ({reason})"
+
+    # The cloud service gives a property the resource key is not entitled
+    # to with no value and a reason that contains this.
+    PAID_FEATURE = "paid feature"
+
+    # The properties a free resource key returns, named in lower case as the
+    # results hold them. A missing one of these does not mean a paid resource
+    # key is needed, whereas any other property the examples show that the key
+    # cannot return does.
+    FREE_PROPERTIES = frozenset(
+        {"ismobile", "devicetype", "country", "javascript"})
+
+    # Where a new resource key is created. A resource key's properties are
+    # fixed when it is created, so a property it leaves out needs a new
+    # resource key rather than a change to this one.
+    CONFIGURE = "https://51degrees.com/configure/?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-example_utils.py&utm_term=resource-key-required"
+
+    @staticmethod
+    def needs_paid_key(data, property_name):
+        """!
+        True when the resource key in use cannot return the property and the
+        property needs a paid resource key. A free property is never counted,
+        so a key that leaves one out is not taken to need a paid one.
+        Otherwise the results leave the property out, or give it no value with
+        a reason that says it is a paid feature.
+        """
+
+        if property_name.lower() in ExampleUtils.FREE_PROPERTIES:
+            return False
+        try:
+            value = data.get(property_name)
+        except Exception:
+            return True
+        if value is None:
+            return True
+        if value.has_value():
+            return False
+        reason = value.no_value_message() or ""
+        return ExampleUtils.PAID_FEATURE in reason.lower()
+
+    @staticmethod
+    def get_paid_key_note(missing, contact_us):
+        """!
+        What to do about the properties the resource key in use cannot
+        return, written once after an example has shown them. A resource
+        key's properties are chosen when it is created and cannot be changed,
+        so the note says to create a new resource key that includes them, and
+        gives the link to contact us for a paid resource key. missing is the
+        properties the example shows that the key cannot return, used to tell
+        whether a note is needed. The contact link is tagged with the
+        example's file, so that an enquiry can be traced to the example.
+        """
+
+        return (
+            "Some of these properties need a paid Resource Key. A Resource "
+            "Key's properties are chosen when it is created and cannot be "
+            "changed, so create a new Resource Key that includes them at "
+            f"{ExampleUtils.CONFIGURE}\n"
+            "A paid Resource Key needs a paid License Key. If you do not have "
+            f"one, contact us at {contact_us}")
+
+    @staticmethod
+    def get_paid_key_note_html(missing, contact_us):
+        """!
+        The paid key note as HTML for a page, with each link shown as a link,
+        or an empty string when nothing is missing.
+        """
+
+        if not missing:
+            return ""
+        note = html.escape(
+            ExampleUtils.get_paid_key_note(missing, contact_us))
+        for url in (ExampleUtils.CONFIGURE, contact_us):
+            link = html.escape(url)
+            note = note.replace(link, f'<a href="{link}">{link}</a>')
+        return note
+
+    @staticmethod
+    def get_missing_evidence_file_message(file_name, argument):
+        """!
+        The message shown when the file of evidence records an example reads
+        is missing, saying where the file goes. argument says how the
+        example takes the file's path instead.
+        """
+
+        return (f"The evidence file '{file_name}' is missing, so the example "
+                "cannot run. It goes in the "
+                f"'{ExampleUtils.DATA_FOLDER}' folder of a clone of this "
+                f"repository, beside '{file_name}.link', where the example "
+                "downloads it when it can. Or give its path "
+                f"{argument}.")
 
     @staticmethod
     def get_resource_key():
