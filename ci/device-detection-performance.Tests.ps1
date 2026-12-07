@@ -3,7 +3,8 @@
 # common-ci runs the script from its own folder, which holds the assets, with
 # the product folder as RepoName. Each test lays out such a folder with empty
 # stand-ins for the data files, and mocks python, so that what is checked is
-# which data file the script measures on, not the measurement itself.
+# which data file the script measures on, not the measurement itself. Only
+# the TAC data file is ever measured.
 
 BeforeAll {
     $script:Script = Join-Path $PSScriptRoot '..' 'device-detection' 'ci' `
@@ -33,7 +34,8 @@ BeforeEach {
         (Join-Path $script:CommonCi 'assets')
     $script:Product = (New-Item -ItemType Directory -Force `
         (Join-Path $script:CommonCi 'device-detection')).FullName
-    foreach ($name in '51Degrees-LiteV4.1.hash', '20000 Evidence Records.yml') {
+    foreach ($name in '51Degrees-LiteV4.1.hash', 'TAC-HashV41.hash',
+            '20000 Evidence Records.yml') {
         Set-Content (Join-Path $script:Assets $name) ''
     }
 
@@ -54,28 +56,43 @@ AfterEach {
     Remove-Item -Recurse -Force $script:CommonCi
 }
 
-It 'measures on the free Lite file when the TAC file is absent' {
-    $output = & $script:Script -RepoName $script:Product -Name 'test' |
-        Out-String
+It 'fails rather than measuring another file when the TAC file is absent' {
+    Remove-Item (Join-Path $script:Assets 'TAC-HashV41.hash')
 
-    Should -Invoke python -Times 1 -Exactly -ParameterFilter {
-        (Get-DataFileArgument $args) -eq '51Degrees-LiteV4.1.hash'
-    }
-    $output | Should -Match 'on 51Degrees-LiteV4\.1\.hash'
-    Join-Path $script:Product 'test-results' 'performance-summary' `
-        'results_test.json' | Should -Exist
+    { & $script:Script -RepoName $script:Product -Name 'test' } |
+        Should -Throw '*TAC-HashV41.hash*'
+    Should -Invoke python -Times 0 -Exactly
 }
 
-It 'measures on the TAC file when it is there' {
-    Set-Content (Join-Path $script:Assets 'TAC-HashV41.hash') ''
+It 'fails rather than skipping when the evidence is absent' {
+    Remove-Item (Join-Path $script:Assets '20000 Evidence Records.yml')
 
+    { & $script:Script -RepoName $script:Product -Name 'test' } |
+        Should -Throw '*20000 Evidence Records.yml*'
+    Should -Invoke python -Times 0 -Exactly
+}
+
+It 'measures both benchmarks on the TAC file' {
     $output = & $script:Script -RepoName $script:Product -Name 'test' |
         Out-String
 
+    # The console benchmark takes the data file as an option.
     Should -Invoke python -Times 1 -Exactly -ParameterFilter {
         (Get-DataFileArgument $args) -eq 'TAC-HashV41.hash'
     }
-    $output | Should -Match 'on TAC-HashV41\.hash'
+    # The web benchmark takes the data file and then the evidence.
+    Should -Invoke python -Times 1 -Exactly -ParameterFilter {
+        $args -contains '--output' -and
+            (Split-Path -Leaf $args[1]) -eq 'TAC-HashV41.hash'
+    }
+    # Nothing is given the Lite file, although it is in the assets.
+    Should -Invoke python -Times 0 -Exactly -ParameterFilter {
+        ($args | Where-Object { "$_" -like '*LiteV4.1.hash' }).Count -gt 0
+    }
+    $output | Should -Match 'Web performance tests on TAC-HashV41\.hash'
+    $output | Should -Match 'Console performance tests on TAC-HashV41\.hash'
+    Join-Path $script:Product 'test-results' 'performance-summary' `
+        'results_test.json' | Should -Exist
 }
 
 It 'gives both benchmarks the YAML evidence' {
