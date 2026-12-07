@@ -33,14 +33,13 @@
 # more detail on performance options:
 # https://51degrees.com/documentation/_features__performance_options.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-onpremise-performance_console.py&utm_term=top
 #
-# The native engine holds the Python GIL for the duration of each lookup, so
-# threads cannot run lookups in parallel. Parallelism therefore uses worker
-# processes, each building its own pipeline. With the default MaxPerformance
-# profile each worker loads the whole data file into its own memory, so the
-# memory used grows with the number of workers. With -p LowMemory each worker
-# reads the data file from disk as it needs it, and the operating system's
-# file cache holds one copy for all the workers, so a large Enterprise data
-# file is not held once per worker.
+# The records are shared among threads, by default one for each processor
+# the process may run on, and every thread uses the one pipeline. So there
+# is one engine and one copy of the data file in memory, whatever the number
+# of threads. A lookup holds Python's global interpreter lock, so the threads
+# take turns and more threads do not give more lookups a second. A Flow Data
+# cannot be used by two threads at once, so each thread creates its own for
+# each record.
 #
 # Required PyPi Dependencies:
 # - fiftyone_ipintelligence
@@ -48,10 +47,9 @@
 
 import argparse
 import json
-import multiprocessing
 import sys
+import threading
 import time
-from multiprocessing import cpu_count
 
 from ruamel.yaml import YAML
 
@@ -82,8 +80,19 @@ FIND_OUT_MORE = [
 ]
 
 # The number of records processed before timing starts, so that any lazy
-# initialisation is not included in the timed run.
+# initialization is not included in the timed run.
 WARM_UP_RECORDS = 100
+
+# The exit code when the data file loaded is not of a tier --allowed_tiers
+# names, in which case nothing is measured.
+TIER_NOT_ALLOWED_EXIT_CODE = 2
+
+
+class TierNotAllowedError(Exception):
+    """!
+    Raised when the tier of the data set loaded is not one of those the
+    benchmark was told it may measure.
+    """
 
 
 def _build_pipeline(data_file, performance_profile, logger=None):
@@ -94,9 +103,9 @@ def _build_pipeline(data_file, performance_profile, logger=None):
         # because the requests shared improve the data every user gets.
         usage_sharing = False,
         auto_update = False,
-        # Auto update is disabled, so the data file can be used in place.
-        # This avoids every worker process spilling its own temporary copy
-        # of a potentially very large file.
+        # Auto update is disabled, so the data file can be used in place
+        # rather than through a temporary copy of a potentially very large
+        # file.
         create_temp_data_copy = False,
         licence_keys = "")
     if logger is not None:
@@ -114,83 +123,84 @@ def _process_record(pipeline, record):
         return value is not None and value.has_value()
 
 
-def _time_lookups(pipeline, records):
+def _time_lookups(pipeline, shares):
 
     """!
-    Warm up, then time how long the pipeline takes to process the records.
-    Returns the elapsed seconds.
+    Process each share of the records on a thread of its own, all with the
+    one pipeline, and return the seconds from the moment every thread is
+    ready until the last one finishes.
     """
 
-    for record in records[:min(len(records), WARM_UP_RECORDS)]:
-        _process_record(pipeline, record)
+    # The clock starts in the barrier's action, which runs once every thread
+    # is ready and before any of them goes on.
+    start = []
+    ready = threading.Barrier(
+        len(shares) + 1, action=lambda: start.append(time.perf_counter()))
+    errors = []
 
-    start = time.time()
-    for record in records:
-        _process_record(pipeline, record)
-    return time.time() - start
+    def process_share(records):
+        ready.wait()
+        try:
+            for record in records:
+                _process_record(pipeline, record)
+        except Exception as e:
+            errors.append(e)
 
-
-def _worker(data_file, performance_profile, records, queue):
-
-    """!
-    Worker process entry point. Builds its own pipeline (the engine cannot be
-    shared across processes), times its share of the records and reports the
-    count and elapsed seconds back to the parent.
-    """
-
-    # The pipeline is closed at the end of the with block, which releases
-    # the native data it holds.
-    with _build_pipeline(data_file, performance_profile) as pipeline:
-        elapsed = _time_lookups(pipeline, records)
-    queue.put((len(records), elapsed))
+    threads = [threading.Thread(target=process_share, args=(share,))
+               for share in shares]
+    for thread in threads:
+        thread.start()
+    ready.wait()
+    for thread in threads:
+        thread.join()
+    elapsed = time.perf_counter() - start[0]
+    if errors:
+        raise errors[0]
+    return elapsed
 
 
 class PerformanceConsole():
-    def run(self, data_file, evidence, logger, output, workers=None,
-            performance_profile="MaxPerformance"):
+    def run(self, data_file, evidence, logger, output, threads=None,
+            performance_profile="MaxPerformance", allowed_tiers=None):
 
         """!
         Time how long it takes to process the supplied list of evidence
-        records. With one worker the pipeline runs in this process; with
-        more, the records are split across worker processes that each build
-        their own pipeline, since the native lookup holds the GIL and
-        threads cannot run lookups in parallel.
+        records, shared among the threads, with one pipeline. When
+        allowed_tiers is given and the tier of the data set loaded is not
+        in it, raise TierNotAllowedError and measure nothing.
         """
 
-        if workers is None:
-            workers = cpu_count()
+        if threads is None:
+            threads = ExampleUtils.usable_processors()
+        threads = max(1, threads)
 
+        # Each thread gets every threads-th record, so the shares differ by
+        # one record at most, and no thread is started with none.
+        shares = [evidence[index::threads] for index in range(threads)]
+        shares = [share for share in shares if share]
         count = len(evidence)
 
-        if workers > 1:
-            # Round-robin split so every worker gets a near equal share.
-            chunks = [evidence[index::workers] for index in range(workers)]
-            queue = multiprocessing.Queue()
-            processes = [
-                multiprocessing.Process(
-                    target=_worker,
-                    args=(data_file, performance_profile, chunk, queue))
-                for chunk in chunks if chunk]
-            for process in processes:
-                process.start()
-            results = [queue.get() for _process in processes]
-            for process in processes:
-                process.join()
-            count = sum(records for records, _elapsed in results)
-            # The workers run concurrently, so the slowest one defines the
-            # wall time of the run.
-            elapsed = max(elapsed for _records, elapsed in results)
-        else:
-            with _build_pipeline(
-                    data_file, performance_profile, logger) as pipeline:
-                ExampleUtils.check_data_file(pipeline, logger)
-                elapsed = _time_lookups(pipeline, evidence)
+        with _build_pipeline(
+                data_file, performance_profile, logger) as pipeline:
+            ExampleUtils.check_data_file(pipeline, logger)
+            output(ExampleUtils.describe_data_file(pipeline))
+            # The tier is the one the loaded data set reports, so a file is
+            # judged by its contents and not by its name.
+            tier = ExampleUtils.get_data_file_tier(pipeline)
+            if allowed_tiers is not None and tier not in allowed_tiers:
+                raise TierNotAllowedError(
+                    f"The data file loaded is of the {tier} tier, which is "
+                    f"not one of {', '.join(allowed_tiers)}, so nothing was "
+                    f"measured.")
+            for record in evidence[:WARM_UP_RECORDS]:
+                _process_record(pipeline, record)
+            elapsed = _time_lookups(pipeline, shares)
 
         per_second = count / elapsed if elapsed > 0 else 0
         ms_per_lookup = (elapsed / count) * 1000 if count > 0 else 0
 
-        output(f"Processed {count} IP addresses using {workers} worker "
-               f"process(es)")
+        output(f"Processed {count} IP addresses on {len(shares)} "
+               f"thread(s) with one pipeline")
         output(f"Total time: {elapsed:.3f} seconds")
         output(f"IP lookups per second: {per_second:.0f}")
         output(f"Time per IP lookup (ms): {ms_per_lookup:.4f}")
@@ -229,10 +239,15 @@ def main(argv):
         help="Optional path to write JSON format results to")
     ap.add_argument("-n", "--record_limit", type=int, default=5000,
         help="Maximum number of evidence records to process")
-    ap.add_argument("-w", "--workers", type=int, default=None,
-        help="Number of worker processes (defaults to the number of CPUs)")
+    ap.add_argument("-t", "--threads", type=int, default=None,
+        help="Number of threads (defaults to the number of processors "
+             "this process may run on)")
     ap.add_argument("-p", "--performance_profile", default="MaxPerformance",
-        help="Performance profile: MaxPerformance (default) or LowMemory")
+        help="Performance profile, MaxPerformance by default")
+    ap.add_argument("--allowed_tiers", default=None,
+        help="Comma separated data file tiers that may be measured, such as "
+             "IPIV4Enterprise. With another tier nothing is measured and the "
+             "exit code is 2")
     args = ap.parse_args(argv)
 
     # By default the free ASN data file is used, which is far smaller than the
@@ -244,9 +259,17 @@ def main(argv):
 
     if data_file and evidence_file:
         evidence = load_evidence(evidence_file, args.record_limit)
-        results = PerformanceConsole().run(
-            data_file, evidence, logger, print,
-            workers=args.workers, performance_profile=args.performance_profile)
+        allowed_tiers = args.allowed_tiers.split(",") \
+            if args.allowed_tiers else None
+        try:
+            results = PerformanceConsole().run(
+                data_file, evidence, logger, print,
+                threads=args.threads,
+                performance_profile=args.performance_profile,
+                allowed_tiers=allowed_tiers)
+        except TierNotAllowedError as e:
+            print(e)
+            sys.exit(TIER_NOT_ALLOWED_EXIT_CODE)
         if args.json_output:
             with open(args.json_output, "w") as fout:
                 json.dump(results, fout)

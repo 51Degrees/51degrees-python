@@ -527,6 +527,45 @@ class ExampleUtils:
         return engine.data_file.get_date_published() if engine.data_file else None
 
     @staticmethod
+    def usable_processors():
+
+        """!
+        The processors this process may run on, which an affinity mask or a
+        container can make fewer than the machine has, or the machine's
+        count where the platform cannot say.
+        """
+
+        if hasattr(os, "sched_getaffinity"):
+            return len(os.sched_getaffinity(0))
+        return os.cpu_count() or 1
+
+    @staticmethod
+    def get_data_file_tier(pipeline):
+
+        """!
+        The tier the data set the engine loaded reports, such as
+        IPIV4Enterprise, IPIV4Lite or IPIV4Asn.
+        """
+
+        return pipeline.flow_elements_list["ip"].engine.getProduct()
+
+    @staticmethod
+    def describe_data_file(pipeline):
+
+        """!
+        The tier, publish date and full path of the data file the engine
+        loaded, read from the loaded data set rather than from the path the
+        engine was given, in the words the C examples use.
+        """
+
+        engine = pipeline.flow_elements_list["ip"].engine
+        published = engine.getPublishedTime()
+        return (f"Using a {engine.getProduct()} data file created "
+                f"{published.getYear():04d}-{published.getMonth():02d}-"
+                f"{published.getDay():02d} from location "
+                f"{os.path.abspath(engine.getDataFilePath())}")
+
+    @staticmethod
     def check_data_file(pipeline, logger):
 
         """!

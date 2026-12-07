@@ -47,7 +47,7 @@ SETTINGS = [
 
 # Options that keep the performance example short. They leave the data file
 # to the example.
-PERFORMANCE_OPTIONS = ["--record_limit", "200", "--workers", "1"]
+PERFORMANCE_OPTIONS = ["--record_limit", "200", "--threads", "1"]
 
 # The mixed example combines IP intelligence with device detection, which
 # is an optional dependency.

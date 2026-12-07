@@ -5,21 +5,27 @@ param (
     [string]$Name,
     [boolean]$RunPerformance = $True
 )
+$ErrorActionPreference = 'Stop'
 
 if (!$RunPerformance) {
     Write-Output "Skipping performance tests"
     return
 }
 
-# Every example and test runs on the free data files, so without the licensed
-# TAC file the console benchmark measures on the Lite file rather than not at
-# all. fetch-assets.ps1 always fetches the Lite file, so its absence is an
-# error, not a reason to skip.
+# The published figures are only ever for a paid data file, so both
+# benchmarks measure on the TAC data file and no other file is measured in
+# its place. fetch-assets.ps1 puts it in the assets with the evidence, so
+# either one missing is an error. The Distributor gives the file for the data
+# license key, and in GitHub Actions it comes from the copy that common-ci's
+# Nightly Shared Assets workflow downloads each day.
 $dataFileName = 'TAC-HashV41.hash'
-if (!(Test-Path "assets/$dataFileName")) {
-    $dataFileName = '51Degrees-LiteV4.1.hash'
-    if (!(Test-Path "assets/$dataFileName")) {
-        throw "Neither TAC-HashV41.hash nor $dataFileName is in the assets, so the performance tests cannot run"
+$evidenceFileName = '20000 Evidence Records.yml'
+# The tiers the loaded data set may report, being the paid Device Detection
+# data files.
+$allowedTiers = 'TAC,Enterprise'
+foreach ($file in $dataFileName, $evidenceFileName) {
+    if (!(Test-Path "assets/$file")) {
+        throw "$file is not in the assets, so the performance tests cannot run"
     }
 }
 
@@ -32,11 +38,14 @@ $assets = (Resolve-Path assets).Path
 
 Push-Location $RepoName
 try {
-    Write-Output "Running Web performance tests"
-    python fiftyone_devicedetection_examples/performance-tests/test_performance.py "$assets/51Degrees-LiteV4.1.hash" "$assets/20000 Evidence Records.yml" --output || $(throw "benchmark failed with code: $LASTEXITCODE")
+    Write-Output "Running Web performance tests on $dataFileName"
+    python fiftyone_devicedetection_examples/performance-tests/test_performance.py "$assets/$dataFileName" "$assets/$evidenceFileName" --output || $(throw "benchmark failed with code: $LASTEXITCODE")
 
+    # The benchmark reads the tier from the data set it loaded and fails,
+    # measuring nothing, unless it is one of these, whatever the file is
+    # called. Only its figures are published.
     Write-Output "Running Console performance tests on $dataFileName"
-    python fiftyone_devicedetection_examples/src/fiftyone_devicedetection_examples/onpremise/performance.py --data_file "$assets/$dataFileName" --evidence_file "$assets/20000 Evidence Records.yml" --json_output $pwd/summary.json || $(throw "performance tests failed with $LASTEXITCODE")
+    python fiftyone_devicedetection_examples/src/fiftyone_devicedetection_examples/onpremise/performance.py --data_file "$assets/$dataFileName" --evidence_file "$assets/$evidenceFileName" --allowed_tiers $allowedTiers --json_output $pwd/summary.json || $(throw "performance tests failed with $LASTEXITCODE")
 
     $Results = Get-Content $pwd/summary.json | ConvertFrom-Json
     @{

@@ -428,6 +428,31 @@ class ExampleUtils:
         return engine.engine.getProduct()
 
     @staticmethod
+    def usable_processors():
+        """!
+        The processors this process may run on, which an affinity mask or a
+        container can make fewer than the machine has, or the machine's
+        count where the platform cannot say.
+        """
+        if hasattr(os, "sched_getaffinity"):
+            return len(os.sched_getaffinity(0))
+        return os.cpu_count() or 1
+
+    @staticmethod
+    def describe_data_file(engine):
+        """!
+        The tier, publish date and full path of the data file the engine
+        loaded, read from the loaded data set rather than from the path the
+        engine was given, in the words the C examples use.
+        """
+        native = engine.engine
+        published = native.getPublishedTime()
+        return (f"Using a {native.getProduct()} data file created "
+                f"{published.getYear():04d}-{published.getMonth():02d}-"
+                f"{published.getDay():02d} from location "
+                f"{os.path.abspath(native.getDataFilePath())}")
+
+    @staticmethod
     def is_lite_data_file(engine):
         """!
         True when the engine uses the free Lite data file.
