@@ -52,7 +52,35 @@
 %feature("fastdispatch");
 
 %include <pybuffer.i>
-%pybuffer_binary(unsigned char data[], long length);
+
+/* Data given in memory is read through the buffer protocol, and the buffer
+ * is held until the call returns, as the native code reads it without the
+ * global interpreter lock. While it is held, a bytearray cannot be resized,
+ * so another thread that tries gets BufferError rather than freeing the
+ * memory being read. */
+%{
+/* A buffer taken from a Python object, released after the call. */
+struct HeldBuffer {
+	Py_buffer view;
+	bool held = false;
+};
+%}
+%typemap(in) (unsigned char data[], long length) (HeldBuffer buffer) {
+	if (PyObject_GetBuffer($input, &buffer.view, PyBUF_CONTIG_RO) != 0) {
+		PyErr_Clear();
+		%argument_fail(SWIG_TypeError, "(unsigned char data[], long length)",
+			$symname, $argnum);
+	}
+	buffer.held = true;
+	$1 = (unsigned char *)buffer.view.buf;
+	$2 = (long)buffer.view.len;
+}
+%typemap(freearg) (unsigned char data[], long length) {
+	if (buffer$argnum.held) {
+		PyBuffer_Release(&buffer$argnum.view);
+		buffer$argnum.held = false;
+	}
+}
 %rename(refreshDataFromFile) refreshData(const char *fileName);
 %rename(refreshDataFromMemory) refreshData(unsigned char data[], long length);
 
