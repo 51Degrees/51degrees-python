@@ -2,7 +2,7 @@
 #
 # common-ci runs the script from its own folder, which holds the assets, with
 # the product folder as RepoName. Each test lays out such a folder with empty
-# stand-ins for the free Lite data file and the evidence, and mocks python, so
+# stand-ins for the Enterprise data file and the evidence, and mocks python, so
 # that what is checked is what the script measures and on which file, not the
 # measurement itself.
 
@@ -10,8 +10,9 @@ BeforeAll {
     $script:Script = Join-Path $PSScriptRoot '..' 'ip-intelligence' 'ci' `
         'run-performance-tests.ps1'
 
-    # The free data file and the evidence, as common-ci's assets name them.
-    $script:LiteFile = '51Degrees-LiteIpiV41.ipi'
+    # The Enterprise data file, which the benchmarks measure on, and the
+    # evidence, as common-ci's assets name them.
+    $script:DataFile = '51Degrees-EnterpriseIpiV41.ipi'
     $script:EvidenceFile = 'ip-intelligence-evidence.yml'
 
     # The web benchmark, in the same place as Device Detection's, and the
@@ -40,7 +41,7 @@ BeforeEach {
         (Join-Path $script:CommonCi 'assets')
     $script:Product = (New-Item -ItemType Directory -Force `
         (Join-Path $script:CommonCi 'ip-intelligence')).FullName
-    foreach ($name in $script:LiteFile, $script:EvidenceFile) {
+    foreach ($name in $script:DataFile, $script:EvidenceFile) {
         Set-Content (Join-Path $script:Assets $name) ''
     }
 
@@ -66,27 +67,27 @@ It 'has a web benchmark in the same form as Device Detection' {
         Should -Exist
 }
 
-It 'runs the web benchmark on the free Lite file and the evidence' {
+It 'runs the web benchmark on the Enterprise file and the evidence' {
     & $script:Script -RepoName $script:Product -Name 'test' | Out-Null
 
     Should -Invoke python -Times 1 -Exactly -ParameterFilter {
         $args[0] -eq $script:WebBenchmark -and
-        (Split-Path -Leaf $args[1]) -eq $script:LiteFile -and
+        (Split-Path -Leaf $args[1]) -eq $script:DataFile -and
         (Split-Path -Leaf $args[2]) -eq $script:EvidenceFile -and
         $args -contains '--output'
     }
 }
 
-It 'runs the console benchmark on the free Lite file and the evidence' {
+It 'runs the console benchmark on the Enterprise file and the evidence' {
     $output = & $script:Script -RepoName $script:Product -Name 'test' |
         Out-String
 
     Should -Invoke python -Times 1 -Exactly -ParameterFilter {
         $args[0] -eq $script:ConsoleBenchmark -and
-        (Get-OptionFile $args '--data_file') -eq $script:LiteFile -and
+        (Get-OptionFile $args '--data_file') -eq $script:DataFile -and
         (Get-OptionFile $args '--evidence_file') -eq $script:EvidenceFile
     }
-    $output | Should -Match 'on 51Degrees-LiteIpiV41\.ipi'
+    $output | Should -Match 'on 51Degrees-EnterpriseIpiV41\.ipi'
 }
 
 It 'writes the summary the performance step reports' {
@@ -103,11 +104,11 @@ It 'writes the summary the performance step reports' {
         Should -Be 1
 }
 
-It 'fails rather than skipping when the free Lite file is absent' {
-    Remove-Item (Join-Path $script:Assets $script:LiteFile)
+It 'fails rather than skipping when the Enterprise file is absent' {
+    Remove-Item (Join-Path $script:Assets $script:DataFile)
 
     { & $script:Script -RepoName $script:Product -Name 'test' } |
-        Should -Throw "*$($script:LiteFile)*"
+        Should -Throw "*$($script:DataFile)*"
     Should -Invoke python -Times 0 -Exactly
 }
 

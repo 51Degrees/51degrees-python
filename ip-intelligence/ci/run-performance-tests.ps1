@@ -12,13 +12,12 @@ if (!$RunPerformance) {
     return
 }
 
-# Every example and test runs on the free data files, so the benchmarks
-# measure on the free Lite file, which needs no licence. fetch-assets.ps1
-# always fetches it and the evidence, so either one missing is an error, not
-# a reason to skip. The Lite file is used rather than the smaller Asn file
-# because it has RegisteredCountry, the property the benchmarks read, so each
-# lookup returns a value as it does with a paid file.
-$dataFileName = '51Degrees-LiteIpiV41.ipi'
+# The benchmarks measure on the Enterprise data file, the one customers run.
+# fetch-assets.ps1 fetches it from common-ci's shared copy under its own name,
+# along with the evidence, so either one missing is an error, not a reason to
+# skip. The Enterprise file has RegisteredCountry, the property the benchmarks
+# read, so each lookup returns a value.
+$dataFileName = '51Degrees-EnterpriseIpiV41.ipi'
 $evidenceFileName = 'ip-intelligence-evidence.yml'
 foreach ($file in $dataFileName, $evidenceFileName) {
     if (!(Test-Path "assets/$file")) {
