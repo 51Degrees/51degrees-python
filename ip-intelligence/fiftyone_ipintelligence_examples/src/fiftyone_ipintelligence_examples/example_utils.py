@@ -140,6 +140,22 @@ class ExampleUtils:
     FREE_PROPERTIES = frozenset(
         {"ismobile", "devicetype", "country", "javascript"})
 
+    # The IP intelligence properties that are only in the Pro and Bespoke
+    # resource keys, named in lower case. The Essentials resource key does not
+    # have them, so a note names those keys only when one of these is missing.
+    # Any other paid property, such as Town, is in every paid resource key.
+    PRO_ONLY_PROPERTIES = frozenset({
+        "accuracyradiusmax", "address", "areas", "asn", "asnname",
+        "building", "connectiontype", "continentcode2", "continentgeonameid",
+        "countrycode", "countrygeonameid", "county", "countygeonameid",
+        "currencycode", "dialcode", "humanprobability", "iprangeend",
+        "iprangestart", "isbroadband", "iscellular", "ishosted", "isproxy",
+        "ispublicrouter", "istor", "isvpn", "languagecode", "mcc", "region",
+        "registeredcountry", "registeredcountrygeonameid", "registeredname",
+        "registeredowner", "road", "state", "stategeonameid",
+        "stategeonameidsgeographical", "streetnumber", "suburb",
+        "timezoneiana", "towngeonameid"})
+
     # Where a new resource key is created. A resource key's properties are
     # fixed when it is created, so a property it leaves out needs a new
     # resource key rather than a change to this one.
@@ -165,6 +181,18 @@ class ExampleUtils:
             return False
         reason = value.no_value_message() or ""
         return ExampleUtils.PAID_FEATURE in reason.lower()
+
+    @staticmethod
+    def needs_pro_key(missing):
+
+        """!
+        True when any of the missing properties is only in the Pro and
+        Bespoke resource keys, so the note should name those keys. When all
+        of them are in every paid resource key it is False.
+        """
+
+        return any(name.lower() in ExampleUtils.PRO_ONLY_PROPERTIES
+                   for name in missing)
 
     @staticmethod
     def get_paid_key_note(missing, contact_us, pro_only=True):
