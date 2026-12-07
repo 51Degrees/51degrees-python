@@ -37,7 +37,7 @@ from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_devicedetection_onpremise.devicedetection_onpremise import \
     DeviceDetectionOnPremise
 from fiftyone_devicedetection_onpremise.DeviceDetectionHashEngineModule \
-    import EvidenceDeviceDetectionSwig
+    import EngineHashSwig, EvidenceDeviceDetectionSwig
 
 # The free Lite data file and the free evidence file, which
 # ci/fetch-assets.ps1 links in beside their links in the data repository.
@@ -57,7 +57,19 @@ USER_AGENTS = 500
 THREADS = 4
 
 # The refreshes made while the threads detect User-Agents.
-REFRESHES = 1
+REFRESHES = 3
+
+# The pause after each pass over the evidence while a refresh runs.
+PAUSE_SECONDS = 0.001
+
+# How long the counting thread counts alone, to find its rate.
+COUNTING_SECONDS = 0.2
+
+# The least share of its rate alone the counting thread must reach while an
+# engine is built. A build that keeps the global interpreter lock lets it
+# count only until the build starts, which measured under 0.05. Sharing one
+# processor with the build would still give it about half.
+MINIMUM_SHARE_DURING_A_BUILD = 0.25
 
 # The least gain each thread after the first must bring to the measurement.
 SPEED_UP_FOR_EACH_THREAD = 0.1
@@ -66,7 +78,7 @@ SPEED_UP_FOR_EACH_THREAD = 0.1
 MEASURED_THREADS_MAXIMUM = 4
 
 # How many times each thread of the measurement detects every User-Agent.
-MEASURED_PASSES = 4
+MEASURED_PASSES = 10
 
 # Each measurement is made this many times and the fastest round is kept, so
 # that a pause caused by something else on the machine lowers neither figure.
@@ -97,6 +109,52 @@ def usable_processors():
     if hasattr(os, "sched_getaffinity"):
         return len(os.sched_getaffinity(0))
     return os.cpu_count() or 1
+
+
+def cpu_quota():
+    """The processors' worth of time a container's quota allows this
+    process, from cgroup v2 cpu.max or the v1 CFS quota, or None when there
+    is no quota or no cgroup file to read."""
+    try:
+        with open("/sys/fs/cgroup/cpu.max", encoding="ascii") as file:
+            quota, period = file.read().split()[:2]
+        return None if quota == "max" else int(quota) / int(period)
+    except (OSError, ValueError):
+        pass
+    try:
+        with open("/sys/fs/cgroup/cpu/cpu.cfs_quota_us",
+                  encoding="ascii") as file:
+            quota = int(file.read())
+        with open("/sys/fs/cgroup/cpu/cpu.cfs_period_us",
+                  encoding="ascii") as file:
+            period = int(file.read())
+        return None if quota <= 0 else quota / period
+    except (OSError, ValueError):
+        return None
+
+
+def counted_while(call):
+    """How many times a counting thread counted while call ran on this
+    thread."""
+    stop = threading.Event()
+    count = [0]
+
+    def keep_counting():
+        while not stop.is_set():
+            count[0] += 1
+
+    counter = threading.Thread(target=keep_counting)
+    counter.start()
+    try:
+        # The count is read just before and just after the call, so the
+        # difference is what the counting thread did during it.
+        before = count[0]
+        call()
+        after = count[0]
+    finally:
+        stop.set()
+        counter.join()
+    return after - before
 
 
 def minimum_speed_up(threads):
@@ -187,6 +245,10 @@ class DetectionsOnThreadsTests(unittest.TestCase):
                             mismatches.append((user_agent, actual))
                     if refresh is None or refreshed.is_set():
                         return
+                    # A pause after each pass lets the refreshing thread
+                    # take the global interpreter lock, which threads that
+                    # let it go for each detection otherwise keep from it.
+                    refreshed.wait(PAUSE_SECONDS)
             except Exception as e:
                 errors.append(e)
 
@@ -210,19 +272,34 @@ class DetectionsOnThreadsTests(unittest.TestCase):
             refresh=lambda engine: engine.refreshData())
 
     def test_detections_on_threads_run_in_parallel(self):
+        # The measurement needs processors of its own, which only Linux lets
+        # a process choose. Elsewhere the operating system decides where the
+        # threads run, which the measurement cannot allow for, so it skips.
+        # test_python_runs_during_an_engine_build shows the lock is let go on
+        # every platform.
+        if not hasattr(os, "sched_setaffinity"):
+            self.skipTest("This platform cannot hold the threads to their "
+                          "own processors")
         processors = usable_processors()
         if processors < 2:
             self.skipTest("One processor, so threads cannot run in parallel")
         threads = min(MEASURED_THREADS_MAXIMUM, processors)
+        quota = cpu_quota()
+        if quota is not None and quota < threads:
+            self.skipTest(f"The container's CPU quota is {quota:.2f} "
+                          f"processors, fewer than {threads} threads")
         # The measurement runs on as many processors as threads, as on a CI
         # runner. On a machine with many more, the operating system wakes a
         # thread waiting for the global interpreter lock on an idle
-        # processor, which takes longer than a detection, so threads that
-        # roam over a large machine do not show the parallel work.
-        if hasattr(os, "sched_setaffinity"):
-            allowed = os.sched_getaffinity(0)
-            os.sched_setaffinity(0, sorted(allowed)[:threads])
-            self.addCleanup(os.sched_setaffinity, 0, allowed)
+        # processor, which takes longer than a detection, so threads that roam
+        # over a large machine do not show the parallel work. The processors
+        # are a run of the allowed ones, starting at a random multiple of the
+        # thread count, so that two test runs on one large machine seldom
+        # share them and a run seldom spans two groups of processors.
+        allowed = sorted(os.sched_getaffinity(0))
+        first = threads * random.randrange(len(allowed) // threads)
+        os.sched_setaffinity(0, allowed[first:first + threads])
+        self.addCleanup(os.sched_setaffinity, 0, allowed)
 
         # The engine reads the data file as it goes and every property is
         # named, so each detection does all of its work in the native call.
@@ -273,6 +350,31 @@ class DetectionsOnThreadsTests(unittest.TestCase):
               f"{threads} threads, {speed_up:.2f} times as many")
         self.assertGreaterEqual(speed_up, minimum_speed_up(threads))
 
+
+    def test_python_runs_during_an_engine_build(self):
+        # Building an engine loads the data file in one native call. Another
+        # thread counts in Python meanwhile, which it can only do while the
+        # call has let go of the global interpreter lock. A call that kept
+        # the lock would leave the count where it was. This does not depend
+        # on how many processors there are.
+        element, _ = self.build(performance_profile="MaxPerformance")
+        engines = []
+
+        def build():
+            engines.append(EngineHashSwig(
+                data_file, element.config, element.properties_list))
+
+        rate = counted_while(
+            lambda: time.sleep(COUNTING_SECONDS)) / COUNTING_SECONDS
+        began = time.perf_counter()
+        counted = counted_while(build)
+        elapsed = time.perf_counter() - began
+        self.assertEqual(1, len(engines))
+        engines.clear()
+        share = counted / (rate * elapsed)
+        print(f"Counted {counted} times during an engine build of "
+              f"{elapsed:.3f} seconds, {share:.2f} of the rate alone")
+        self.assertGreater(share, MINIMUM_SHARE_DURING_A_BUILD)
 
 if __name__ == "__main__":
     unittest.main()
