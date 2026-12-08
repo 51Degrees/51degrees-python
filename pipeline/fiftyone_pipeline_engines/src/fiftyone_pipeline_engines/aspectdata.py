@@ -75,8 +75,7 @@ class AspectData(ElementData):
 
         # The value is fetched once and that value is returned.
         try:
-            value = self.get_internal(key)
-            if value == None:
+            if (value := self.get_internal(key)) == None:
                 return self.missing_property_service.check(key, self.flow_element)
             else:
                 return value
