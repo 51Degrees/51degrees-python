@@ -1,5 +1,13 @@
 [
   {
+    "Name": "Ubuntu_Python_3.14t",
+    "Image": "ubuntu-latest",
+    "Language": "python",
+    "LanguageVersion": "3.14t",
+    "RunPerformance": true,
+    "PackageRequirement": false
+  },
+  {
     "Name": "Ubuntu_Python_3.14",
     "Image": "ubuntu-latest",
     "Language": "python",

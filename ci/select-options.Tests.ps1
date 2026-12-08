@@ -58,7 +58,7 @@ Describe 'select-options.ps1' {
         @{ Case = 'a file outside the product folders'; File = '.github/workflows/pull-requests.yml' }
     ) {
         $chosen = Get-Chosen @($File)
-        $chosen.Count | Should -Be 10
+        $chosen.Count | Should -Be 11
         $chosen | Where-Object { $_ -like 'macOS*' } | Should -BeNullOrEmpty
     }
 
