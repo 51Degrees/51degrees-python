@@ -316,6 +316,22 @@ FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::count), swig_obj[0])
 %}
 }
 
+/* A vector's begin, end, rbegin, and rend return iterators that hold no
+ * reference to the vector, and its erase and insert take and return
+ * such iterators, so none of them is wrapped. Indexing, slices, append,
+ * pop, and iterator() remain. */
+%ignore std::vector::begin;
+%ignore std::vector::end;
+%ignore std::vector::rbegin;
+%ignore std::vector::rend;
+%ignore std::vector::erase;
+%ignore std::vector::insert;
+
+/* Nor is erasing a map's item by iterator, as the map's iterators walk
+ * a copy. Erasing by key remains. */
+%ignore std::map<std::string, std::string>::erase(iterator);
+%ignore std::map<std::string, std::string>::erase(iterator, iterator);
+
 /* Every read of a results object locks it. */
 %define FIFTYONE_LOCKED_RESULTS(class)
 FIFTYONE_LOCKED(class::containsProperty, swig_obj[0])

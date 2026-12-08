@@ -226,11 +226,11 @@ class MapStringStringSwig(object):
     def get_allocator(self):
         return _IpIntelligenceEngineModule.MapStringStringSwig_get_allocator(self)
 
+    def erase(self, x):
+        return _IpIntelligenceEngineModule.MapStringStringSwig_erase(self, x)
+
     def count(self, x):
         return _IpIntelligenceEngineModule.MapStringStringSwig_count(self, x)
-
-    def erase(self, *args):
-        return _IpIntelligenceEngineModule.MapStringStringSwig_erase(self, *args)
     __swig_destroy__ = _IpIntelligenceEngineModule.delete_MapStringStringSwig
 
 # Register MapStringStringSwig in _IpIntelligenceEngineModule:
@@ -286,18 +286,6 @@ class VectorStringSwig(object):
     def swap(self, v):
         return _IpIntelligenceEngineModule.VectorStringSwig_swap(self, v)
 
-    def begin(self):
-        return _IpIntelligenceEngineModule.VectorStringSwig_begin(self)
-
-    def end(self):
-        return _IpIntelligenceEngineModule.VectorStringSwig_end(self)
-
-    def rbegin(self):
-        return _IpIntelligenceEngineModule.VectorStringSwig_rbegin(self)
-
-    def rend(self):
-        return _IpIntelligenceEngineModule.VectorStringSwig_rend(self)
-
     def clear(self):
         return _IpIntelligenceEngineModule.VectorStringSwig_clear(self)
 
@@ -306,9 +294,6 @@ class VectorStringSwig(object):
 
     def pop_back(self):
         return _IpIntelligenceEngineModule.VectorStringSwig_pop_back(self)
-
-    def erase(self, *args):
-        return _IpIntelligenceEngineModule.VectorStringSwig_erase(self, *args)
 
     def __init__(self, *args):
         _IpIntelligenceEngineModule.VectorStringSwig_swiginit(self, _IpIntelligenceEngineModule.new_VectorStringSwig(*args))
@@ -327,9 +312,6 @@ class VectorStringSwig(object):
 
     def resize(self, *args):
         return _IpIntelligenceEngineModule.VectorStringSwig_resize(self, *args)
-
-    def insert(self, *args):
-        return _IpIntelligenceEngineModule.VectorStringSwig_insert(self, *args)
 
     def reserve(self, n):
         return _IpIntelligenceEngineModule.VectorStringSwig_reserve(self, n)
@@ -645,18 +627,6 @@ class UTF8StringSwig(object):
     def swap(self, v):
         return _IpIntelligenceEngineModule.UTF8StringSwig_swap(self, v)
 
-    def begin(self):
-        return _IpIntelligenceEngineModule.UTF8StringSwig_begin(self)
-
-    def end(self):
-        return _IpIntelligenceEngineModule.UTF8StringSwig_end(self)
-
-    def rbegin(self):
-        return _IpIntelligenceEngineModule.UTF8StringSwig_rbegin(self)
-
-    def rend(self):
-        return _IpIntelligenceEngineModule.UTF8StringSwig_rend(self)
-
     def clear(self):
         return _IpIntelligenceEngineModule.UTF8StringSwig_clear(self)
 
@@ -665,9 +635,6 @@ class UTF8StringSwig(object):
 
     def pop_back(self):
         return _IpIntelligenceEngineModule.UTF8StringSwig_pop_back(self)
-
-    def erase(self, *args):
-        return _IpIntelligenceEngineModule.UTF8StringSwig_erase(self, *args)
 
     def __init__(self, *args):
         _IpIntelligenceEngineModule.UTF8StringSwig_swiginit(self, _IpIntelligenceEngineModule.new_UTF8StringSwig(*args))
@@ -686,9 +653,6 @@ class UTF8StringSwig(object):
 
     def resize(self, *args):
         return _IpIntelligenceEngineModule.UTF8StringSwig_resize(self, *args)
-
-    def insert(self, *args):
-        return _IpIntelligenceEngineModule.UTF8StringSwig_insert(self, *args)
 
     def reserve(self, n):
         return _IpIntelligenceEngineModule.UTF8StringSwig_reserve(self, n)
@@ -1121,18 +1085,6 @@ class WeightedStringListSwig(object):
     def swap(self, v):
         return _IpIntelligenceEngineModule.WeightedStringListSwig_swap(self, v)
 
-    def begin(self):
-        return _IpIntelligenceEngineModule.WeightedStringListSwig_begin(self)
-
-    def end(self):
-        return _IpIntelligenceEngineModule.WeightedStringListSwig_end(self)
-
-    def rbegin(self):
-        return _IpIntelligenceEngineModule.WeightedStringListSwig_rbegin(self)
-
-    def rend(self):
-        return _IpIntelligenceEngineModule.WeightedStringListSwig_rend(self)
-
     def clear(self):
         return _IpIntelligenceEngineModule.WeightedStringListSwig_clear(self)
 
@@ -1141,9 +1093,6 @@ class WeightedStringListSwig(object):
 
     def pop_back(self):
         return _IpIntelligenceEngineModule.WeightedStringListSwig_pop_back(self)
-
-    def erase(self, *args):
-        return _IpIntelligenceEngineModule.WeightedStringListSwig_erase(self, *args)
 
     def __init__(self, *args):
         _IpIntelligenceEngineModule.WeightedStringListSwig_swiginit(self, _IpIntelligenceEngineModule.new_WeightedStringListSwig(*args))
@@ -1162,9 +1111,6 @@ class WeightedStringListSwig(object):
 
     def resize(self, *args):
         return _IpIntelligenceEngineModule.WeightedStringListSwig_resize(self, *args)
-
-    def insert(self, *args):
-        return _IpIntelligenceEngineModule.WeightedStringListSwig_insert(self, *args)
 
     def reserve(self, n):
         return _IpIntelligenceEngineModule.WeightedStringListSwig_reserve(self, n)
@@ -1226,18 +1172,6 @@ class WeightedUTF8StringListSwig(object):
     def swap(self, v):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_swap(self, v)
 
-    def begin(self):
-        return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_begin(self)
-
-    def end(self):
-        return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_end(self)
-
-    def rbegin(self):
-        return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_rbegin(self)
-
-    def rend(self):
-        return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_rend(self)
-
     def clear(self):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_clear(self)
 
@@ -1246,9 +1180,6 @@ class WeightedUTF8StringListSwig(object):
 
     def pop_back(self):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_pop_back(self)
-
-    def erase(self, *args):
-        return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_erase(self, *args)
 
     def __init__(self, *args):
         _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_swiginit(self, _IpIntelligenceEngineModule.new_WeightedUTF8StringListSwig(*args))
@@ -1267,9 +1198,6 @@ class WeightedUTF8StringListSwig(object):
 
     def resize(self, *args):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_resize(self, *args)
-
-    def insert(self, *args):
-        return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_insert(self, *args)
 
     def reserve(self, n):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_reserve(self, n)
@@ -1331,18 +1259,6 @@ class WeightedBoolListSwig(object):
     def swap(self, v):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_swap(self, v)
 
-    def begin(self):
-        return _IpIntelligenceEngineModule.WeightedBoolListSwig_begin(self)
-
-    def end(self):
-        return _IpIntelligenceEngineModule.WeightedBoolListSwig_end(self)
-
-    def rbegin(self):
-        return _IpIntelligenceEngineModule.WeightedBoolListSwig_rbegin(self)
-
-    def rend(self):
-        return _IpIntelligenceEngineModule.WeightedBoolListSwig_rend(self)
-
     def clear(self):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_clear(self)
 
@@ -1351,9 +1267,6 @@ class WeightedBoolListSwig(object):
 
     def pop_back(self):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_pop_back(self)
-
-    def erase(self, *args):
-        return _IpIntelligenceEngineModule.WeightedBoolListSwig_erase(self, *args)
 
     def __init__(self, *args):
         _IpIntelligenceEngineModule.WeightedBoolListSwig_swiginit(self, _IpIntelligenceEngineModule.new_WeightedBoolListSwig(*args))
@@ -1372,9 +1285,6 @@ class WeightedBoolListSwig(object):
 
     def resize(self, *args):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_resize(self, *args)
-
-    def insert(self, *args):
-        return _IpIntelligenceEngineModule.WeightedBoolListSwig_insert(self, *args)
 
     def reserve(self, n):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_reserve(self, n)
@@ -1436,18 +1346,6 @@ class WeightedIntListSwig(object):
     def swap(self, v):
         return _IpIntelligenceEngineModule.WeightedIntListSwig_swap(self, v)
 
-    def begin(self):
-        return _IpIntelligenceEngineModule.WeightedIntListSwig_begin(self)
-
-    def end(self):
-        return _IpIntelligenceEngineModule.WeightedIntListSwig_end(self)
-
-    def rbegin(self):
-        return _IpIntelligenceEngineModule.WeightedIntListSwig_rbegin(self)
-
-    def rend(self):
-        return _IpIntelligenceEngineModule.WeightedIntListSwig_rend(self)
-
     def clear(self):
         return _IpIntelligenceEngineModule.WeightedIntListSwig_clear(self)
 
@@ -1456,9 +1354,6 @@ class WeightedIntListSwig(object):
 
     def pop_back(self):
         return _IpIntelligenceEngineModule.WeightedIntListSwig_pop_back(self)
-
-    def erase(self, *args):
-        return _IpIntelligenceEngineModule.WeightedIntListSwig_erase(self, *args)
 
     def __init__(self, *args):
         _IpIntelligenceEngineModule.WeightedIntListSwig_swiginit(self, _IpIntelligenceEngineModule.new_WeightedIntListSwig(*args))
@@ -1477,9 +1372,6 @@ class WeightedIntListSwig(object):
 
     def resize(self, *args):
         return _IpIntelligenceEngineModule.WeightedIntListSwig_resize(self, *args)
-
-    def insert(self, *args):
-        return _IpIntelligenceEngineModule.WeightedIntListSwig_insert(self, *args)
 
     def reserve(self, n):
         return _IpIntelligenceEngineModule.WeightedIntListSwig_reserve(self, n)
@@ -1541,18 +1433,6 @@ class WeightedDoubleListSwig(object):
     def swap(self, v):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_swap(self, v)
 
-    def begin(self):
-        return _IpIntelligenceEngineModule.WeightedDoubleListSwig_begin(self)
-
-    def end(self):
-        return _IpIntelligenceEngineModule.WeightedDoubleListSwig_end(self)
-
-    def rbegin(self):
-        return _IpIntelligenceEngineModule.WeightedDoubleListSwig_rbegin(self)
-
-    def rend(self):
-        return _IpIntelligenceEngineModule.WeightedDoubleListSwig_rend(self)
-
     def clear(self):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_clear(self)
 
@@ -1561,9 +1441,6 @@ class WeightedDoubleListSwig(object):
 
     def pop_back(self):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_pop_back(self)
-
-    def erase(self, *args):
-        return _IpIntelligenceEngineModule.WeightedDoubleListSwig_erase(self, *args)
 
     def __init__(self, *args):
         _IpIntelligenceEngineModule.WeightedDoubleListSwig_swiginit(self, _IpIntelligenceEngineModule.new_WeightedDoubleListSwig(*args))
@@ -1582,9 +1459,6 @@ class WeightedDoubleListSwig(object):
 
     def resize(self, *args):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_resize(self, *args)
-
-    def insert(self, *args):
-        return _IpIntelligenceEngineModule.WeightedDoubleListSwig_insert(self, *args)
 
     def reserve(self, n):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_reserve(self, n)
