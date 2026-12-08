@@ -3708,10 +3708,30 @@ private:
 	PyCriticalSection section;
 	bool locked;
 };
+/* Locks two Python objects together for the life of this value, with the
+ * critical section Python provides for two objects, which cannot deadlock
+ * with another thread locking the same two. */
+class FiftyOneObjectLock2 {
+public:
+	FiftyOneObjectLock2(PyObject *first, PyObject *second) {
+		PyCriticalSection2_Begin(&section, first, second);
+	}
+	~FiftyOneObjectLock2() {
+		PyCriticalSection2_End(&section);
+	}
+	FiftyOneObjectLock2(const FiftyOneObjectLock2 &) = delete;
+	FiftyOneObjectLock2 &operator=(const FiftyOneObjectLock2 &) = delete;
+private:
+	PyCriticalSection2 section;
+};
 #else
 class FiftyOneObjectLock {
 public:
 	explicit FiftyOneObjectLock(PyObject *) {}
+};
+class FiftyOneObjectLock2 {
+public:
+	FiftyOneObjectLock2(PyObject *, PyObject *) {}
 };
 #endif
 
@@ -8346,7 +8366,7 @@ SWIGINTERN PyObject *_wrap_MapStringStringSwig_swap(PyObject *self, PyObject *ar
   arg2 = reinterpret_cast< std::map< std::string,std::string > * >(argp2);
   {
     try {
-      FiftyOneObjectLock objectLock(swig_obj[0]);
+      FiftyOneObjectLock2 objectLock(swig_obj[0], swig_obj[1]);
       (arg1)->swap(*arg2);;
     }
     catch(FatalException& e) {
