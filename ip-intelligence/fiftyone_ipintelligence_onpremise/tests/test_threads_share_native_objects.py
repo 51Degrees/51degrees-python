@@ -27,8 +27,8 @@ rebuilds the evidence's array and reading a value writes into the results, so
 without a lock that crashed the process. Each check runs in a new
 interpreter, so a crash fails the test rather than ending the test run.
 The checks that process evidence or read results run with the GIL off.
-The iteration check runs on every build of Python, as that crash happened
-with the GIL too.
+The iteration check runs on every build of Python, as iterating while
+another thread changes the evidence crashed with the GIL too.
 """
 
 import os
