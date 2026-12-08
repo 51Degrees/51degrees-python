@@ -24,11 +24,15 @@
 On a free-threaded build of Python with the GIL off, lookups on several
 threads sharing one engine run at the same time, so 4 threads give clearly
 more lookups a second than 1. The check runs in a new interpreter pinned to
-4 processors, and is skipped where the measurement cannot be sound: a build
-with the GIL, the GIL turned on when the module loads, fewer than 4 usable
-processors, a CPU quota below 4, or no way to pin the processors.
+4 processors of one NUMA node where the host has several, because threads
+spread over several nodes scale far less. It is skipped where the
+measurement cannot be sound: a build with the GIL, the GIL turned on when
+the module loads, fewer than 4 usable processors, no NUMA node with 4 usable
+processors on a host with several, a CPU quota below 4, or no way to pin
+the processors.
 """
 
+import glob
 import os
 import subprocess
 import sys
@@ -43,7 +47,8 @@ DATA_FILE = os.path.join(
 THREADS = 4
 
 # The lookups on 4 threads must be at least this many times those on one.
-# Measured at about 3 on this change, so a runner has room to be slower.
+# Below what 4 threads on one NUMA node give with the GIL off, so a slower
+# runner still passes.
 MINIMUM_SPEED_UP = 1.8
 
 # The seconds each measurement runs for.
@@ -93,6 +98,40 @@ def usable_processors():
     return sorted(os.sched_getaffinity(0))
 
 
+def parse_cpu_list(text):
+    """The processors in a list such as "0,8,16-23"."""
+    processors = set()
+    for part in text.strip().split(","):
+        if "-" in part:
+            first, last = part.split("-")
+            processors.update(range(int(first), int(last) + 1))
+        elif part:
+            processors.add(int(part))
+    return processors
+
+
+def one_node_processors(processors):
+    """
+    The usable processors of the NUMA node that has the most of them, all
+    usable processors where the host shows no nodes, or an empty list where
+    the host shows nodes and none has THREADS usable processors.
+    """
+    best = None
+    nodes = glob.glob("/sys/devices/system/node/node[0-9]*/cpulist")
+    for path in sorted(nodes):
+        try:
+            with open(path) as file:
+                node = parse_cpu_list(file.read())
+        except (OSError, ValueError):
+            continue
+        usable = [p for p in processors if p in node]
+        if best is None or len(usable) > len(best):
+            best = usable
+    if best is None:
+        return processors
+    return best if len(best) >= THREADS else []
+
+
 def cpu_quota():
     """The processors the cgroup CPU quota allows, or None for no quota."""
     try:
@@ -115,11 +154,15 @@ class ThreadsScaleTests(unittest.TestCase):
         quota = cpu_quota()
         if quota is not None and quota < THREADS:
             self.skipTest("the CPU quota is below %d processors" % THREADS)
+        pinned = one_node_processors(processors)[:THREADS]
+        if len(pinned) < THREADS:
+            self.skipTest(
+                "no NUMA node has %d usable processors" % THREADS)
         env = dict(os.environ)
         env.pop("PYTHON_GIL", None)
         result = subprocess.run(
             [sys.executable, "-c", CHECK, DATA_FILE,
-             ",".join(str(p) for p in processors[:THREADS])],
+             ",".join(str(p) for p in pinned)],
             env=env, capture_output=True, text=True, timeout=300)
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
         gil, one, many = result.stdout.split()
