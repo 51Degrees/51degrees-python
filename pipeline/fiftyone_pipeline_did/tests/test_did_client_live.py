@@ -36,6 +36,7 @@ costs uses against the resource key.
 import asyncio
 import json
 import os
+import re
 import unittest
 import urllib.error
 import urllib.parse
@@ -67,14 +68,19 @@ MARKETING = "the CloudV5FODiD product"
 
 # The 51Did Properties, named by the calls that ask for them. A Resource
 # Key call that names them still requests HumanConfidence where the key
-# carries it, and where the cloud hands out the browser tests its first
-# answer carries no 51Did. A call with the licence key alone requests only
-# the Properties it names, so it gets its 51Did on the first call.
+# carries it, and for a browser the first answer then carries the browser
+# tests and no 51Did.
 DID_VALUES = "values=FODiD.IdProbGlobal&values=FODiD.IdProbLic"
 
-# The request header the cloud reads a licence key from, so the key never
-# goes in the URL.
-LICENCE_KEY_HEADER = "X-51D-License-Key"
+# How the cloud's reason begins when it holds the 51Did until the browser
+# test answers come back.
+HELD_FOR_BROWSER_TESTS = (
+    "Can not form IdProbGlobal. The browser test answers have not come "
+    "back yet")
+
+# The shape of a sealed HumanConfidence, base64url of 40 characters or
+# more.
+SEALED = re.compile(r"^[A-Za-z0-9_-]{40,}$")
 
 NO_KEY = no_resource_key(
     FODID + ", and " + MARKETING + " for the marketing usages",
@@ -357,64 +363,58 @@ class BrowserCreatorContextLiveTests(unittest.TestCase):
         except urllib.error.HTTPError as error:
             return error.code, error.read().decode("utf-8")
 
-    def create(self, usage="standard"):
-        """Creates a 51Did the way a page does, sending the snippet values
-        with the request, and returns it. The call names the 51Did
-        Properties alone.
+    def page(self, query):
+        """The cloud's answer to a page's request with the given query,
+        naming the 51Did Properties."""
 
-        A Resource Key whose Properties include HumanConfidence requests it
-        on every call, naming the 51Did Properties included, and where the
-        cloud hands out the browser tests too, the page's first answer
-        carries no 51Did. The 51Did comes on a later call with the browser
-        test answers, which this test can't make, so it then asks with the
-        licence key alone, which requests only the 51Did Properties it
-        names."""
-
-        query = dict(self.SNIPPETS)
-        query["id.usage"] = usage
         url = "{0}{1}.json?{2}&{3}".format(
             self.client.endpoint, urllib.parse.quote(RESOURCE_KEY, safe=""),
             urllib.parse.urlencode(query), DID_VALUES)
         status, body = self.get(url, self.CHROME)
         self.assertEqual(200, status, body[:300])
-        answer = json.loads(body)
+        return json.loads(body)
+
+    def create(self, usage="standard"):
+        """Creates a 51Did the way a page does, sending the snippet values
+        with the request, and returns it. The call names the 51Did
+        Properties alone.
+
+        A browser's first call with a key that lists HumanConfidence carries
+        no 51Did, a reason saying the browser test answers have not come
+        back, and a sealed HumanConfidence. Once the browser tests have
+        run, the page sends that sealed value as 51D_BTDone on its next
+        call, which carries the 51Did."""
+
+        query = dict(self.SNIPPETS)
+        query["id.usage"] = usage
+        answer = self.page(query)
+        derived = member(answer, "derived")
+        sealed = member(derived, "humanconfidence")
+        if not isinstance(sealed, str) or not SEALED.match(sealed):
+            self.fail(answered_without(
+                "a sealed derived.humanconfidence on the first call",
+                member(derived, "humanconfidencenullreason"),
+                "HumanConfidence"))
+        fodid = answer.get("fodid") or {}
+        self.assertFalse(
+            fodid.get("idproblic") or fodid.get("idprobglobal"),
+            "The first call for a browser must hold the 51Did until the "
+            "browser test answers come back.")
+        self.assertTrue(
+            str(null_reason(fodid)).startswith(HELD_FOR_BROWSER_TESTS),
+            null_reason(fodid))
+        query["51D_BTDone"] = sealed
+        answer = self.page(query)
         fodid = answer.get("fodid") or {}
         value = fodid.get("idproblic") or fodid.get("idprobglobal")
-        if not value and waits_for_browser_tests(answer):
-            if not LICENCE_KEY:
-                self.skipTest(
-                    "The 51Did waits for the browser test answers, and "
-                    "_51DEGREES_LICENSE_KEY_51DID is not set to ask without "
-                    "them.")
-            fodid = self.create_with_licence_key(query)
-            value = fodid.get("idproblic") or fodid.get("idprobglobal")
         if not value:
             # The probabilistic reason in full, because it names every
             # snippet result the service is still waiting for.
             self.fail(answered_without(
                 "a 51Did for a browser shaped request with id.usage="
                 + usage, null_reason(fodid), MARKETING))
+        self.assertIsNone(null_reason(fodid))
         return FodId.from_base64(value)
-
-    def create_with_licence_key(self, query):
-        """The ``fodid`` member of the cloud's answer to the page's request
-        sent with the licence key alone, in the header the cloud reads it
-        from, naming the 51Did Properties."""
-
-        url = "{0}json?{1}&{2}".format(
-            self.client.endpoint, urllib.parse.urlencode(query), DID_VALUES)
-        request = urllib.request.Request(
-            url, headers={"User-Agent": self.CHROME,
-                          LICENCE_KEY_HEADER: LICENCE_KEY}, method="GET")
-        try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                status = response.status
-                body = response.read().decode("utf-8")
-        except urllib.error.HTTPError as error:
-            status, body = error.code, error.read().decode("utf-8")
-        self.assertEqual(
-            200, status, body[:300].replace(LICENCE_KEY, "<licence key>"))
-        return json.loads(body).get("fodid") or {}
 
     def verify_context(self, fod_id, user_agent):
         """Step one of the browser check, the call the page makes, which
