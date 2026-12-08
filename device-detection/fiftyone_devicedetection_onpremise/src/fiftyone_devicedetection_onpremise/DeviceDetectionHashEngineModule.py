@@ -240,7 +240,12 @@ class VectorStringSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = self[:]
+
+
         return _DeviceDetectionHashEngineModule.VectorStringSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 
@@ -581,7 +586,12 @@ class UTF8StringSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = self[:]
+
+
         return _DeviceDetectionHashEngineModule.UTF8StringSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 
@@ -1182,7 +1192,12 @@ class VectorUInt32Swig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = self[:]
+
+
         return _DeviceDetectionHashEngineModule.VectorUInt32Swig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 

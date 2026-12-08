@@ -240,7 +240,12 @@ class VectorStringSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = self[:]
+
+
         return _IpIntelligenceEngineModule.VectorStringSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 
@@ -581,7 +586,12 @@ class UTF8StringSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = self[:]
+
+
         return _IpIntelligenceEngineModule.UTF8StringSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 
@@ -1053,7 +1063,12 @@ class WeightedStringListSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = self[:]
+
+
         return _IpIntelligenceEngineModule.WeightedStringListSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 
@@ -1140,7 +1155,12 @@ class WeightedUTF8StringListSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = self[:]
+
+
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 
@@ -1227,7 +1247,12 @@ class WeightedBoolListSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = self[:]
+
+
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 
@@ -1314,7 +1339,12 @@ class WeightedIntListSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = self[:]
+
+
         return _IpIntelligenceEngineModule.WeightedIntListSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 
@@ -1401,7 +1431,12 @@ class WeightedDoubleListSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = self[:]
+
+
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 

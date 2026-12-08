@@ -332,6 +332,77 @@ FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::count), swig_obj[0])
 %ignore std::map<std::string, std::string>::erase(iterator);
 %ignore std::map<std::string, std::string>::erase(iterator, iterator);
 
+%{
+#include <type_traits>
+/* Copies the item a vector call returns by reference while the vector
+ * is still locked, because SWIG reads the item after the call. Calls
+ * that return anything else are left as they are. */
+template <class Vec, class Item>
+inline void fiftyoneCopyItem(Item *&result, typename std::enable_if<
+		std::is_same<typename std::remove_const<Item>::type,
+			typename Vec::value_type>::value>::type * = 0) {
+	static thread_local typename Vec::value_type fiftyoneItemCopy;
+	fiftyoneItemCopy = *result;
+	result = &fiftyoneItemCopy;
+}
+template <class Vec, class Other>
+inline void fiftyoneCopyItem(Other &, ...) {}
+%}
+
+/* Every call on a vector locks it, as for the string map: the reads,
+ * the changes, and slices. __getitem__, front, and back also copy the
+ * item while the vector is locked. Swap locks both vectors, and copying
+ * a vector locks the vector copied. Iterating a vector iterates a copy
+ * taken by a locked slice, so a change to the vector cannot reach the
+ * iterator. */
+%define FIFTYONE_LOCKED_ITEM(name)
+%exception name {
+	try {
+		FiftyOneObjectLock objectLock(swig_obj[0]);
+		$action;
+		fiftyoneCopyItem<std::decay<decltype(*arg1)>::type>(result);
+	}
+	catch(std::out_of_range& e) {
+		SWIG_exception(SWIG_IndexError, e.what());
+	}
+	catch(std::invalid_argument& e) {
+		SWIG_exception(SWIG_ValueError, e.what());
+	}
+	catch(std::exception& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+}
+%enddef
+FIFTYONE_LOCKED_ITEM(std::vector::__getitem__)
+FIFTYONE_LOCKED_ITEM(std::vector::front)
+FIFTYONE_LOCKED_ITEM(std::vector::back)
+FIFTYONE_LOCKED(std::vector::__nonzero__, swig_obj[0])
+FIFTYONE_LOCKED(std::vector::__bool__, swig_obj[0])
+FIFTYONE_LOCKED(std::vector::__len__, swig_obj[0])
+FIFTYONE_LOCKED(std::vector::__getslice__, swig_obj[0])
+FIFTYONE_LOCKED(std::vector::__setslice__, swig_obj[0])
+FIFTYONE_LOCKED(std::vector::__delslice__, swig_obj[0])
+FIFTYONE_LOCKED(std::vector::__delitem__, swig_obj[0])
+FIFTYONE_LOCKED(std::vector::__setitem__, swig_obj[0])
+FIFTYONE_LOCKED(std::vector::pop, swig_obj[0])
+FIFTYONE_LOCKED(std::vector::append, swig_obj[0])
+FIFTYONE_LOCKED(std::vector::empty, swig_obj[0])
+FIFTYONE_LOCKED(std::vector::size, swig_obj[0])
+FIFTYONE_LOCKED(std::vector::clear, swig_obj[0])
+FIFTYONE_LOCKED(std::vector::pop_back, swig_obj[0])
+FIFTYONE_LOCKED(std::vector::resize, swig_obj[0])
+FIFTYONE_LOCKED(std::vector::reserve, swig_obj[0])
+FIFTYONE_LOCKED(std::vector::capacity, swig_obj[0])
+FIFTYONE_LOCKED(std::vector::push_back, swig_obj[0])
+FIFTYONE_LOCKED(std::vector::assign, swig_obj[0])
+FIFTYONE_LOCKED2(std::vector::swap, swig_obj[0], swig_obj[1])
+FIFTYONE_LOCKED(%arg(std::vector<std::string>::vector(vector<std::string> const &)), swig_obj[0])
+FIFTYONE_LOCKED(%arg(std::vector<uint32_t>::vector(vector<uint32_t> const &)), swig_obj[0])
+FIFTYONE_LOCKED(%arg(std::vector<uint8_t>::vector(vector<uint8_t> const &)), swig_obj[0])
+%pythonprepend std::vector::iterator %{
+        self = self[:]
+%}
+
 /* getMetaData and getKeys return objects that belong to the engine.
  * Each keeps the Python object of the engine it came from, so the
  * engine outlives them. */
