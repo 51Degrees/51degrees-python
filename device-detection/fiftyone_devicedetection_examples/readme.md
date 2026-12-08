@@ -34,8 +34,10 @@ says what it needs and where to ask for it, and stops.
 
 `onpremise/performance.py` measures how many detections a second one Device
 Detection engine gives, shared by several threads. It does the same work as
-the .NET and Java performance examples, so that the published figures of
-each language compare. The pipeline holds the engine alone, with the
+the .NET performance example, so that the published figures compare. The
+Java example differs in one way, as each of its threads detects the same
+first 10,000 records, where here and in .NET every record is detected once,
+shared among the threads. The pipeline holds the engine alone, with the
 MaxPerformance profile, the performance graph alone, and only the IsMobile
 property. Every record of the YAML evidence file is detected with all of its
 evidence, and IsMobile is read from each result. The records are shared
