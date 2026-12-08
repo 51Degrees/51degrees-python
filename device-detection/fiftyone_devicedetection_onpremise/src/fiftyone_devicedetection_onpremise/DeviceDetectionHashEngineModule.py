@@ -897,7 +897,7 @@ class EngineBaseSwig(object):
         val = _DeviceDetectionHashEngineModule.EngineBaseSwig_getKeys(self)
 
         if val is not None:
-            val._fiftyone_owner = self
+            val = val[:]
 
 
         return val
