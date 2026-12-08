@@ -336,6 +336,38 @@ CHANGED_CONFIG = "\n".join([
 ])
 
 
+# Six threads use one transform, whose buffer each call resizes and
+# writes, with values of many lengths. It needs no data file.
+SHARED_TRANSFORM = "\n".join([
+    "import sys, threading, time",
+    "from fiftyone_devicedetection_onpremise"
+    ".DeviceDetectionHashEngineModule import Transform",
+    "transform = Transform(16)",
+    "stop = time.time() + %d" % SECONDS,
+    "errors = []",
+    "def work(seed):",
+    "    i = seed",
+    "    try:",
+    "        while time.time() < stop:",
+    "            brand = 'brand' * (i % 200)",
+    "            transform.fromJsonGHEV(",
+    "                '{\"brands\":[{\"brand\":\"%s\",\"version\":\"1\"}],'",
+    "                '\"mobile\":false,\"platform\":\"Linux\"}' % brand)",
+    "            i += 1",
+    "    except Exception as error:",
+    "        errors.append(error)",
+    "threads = [threading.Thread(target=work, args=(seed,))",
+    "           for seed in range(6)]",
+    "for thread in threads:",
+    "    thread.start()",
+    "for thread in threads:",
+    "    thread.join()",
+    "if errors:",
+    "    sys.exit(repr(errors))",
+    "print('done')",
+])
+
+
 @unittest.skipUnless(FREE_THREADED, "Python is not a free-threaded build")
 class ThreadsShareNativeObjectsTests(unittest.TestCase):
 
@@ -385,6 +417,9 @@ class ThreadsIterateNativeEvidenceTests(unittest.TestCase):
 
     def test_threads_configure_with_a_vector_others_change(self):
         self.run_on_this_build(CHANGED_CONFIG)
+
+    def test_threads_share_a_transform(self):
+        self.run_on_this_build(SHARED_TRANSFORM)
 
 
 if __name__ == "__main__":

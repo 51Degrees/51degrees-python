@@ -180,6 +180,16 @@ class NativeIteratorsTests(unittest.TestCase):
             "True, True, True, True]",
             self.run_check(VECTOR_ERRORS))
 
+    def test_a_transform_too_large_raises(self):
+        self.assertEqual("MemoryError", self.run_check("\n".join([
+            "import fiftyone_%s_onpremise.%s as module",
+            "try:",
+            "    module.Transform(2 ** 62)",
+            "    print('no error')",
+            "except (ValueError, MemoryError) as error:",
+            "    print(type(error).__name__)",
+        ]) % MODULE))
+
     def test_iterators_into_a_container_are_not_wrapped(self):
         self.assertEqual("[] ['header.b']", self.run_check(NOT_WRAPPED))
 

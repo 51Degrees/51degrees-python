@@ -459,6 +459,113 @@ FIFTYONE_LOCKED(ConfigBase::getTempDirectories, swig_obj[0])
 FIFTYONE_LOCKED(ConfigHash::setIndexedProperties, swig_obj[0])
 FIFTYONE_LOCKED(ConfigHash::getIndexedProperties, swig_obj[0])
 
+/* Every other setter and getter of a configuration locks it too, so
+ * an engine made from it reads none of it while another thread
+ * changes it. */
+FIFTYONE_LOCKED(ConfigBase::getConcurrency, swig_obj[0])
+FIFTYONE_LOCKED(ConfigBase::getReuseTempFile, swig_obj[0])
+FIFTYONE_LOCKED(ConfigBase::getUseTempFile, swig_obj[0])
+FIFTYONE_LOCKED(ConfigBase::getUseUpperPrefixHeaders, swig_obj[0])
+FIFTYONE_LOCKED(ConfigBase::setReuseTempFile, swig_obj[0])
+FIFTYONE_LOCKED(ConfigBase::setUseTempFile, swig_obj[0])
+FIFTYONE_LOCKED(ConfigBase::setUseUpperPrefixHeaders, swig_obj[0])
+FIFTYONE_LOCKED(ConfigDeviceDetection::getAllowUnmatched, swig_obj[0])
+FIFTYONE_LOCKED(ConfigDeviceDetection::getMaxMatchedUserAgentLength, swig_obj[0])
+FIFTYONE_LOCKED(ConfigDeviceDetection::getUpdateMatchedUserAgent, swig_obj[0])
+FIFTYONE_LOCKED(ConfigDeviceDetection::setAllowUnmatched, swig_obj[0])
+FIFTYONE_LOCKED(ConfigDeviceDetection::setMaxMatchedUserAgentLength, swig_obj[0])
+FIFTYONE_LOCKED(ConfigDeviceDetection::setUpdateMatchedUserAgent, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::getConcurrency, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::getDifference, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::getDrift, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::getNodes, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::getProfileOffsets, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::getProfiles, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::getProperties, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::getPropertyValueIndex, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::getStrings, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::getTraceRoute, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::getUsePerformanceGraph, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::getUsePredictiveGraph, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::getValues, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::setBalanced, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::setBalancedTemp, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::setConcurrency, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::setDifference, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::setDrift, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::setHighPerformance, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::setLowMemory, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::setMaxPerformance, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::setPropertyValueIndex, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::setTraceRoute, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::setUsePerformanceGraph, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::setUsePredictiveGraph, swig_obj[0])
+
+/* An engine's licence key and update URL are strings that its setters
+ * replace, so the calls that set or read them lock the engine. */
+FIFTYONE_LOCKED(EngineBase::setLicenseKey, swig_obj[0])
+FIFTYONE_LOCKED(EngineBase::setDataUpdateUrl, swig_obj[0])
+FIFTYONE_LOCKED(EngineBase::getDataUpdateUrl, swig_obj[0])
+FIFTYONE_LOCKED(EngineBase::getAutomaticUpdatesEnabled, swig_obj[0])
+
+/* The default element data key is one string shared by the class, so
+ * setting and reading it hold one mutex. Nothing else reads it. */
+%{
+#include <mutex>
+static std::mutex fiftyoneDefaultKeyMutex;
+%}
+%typemap(varin) std::string defaultElementDataKey {
+	std::string *ptr = (std::string *)0;
+	int res = SWIG_AsPtr_std_string($input, &ptr);
+	if (!SWIG_IsOK(res) || !ptr) {
+		SWIG_exception_fail(SWIG_ArgError((ptr ? res : SWIG_TypeError)),
+			"in variable 'defaultElementDataKey'");
+	}
+	{
+		std::lock_guard<std::mutex> fiftyoneKeyGuard(
+			fiftyoneDefaultKeyMutex);
+		$1 = *ptr;
+	}
+	if (SWIG_IsNewObj(res)) delete ptr;
+}
+%typemap(varout) std::string defaultElementDataKey {
+	std::string fiftyoneKeyCopy;
+	{
+		std::lock_guard<std::mutex> fiftyoneKeyGuard(
+			fiftyoneDefaultKeyMutex);
+		fiftyoneKeyCopy = $1;
+	}
+	$result = SWIG_From_std_string(fiftyoneKeyCopy);
+}
+
+/* A transform keeps one buffer that each of its calls resizes and
+ * writes, so each call locks the transform. Making one with a capacity
+ * the library cannot hold raises an error. */
+FIFTYONE_LOCKED(Transform::fromJsonGHEV, swig_obj[0])
+FIFTYONE_LOCKED(Transform::fromBase64GHEV, swig_obj[0])
+FIFTYONE_LOCKED(Transform::fromSUA, swig_obj[0])
+%exception Transform::Transform {
+	try {
+		$action;
+	}
+	FIFTYONE_STANDARD_CATCHES
+}
+
+/* A results serializer also keeps one buffer that each call may grow,
+ * so the call locks the serializer, and making one with a size the
+ * library cannot hold raises an error. */
+FIFTYONE_LOCKED(ResultsHashSerializer::allValuesJson, swig_obj[0])
+%exception ResultsHashSerializer::ResultsHashSerializer {
+	try {
+		$action;
+	}
+	FIFTYONE_STANDARD_CATCHES
+}
+
+/* An engine copies its configuration while it is made, so making one
+ * locks the configuration, as its setters and getters do. */
+FIFTYONE_LOCKED(EngineHash::EngineHash, swig_obj[1])
+
 /* getMetaData returns an object that belongs to the engine, and keeps
  * the Python object of the engine it came from, so the engine outlives
  * it. getKeys returns a copy of the engine's key list, which the caller
