@@ -215,6 +215,35 @@ class ExampleTests(unittest.TestCase):
             "Using a IPIV4Asn data file created ", " ".join(output))
         self.assertIn(
             " from location " + os.path.abspath(data_file), " ".join(output))
+        # The free ASN data file has no RegisteredName, so AsnName is read.
+        self.assertIn("Running, reading asnname", output)
+        self.assertEqual(
+            4, len([line for line in output if line.startswith("Thread: ")]))
+
+    @unittest.skipUnless(
+        bool(data_file) and bool(evidence_file),
+        "No IP intelligence data file or evidence file available")
+    def test_onpremise_performance_console_does_the_work_of_dotnet_and_java(self):
+        # The engine alone, with RegisteredName and AsnName named, on 4
+        # threads unless told otherwise.
+        from fiftyone_ipintelligence_examples.onpremise import performance_console
+        with performance_console._build_pipeline(
+                data_file, "MaxPerformance", 2) as pipeline:
+            self.assertEqual(
+                ["ip"],
+                [element.datakey for element in pipeline.flow_elements])
+            engine = pipeline.get_element("ip")
+            self.assertEqual(2, engine.config.getConcurrency())
+        self.assertEqual(
+            ["RegisteredName", "AsnName"],
+            performance_console.PERFORMANCE_PROPERTIES)
+        printed = io.StringIO()
+        with mock.patch("sys.stdout", printed):
+            performance_console.main([
+                "-d", data_file, "-e", evidence_file, "-n", "40"])
+        self.assertIn(
+            "Processed 40 IP addresses on 4 thread(s) with one pipeline",
+            printed.getvalue())
 
     @unittest.skipUnless(
         bool(data_file) and bool(evidence_file),

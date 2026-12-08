@@ -69,7 +69,15 @@ to see every property.
 - `onpremise/offlineprocessing.py` - batch process the evidence file
   from the data repository.
 - `onpremise/performance_console.py` - benchmark the number of IP lookups
-  performed per second.
+  performed per second, with the same work as the .NET and Java performance
+  examples. The pipeline holds the engine alone, with the MaxPerformance
+  profile and only RegisteredName and AsnName named. Up to 20,000 records of
+  the evidence file are shared among 4 threads by default (`-t` sets
+  another number), after one untimed pass over them, and RegisteredName is
+  read from each result, or AsnName with the free ASN data file. Lookups a
+  second are the threads times the lookups divided by the sum of the
+  seconds each thread took, as .NET and Java compute them, and the rate over
+  the wall clock time is printed beside it.
 - `onpremise/compare_console.py` - compare the location returned for each
   IP address against a CSV of known-true locations.
 - `onpremise/datafileupdate_console.py` - demonstrate automatic data file

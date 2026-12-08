@@ -112,6 +112,18 @@ It 'gives both benchmarks the YAML evidence' {
     }
 }
 
+It 'runs the console benchmark on 4 threads, as .NET and Java do' {
+    $output = & $script:Script -RepoName $script:Product -Name 'test' |
+        Out-String
+
+    # Passed although it is the benchmark's default, so the log shows it.
+    Should -Invoke python -Times 1 -Exactly -ParameterFilter {
+        $index = [Array]::IndexOf($args, '--threads')
+        $index -ge 0 -and "$($args[$index + 1])" -eq '4'
+    }
+    $output | Should -Match 'Console performance tests on .* with 4 threads'
+}
+
 It 'runs nothing when performance is turned off' {
     & $script:Script -RepoName $script:Product -Name 'test' `
         -RunPerformance $false

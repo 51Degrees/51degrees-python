@@ -20,36 +20,42 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 ## @example onpremise/performance.py
-# 
-# Provides an example of processing a YAML file containing evidence for device detection.
-# There are 20,000 examples in the supplied file of evidence representing HTTP Headers,
-# and the User-Agent of each is used.
 #
-# We create a device detection pipeline to read the data and output the time taken and information about about the detection.
-# 
-# Requesting properties from a single component
-# reduces detection time compared with requesting properties from multiple components. If you
-# don't specify any properties to detect, then all properties are detected.
+# Measures how many detections a second one Device Detection engine gives,
+# shared by several threads. It does the same work as the .NET and Java
+# performance examples, so that the published figures of each language
+# compare:
+# - the pipeline holds the Device Detection engine and no other element,
+#   with the MaxPerformance profile, the performance graph alone, and only
+#   the IsMobile property,
+# - every record of the YAML evidence file is detected with all of its
+#   evidence, the HTTP headers and the User-Agent Client Hints, and IsMobile
+#   is read from each result,
+# - the records are shared among 4 threads by default, each thread with its
+#   own Flow Data for each record and all of them with the one pipeline,
+# - one untimed pass over the records comes first, then the timed pass,
+#   where each thread times its own share,
+# - detections a second are the threads times the detections divided by
+#   the sum of the seconds each thread took, as .NET and Java compute them.
+#   The rate over the wall clock time is printed beside it.
 #
-# The User-Agents are shared among threads, by default one for each
-# processor the process may run on, and every thread uses the one pipeline.
-# So there is one engine and one copy of the data file in memory, whatever
-# the number of threads. On a free-threaded build of Python the threads run
-# at the same time. With the global interpreter lock, as on the standard
+# There is one engine and one copy of the data file in memory, whatever the
+# number of threads. On a free-threaded build of Python the threads run at
+# the same time. With the global interpreter lock, as on the standard
 # builds, they take turns and more threads do not give more detections a
-# second. A Flow Data cannot be used by two threads at once, so each thread
-# creates its own for each User-Agent.
+# second.
 #
 # Please review [performance options](/documentation/4.5/_device_detection__features__performance_options.html)
 # and [hash dataset options](/documentation/4.5/_device_detection__hash.html#DeviceDetection_Hash_DataSetProduction_Performance)
 # for more information about adjusting performance.
-# 
-# This example is available in full on [GitHub](https://github.com/51Degrees/51degrees-python/blob/main/device-detection/fiftyone_devicedetection_examples/src/fiftyone_devicedetection_examples/onpremise/performance.py). 
-# 
+#
+# This example is available in full on [GitHub](https://github.com/51Degrees/51degrees-python/blob/main/device-detection/fiftyone_devicedetection_examples/src/fiftyone_devicedetection_examples/onpremise/performance.py).
+#
 # @include{doc} example-require-datafile.txt
-# 
+#
 # Required PyPi Dependencies:
 # - [fiftyone_devicedetection](https://pypi.org/project/fiftyone-devicedetection/)
+# - [ruamel.yaml](https://pypi.org/project/ruamel.yaml/)
 
 import argparse
 import json
@@ -57,8 +63,9 @@ import sys
 import threading
 import time
 
+from ruamel.yaml import YAML
+
 from fiftyone_devicedetection_examples.example_utils import ExampleUtils
-# This example goes through the user agents of 20000 evidence records and processes them, returning the time and information about the matches
 from fiftyone_devicedetection_onpremise.devicedetection_onpremise_pipelinebuilder import DeviceDetectionOnPremisePipelineBuilder
 from fiftyone_devicedetection_shared.example_constants import EVIDENCE_FILE_NAME
 
@@ -82,96 +89,123 @@ FIND_OUT_MORE = [
 # names, in which case nothing is measured.
 TIER_NOT_ALLOWED_EXIT_CODE = 2
 
-# The number of User-Agents detected before timing starts, so that any lazy
-# initialization is not included in the timed run.
-WARM_UP_USER_AGENTS = 100
+# The threads the records are shared among, the number the .NET and Java
+# performance examples use.
+DEFAULT_THREADS = 4
+
+# The property named to the engine and read from each result.
+PERFORMANCE_PROPERTY = "IsMobile"
 
 
-def build_pipeline(data_file):
+def build_pipeline(data_file, threads=DEFAULT_THREADS):
+    """!
+    A pipeline of the Device Detection engine alone, set up for speed.
+    """
     return DeviceDetectionOnPremisePipelineBuilder(
         data_file_path=data_file,
         licence_keys="",
-        performance_profile='MaxPerformance',
+        performance_profile="MaxPerformance",
+        restricted_properties=[PERFORMANCE_PROPERTY],
+        # The performance graph alone, the graph the .NET and Java
+        # performance examples measure.
+        use_performance_graph=True,
+        use_predictive_graph=False,
+        # A hint for the number of threads that use the engine at once.
+        concurrency=threads,
+        # No JSON bundler, JavaScript builder, set headers or usage sharing
+        # element, so the engine is the only element.
         add_javascript_builder=False,
-        restricted_properties=["ismobile"],
+        use_setheader_properties=False,
         usage_sharing=False,
-        auto_update=False).build()
+        # The data file is used in place and never replaced.
+        auto_update=False,
+        file_system_watcher=False,
+        create_temp_data_copy=False).build()
 
 
-def process_user_agent(pipeline, user_agent):
-
-    # First we create the flowdata using the pipeline. Closing it, which the
-    # with statement does when the function returns, releases the results of
-    # the detection straight away.
-    with pipeline.create_flowdata() as flowdata:
-
-        # Here we add the user agent as evidence
-        flowdata.evidence.add("header.user-agent", user_agent)
-
-        # We process the flowdata to get the results
-        flowdata.process()
-
-        # To check whether the User-Agent is a mobile device we look at the ismobile
-        # property inside the Device Detection Engine
-
-        # first we check if this has a meaningful result
-
-        if flowdata.device.ismobile.has_value():
-            return flowdata.device.ismobile.value()
-        else:
-            return None
-
-
-def process_user_agent_list(pipeline, user_agent_list, results):
-    for user_agent in user_agent_list:
-        result = process_user_agent(pipeline, user_agent)
-        if result is None:
-            results["unknown"] += 1
-        elif result:
-            results["mobile"] += 1
-        else:
-            results["notmobile"] += 1
-
-
-def run(pipeline, user_agents, threads):
-
+def read_evidence(evidence_file):
     """!
-    Detect every User-Agent, shared among the threads, with the one
-    pipeline. Returns the seconds from the moment every thread is ready
-    until the last one finishes, and the counts of each thread.
+    Every record of the YAML evidence file, as a dictionary of evidence
+    names to values. Each value is kept as the text in the file, and an
+    entry with no value is left out.
     """
+    records = []
+    with open(evidence_file, encoding="utf-8") as file:
+        for document in YAML(typ="base").load_all(file):
+            if not document:
+                continue
+            record = {key: value for key, value in document.items()
+                      if value is not None and value != ""}
+            if record:
+                records.append(record)
+    return records
 
-    # Give each thread every threads-th User-Agent, so that every one is
-    # processed whether or not the count divides by the number of threads.
-    split_lists = [user_agents[x::threads] for x in range(threads)]
-    results = [{"mobile": 0, "notmobile": 0, "unknown": 0}
-               for _ in split_lists]
-    # The clock starts in the barrier's action, which runs once every thread
-    # is ready and before any of them goes on.
+
+def process_record(pipeline, record):
+    """!
+    Detect one record and return its IsMobile value, or None when the
+    result has none.
+    """
+    # Closing the Flow Data, which the with statement does, releases the
+    # results of the detection straight away.
+    with pipeline.create_flowdata() as flowdata:
+        flowdata.evidence.add_from_dict(record)
+        flowdata.process()
+        ismobile = flowdata.device.ismobile
+        return ismobile.value() if ismobile.has_value() else None
+
+
+def process_share(pipeline, records, counts):
+    for record in records:
+        result = process_record(pipeline, record)
+        if result is None:
+            counts["unknown"] += 1
+        elif result:
+            counts["mobile"] += 1
+        else:
+            counts["notmobile"] += 1
+
+
+def run(pipeline, records, threads):
+    """!
+    Detect every record once, shared among the threads, with the one
+    pipeline. Returns the seconds each thread took for its share, the
+    seconds from the moment every thread is ready until the last one
+    finishes, and the counts of each thread.
+    """
+    # Each thread gets every threads-th record, so the shares differ by one
+    # record at most.
+    shares = [records[index::threads] for index in range(threads)]
+    counts = [{"mobile": 0, "notmobile": 0, "unknown": 0} for _ in shares]
+    seconds = [0.0] * threads
+    # The wall clock starts in the barrier's action, which runs once every
+    # thread is ready and before any of them goes on.
     start = []
     ready = threading.Barrier(
         threads + 1, action=lambda: start.append(time.perf_counter()))
     errors = []
 
-    def process(user_agent_list, counts):
+    def work(index):
         ready.wait()
+        began = time.perf_counter()
         try:
-            process_user_agent_list(pipeline, user_agent_list, counts)
+            process_share(pipeline, shares[index], counts[index])
         except Exception as e:
             errors.append(e)
+        seconds[index] = time.perf_counter() - began
 
-    workers = [threading.Thread(target=process, args=(split, counts))
-               for split, counts in zip(split_lists, results)]
+    workers = [threading.Thread(target=work, args=(index,))
+               for index in range(threads)]
     for worker in workers:
         worker.start()
     ready.wait()
     for worker in workers:
         worker.join()
-    total = time.perf_counter() - start[0]
+    wall = time.perf_counter() - start[0]
     if errors:
         raise errors[0]
-
-    return {"time": total, "result": results}
+    return {"seconds": seconds, "wall": wall, "counts": counts,
+            "shares": [len(share) for share in shares]}
 
 
 def main(argv):
@@ -183,9 +217,8 @@ def main(argv):
                     help='Comma separated data file tiers that may be '
                          'measured, such as TAC,Enterprise. With another '
                          'tier nothing is measured and the exit code is 2')
-    ap.add_argument('-t', '--threads', type=int, default=None,
-                    help='Number of threads (defaults to the number of '
-                         'processors this process may run on)')
+    ap.add_argument('-t', '--threads', type=int, default=DEFAULT_THREADS,
+                    help='Number of threads (default %(default)s)')
     args = ap.parse_args(argv)
     if args.data_file == "":
         args.data_file = ExampleUtils.find_file("51Degrees-LiteV4.1.hash")
@@ -206,24 +239,17 @@ def main(argv):
         ExampleUtils.print_find_out_more(FIND_OUT_MORE)
         return
 
-    # First we read the user agent of each of the 20000 evidence records as a list
-    user_agents = ExampleUtils.read_user_agents(args.evidence_file)
+    records = read_evidence(args.evidence_file)
+    count = len(records)
+    print(f"Processing {count} evidence records")
 
-    number_of_user_agents = len(user_agents)
-
-    print("Processing " + str(number_of_user_agents) + " user agents")
-
-    # One thread for each processor this process may run on, but never
-    # more threads than User-Agents.
-    threads = args.threads if args.threads is not None \
-        else ExampleUtils.usable_processors()
-    threads = max(1, min(threads, number_of_user_agents))
-
-    print("Using " + str(threads) + " threads")
+    # Never more threads than records, so that no thread has nothing to do.
+    threads = max(1, min(args.threads, count))
+    print(f"Using {threads} threads")
 
     # The pipeline is closed at the end of the with block, which releases
     # the native data it holds.
-    with build_pipeline(args.data_file) as pipeline:
+    with build_pipeline(args.data_file, threads) as pipeline:
         engine = pipeline.get_element("device")
         print(ExampleUtils.describe_data_file(engine))
         # The tier is the one the loaded data set reports, so a file is
@@ -237,37 +263,41 @@ def main(argv):
                   f"measured.")
             sys.exit(TIER_NOT_ALLOWED_EXIT_CODE)
 
-        for user_agent in user_agents[:WARM_UP_USER_AGENTS]:
-            process_user_agent(pipeline, user_agent)
-
-        real = run(pipeline, user_agents, threads)
+        print("Warming up")
+        run(pipeline, records, threads)
+        print("Running")
+        timed = run(pipeline, records, threads)
 
         is_lite = ExampleUtils.is_lite_data_file(engine)
 
-    real_time = real["time"]
+    for share, seconds in zip(timed["shares"], timed["seconds"]):
+        print(f"Thread: {share} detections, elapsed {seconds:.3f} seconds, "
+              f"{share / seconds:.0f} detections per second")
 
-    print("Total time (seconds): " + str(real_time) + " seconds")
-    print("Time per user agent (ms): " + str((real_time / number_of_user_agents) * 1000))
+    thread_seconds = sum(timed["seconds"])
+    per_second = threads * count / thread_seconds
+    ms_per_detection = thread_seconds * 1000 / (threads * count)
+    wall_per_second = count / timed["wall"]
+    print(f"Overall: {count} detections on {threads} threads, "
+          f"{ms_per_detection:.6f} ms per detection, "
+          f"{per_second:.0f} detections per second")
+    print(f"Wall clock: {timed['wall']:.3f} seconds, "
+          f"{wall_per_second:.0f} detections per second")
 
     if args.json_output != "":
         results = {
-            "DetectionsPerSecond": 1.0 / (real_time / number_of_user_agents),
-            "MsPerDetection": real_time * 1000 / number_of_user_agents
+            "DetectionsPerSecond": per_second,
+            "MsPerDetection": ms_per_detection,
+            "WallClockDetectionsPerSecond": wall_per_second,
+            "Threads": threads
         }
         with open(args.json_output, "w") as file:
-            print(json.dumps(results), file = file)
+            print(json.dumps(results), file=file)
 
-    final_result = {
-        "mobile": 0,
-        "notmobile": 0,
-        "unknown": 0
-    }
-
-    for result in real["result"]:
-        final_result["unknown"] += result["unknown"]
-        final_result["mobile"] += result["mobile"]
-        final_result["notmobile"] += result["notmobile"]
-
+    final_result = {"mobile": 0, "notmobile": 0, "unknown": 0}
+    for counts in timed["counts"]:
+        for key in final_result:
+            final_result[key] += counts[key]
     print("Results", final_result)
 
     # Say what the Enterprise data file adds when the benchmark ran on the
