@@ -24,21 +24,25 @@
  * global interpreter lock. A native evidence or results object is not safe
  * to use from two threads at once. Processing reads every item of the
  * evidence and rebuilds its array, a change to the evidence's items frees
- * map entries, and reading a value writes into the results. So these calls
- * lock the Python wrapper of the object they use, with a per-object critical
- * section, for the length of the call.
+ * map entries, and reading a value writes into the results. So the calls
+ * below lock the Python wrapper of the object they use, with a per-object
+ * critical section, for the length of the call.
  * - Every process call locks the evidence it is given.
- * - Every call that changes the items of an evidence object, or of any other
- *   string map, locks that map. These are setting, deleting and erasing an
- *   item, clear, and swap. Swap locks only the map it is called on, not the
- *   map it is given.
+ * - These calls that change the items of a string map, which evidence is,
+ *   lock that map: setting, deleting and erasing an item, clear, and swap.
+ *   Swap locks only the map it is called on, not the map it is given.
+ * - These calls that read a string map lock it: getting an item, keys,
+ *   values, items, asdict, the length, the truth value, size, empty, count,
+ *   has_key, and the membership test. Getting an item copies the value
+ *   while the map is locked, because the value is read after the call.
  * - Every call that reads a results object locks it.
- * Reads of a map's items from Python, and its iterators, take no lock, so
- * code that changes an evidence object on one thread must not read it on
- * another at the same time. Calls on different objects never wait for each
- * other, and the engine itself is not locked, so lookups on different
- * evidence run at once. Builds of Python with the GIL need no lock, so there
- * it does nothing. */
+ * No other call on a map is locked. Its iterators, find, lower_bound, and
+ * upper_bound keep their place in the map between calls, so no lock for one
+ * call covers them, and code that changes an evidence object on one thread
+ * must not iterate it on another at the same time. Calls on different
+ * objects never wait for each other, and the engine itself is not locked,
+ * so lookups on different evidence run at once. Builds of Python with the
+ * GIL need no lock, so there it does nothing. */
 %{
 #ifdef Py_GIL_DISABLED
 /* Locks a Python object for the life of this value, unless it is null or a
@@ -108,6 +112,49 @@ public:
 }
 %enddef
 
+/* As FIFTYONE_LOCKED, for a call that returns a string by reference into the
+ * object. The value is copied while the object is locked, because the
+ * reference is read after the call, when another thread may change it. The
+ * copy is the calling thread's own and lives until its next such call. */
+%define FIFTYONE_LOCKED_COPY(name, object)
+%exception name {
+	try {
+		FiftyOneObjectLock objectLock(object);
+		$action;
+		static thread_local std::string fiftyoneLockedCopy;
+		fiftyoneLockedCopy = *result;
+		result = &fiftyoneLockedCopy;
+	}
+	catch(FatalException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(NotImplementedException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(InvalidPropertyException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(EvidenceException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(TooManyValuesException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(NoValuesAvailableException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(StatusCodeException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(runtime_error& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(invalid_argument& e) {
+		SWIG_exception(SWIG_ValueError, e.what());
+	}
+}
+%enddef
+
 /* Processing locks the evidence, the second argument. */
 FIFTYONE_LOCKED(EngineBase::processBase, swig_obj[1])
 FIFTYONE_LOCKED(EngineIpi::process, swig_obj[1])
@@ -120,6 +167,22 @@ FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::__delitem__), swig_obj[
 FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::erase), swig_obj[0])
 FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::clear), swig_obj[0])
 FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::swap), swig_obj[0])
+
+/* These reads of a string map lock it, so they never walk the map while
+ * another thread changes it. */
+FIFTYONE_LOCKED_COPY(%arg(std::map<std::string, std::string>::__getitem__), swig_obj[0])
+FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::__contains__), swig_obj[0])
+FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::has_key), swig_obj[0])
+FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::keys), swig_obj[0])
+FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::values), swig_obj[0])
+FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::items), swig_obj[0])
+FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::asdict), swig_obj[0])
+FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::__len__), swig_obj[0])
+FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::__bool__), swig_obj[0])
+FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::__nonzero__), swig_obj[0])
+FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::size), swig_obj[0])
+FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::empty), swig_obj[0])
+FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::count), swig_obj[0])
 
 /* Every read of a results object locks it. */
 %define FIFTYONE_LOCKED_RESULTS(class)
