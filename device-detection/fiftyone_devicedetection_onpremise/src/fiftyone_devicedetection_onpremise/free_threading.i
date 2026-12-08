@@ -30,7 +30,8 @@
  * - Every process call locks the evidence it is given.
  * - These calls that change the items of a string map, which evidence is,
  *   lock that map: setting, deleting and erasing an item, clear, and swap.
- *   Swap locks only the map it is called on, not the map it is given.
+ *   Swap changes both maps, so it locks the map it is called on and the map
+ *   it is given together.
  * - These calls that read a string map lock it: getting an item, keys,
  *   values, items, asdict, the length, the truth value, size, empty, count,
  *   has_key, and the membership test. Copying a map locks the map copied.
@@ -67,10 +68,30 @@ private:
 	PyCriticalSection section;
 	bool locked;
 };
+/* Locks two Python objects together for the life of this value, with the
+ * critical section Python provides for two objects, which cannot deadlock
+ * with another thread locking the same two. */
+class FiftyOneObjectLock2 {
+public:
+	FiftyOneObjectLock2(PyObject *first, PyObject *second) {
+		PyCriticalSection2_Begin(&section, first, second);
+	}
+	~FiftyOneObjectLock2() {
+		PyCriticalSection2_End(&section);
+	}
+	FiftyOneObjectLock2(const FiftyOneObjectLock2 &) = delete;
+	FiftyOneObjectLock2 &operator=(const FiftyOneObjectLock2 &) = delete;
+private:
+	PyCriticalSection2 section;
+};
 #else
 class FiftyOneObjectLock {
 public:
 	explicit FiftyOneObjectLock(PyObject *) {}
+};
+class FiftyOneObjectLock2 {
+public:
+	FiftyOneObjectLock2(PyObject *, PyObject *) {}
 };
 #endif
 %}
@@ -81,6 +102,43 @@ public:
 %exception name {
 	try {
 		FiftyOneObjectLock objectLock(object);
+		$action;
+	}
+	catch(FatalException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(NotImplementedException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(InvalidPropertyException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(EvidenceException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(TooManyValuesException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(NoValuesAvailableException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(StatusCodeException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(runtime_error& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(invalid_argument& e) {
+		SWIG_exception(SWIG_ValueError, e.what());
+	}
+}
+%enddef
+
+/* As FIFTYONE_LOCKED, with two objects locked together for the call. */
+%define FIFTYONE_LOCKED2(name, first, second)
+%exception name {
+	try {
+		FiftyOneObjectLock2 objectLock(first, second);
 		$action;
 	}
 	catch(FatalException& e) {
@@ -169,7 +227,7 @@ FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::__setitem__), swig_obj[
 FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::__delitem__), swig_obj[0])
 FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::erase), swig_obj[0])
 FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::clear), swig_obj[0])
-FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::swap), swig_obj[0])
+FIFTYONE_LOCKED2(%arg(std::map<std::string, std::string>::swap), swig_obj[0], swig_obj[1])
 
 /* These reads of a string map lock it, so they never walk the map while
  * another thread changes it. Copying a map locks the map copied, the first
