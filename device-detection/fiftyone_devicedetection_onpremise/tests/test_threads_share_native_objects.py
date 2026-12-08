@@ -85,6 +85,35 @@ SHARED_EVIDENCE = SETUP + "\n" + "\n".join([
     "run(work)",
 ])
 
+# One thread sets, removes and clears the items of the evidence object while
+# the others process it.
+CHANGED_EVIDENCE = SETUP + "\n" + "\n".join([
+    "from fiftyone_devicedetection_onpremise"
+    ".DeviceDetectionHashEngineModule import EvidenceDeviceDetectionSwig",
+    "evidence = EvidenceDeviceDetectionSwig()",
+    "errors = []",
+    "def change():",
+    "    try:",
+    "        while time.time() < stop:",
+    "            evidence['header.user-agent'] = %r" % USER_AGENT,
+    "            evidence['query.user-agent'] = %r" % USER_AGENT,
+    "            evidence.erase('query.user-agent')",
+    "            del evidence['header.user-agent']",
+    "            evidence['header.user-agent'] = %r" % USER_AGENT,
+    "            evidence.clear()",
+    "    except Exception as error:",
+    "        errors.append(error)",
+    "def work():",
+    "    while time.time() < stop:",
+    "        engine.process(evidence)",
+    "changer = threading.Thread(target=change)",
+    "changer.start()",
+    "run(work)",
+    "changer.join()",
+    "if errors:",
+    "    sys.exit(repr(errors))",
+])
+
 # Every thread reads the values of one results object.
 SHARED_RESULTS = SETUP + "\n" + "\n".join([
     "flowdata = pipeline.create_flowdata()",
@@ -117,6 +146,9 @@ class ThreadsShareNativeObjectsTests(unittest.TestCase):
 
     def test_threads_process_one_evidence_object(self):
         self.run_check(SHARED_EVIDENCE)
+
+    def test_a_thread_changes_the_evidence_others_process(self):
+        self.run_check(CHANGED_EVIDENCE)
 
     def test_threads_read_one_results_object(self):
         self.run_check(SHARED_RESULTS)

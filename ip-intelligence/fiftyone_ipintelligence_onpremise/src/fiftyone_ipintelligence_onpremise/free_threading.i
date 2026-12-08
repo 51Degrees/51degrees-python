@@ -22,11 +22,21 @@
 
 /* Free-threaded Python runs native calls on several threads at once, with no
  * global interpreter lock. A native evidence or results object is not safe
- * to use from two threads at once: processing rebuilds the evidence's
- * array, and reading a value writes into the results. So each call that
- * uses one locks that object's Python wrapper for the call, with a
- * per-object critical section. Calls on different objects never wait for
- * each other, and the engine itself is not locked, so lookups on different
+ * to use from two threads at once. Processing reads every item of the
+ * evidence and rebuilds its array, a change to the evidence's items frees
+ * map entries, and reading a value writes into the results. So these calls
+ * lock the Python wrapper of the object they use, with a per-object critical
+ * section, for the length of the call.
+ * - Every process call locks the evidence it is given.
+ * - Every call that changes the items of an evidence object, or of any other
+ *   string map, locks that map. These are setting, deleting and erasing an
+ *   item, clear, and swap. Swap locks only the map it is called on, not the
+ *   map it is given.
+ * - Every call that reads a results object locks it.
+ * Reads of a map's items from Python, and its iterators, take no lock, so
+ * code that changes an evidence object on one thread must not read it on
+ * another at the same time. Calls on different objects never wait for each
+ * other, and the engine itself is not locked, so lookups on different
  * evidence run at once. Builds of Python with the GIL need no lock, so there
  * it does nothing. */
 %{
@@ -102,6 +112,14 @@ public:
 FIFTYONE_LOCKED(EngineBase::processBase, swig_obj[1])
 FIFTYONE_LOCKED(EngineIpi::process, swig_obj[1])
 FIFTYONE_LOCKED(EngineIpi::processBase, swig_obj[1])
+
+/* Every change to the items of a string map, which evidence is, locks the
+ * map, so it cannot change while a process call reads it. */
+FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::__setitem__), swig_obj[0])
+FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::__delitem__), swig_obj[0])
+FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::erase), swig_obj[0])
+FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::clear), swig_obj[0])
+FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::swap), swig_obj[0])
 
 /* Every read of a results object locks it. */
 %define FIFTYONE_LOCKED_RESULTS(class)
