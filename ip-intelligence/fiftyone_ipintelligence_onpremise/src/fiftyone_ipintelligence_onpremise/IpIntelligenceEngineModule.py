@@ -262,7 +262,13 @@ class VectorStringSwig(object):
         return _IpIntelligenceEngineModule.VectorStringSwig___getslice__(self, i, j)
 
     def __setslice__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _IpIntelligenceEngineModule.VectorStringSwig___setslice__(self, *args)
+
 
     def __delslice__(self, i, j):
         return _IpIntelligenceEngineModule.VectorStringSwig___delslice__(self, i, j)
@@ -274,7 +280,13 @@ class VectorStringSwig(object):
         return _IpIntelligenceEngineModule.VectorStringSwig___getitem__(self, *args)
 
     def __setitem__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _IpIntelligenceEngineModule.VectorStringSwig___setitem__(self, *args)
+
 
     def pop(self):
         return _IpIntelligenceEngineModule.VectorStringSwig_pop(self)
@@ -332,6 +344,11 @@ class RequiredPropertiesConfigSwig(object):
     __repr__ = _swig_repr
 
     def __init__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, VectorStringSwig) else a
+                     for a in args)
+
+
         _IpIntelligenceEngineModule.RequiredPropertiesConfigSwig_swiginit(self, _IpIntelligenceEngineModule.new_RequiredPropertiesConfigSwig(*args))
     __swig_destroy__ = _IpIntelligenceEngineModule.delete_RequiredPropertiesConfigSwig
 
@@ -608,7 +625,13 @@ class UTF8StringSwig(object):
         return _IpIntelligenceEngineModule.UTF8StringSwig___getslice__(self, i, j)
 
     def __setslice__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _IpIntelligenceEngineModule.UTF8StringSwig___setslice__(self, *args)
+
 
     def __delslice__(self, i, j):
         return _IpIntelligenceEngineModule.UTF8StringSwig___delslice__(self, i, j)
@@ -620,7 +643,13 @@ class UTF8StringSwig(object):
         return _IpIntelligenceEngineModule.UTF8StringSwig___getitem__(self, *args)
 
     def __setitem__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _IpIntelligenceEngineModule.UTF8StringSwig___setitem__(self, *args)
+
 
     def pop(self):
         return _IpIntelligenceEngineModule.UTF8StringSwig_pop(self)
@@ -950,7 +979,13 @@ class WeightedValueUTF8StringSwig(object):
         return _IpIntelligenceEngineModule.WeightedValueUTF8StringSwig_getValue(self)
 
     def setValue(self, v):
+
+        if isinstance(v, UTF8StringSwig):
+            v = v[:]
+
+
         return _IpIntelligenceEngineModule.WeightedValueUTF8StringSwig_setValue(self, v)
+
 
     def getWeight(self):
         return _IpIntelligenceEngineModule.WeightedValueUTF8StringSwig_getWeight(self)
@@ -1085,7 +1120,13 @@ class WeightedStringListSwig(object):
         return _IpIntelligenceEngineModule.WeightedStringListSwig___getslice__(self, i, j)
 
     def __setslice__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedStringListSwig___setslice__(self, *args)
+
 
     def __delslice__(self, i, j):
         return _IpIntelligenceEngineModule.WeightedStringListSwig___delslice__(self, i, j)
@@ -1097,7 +1138,13 @@ class WeightedStringListSwig(object):
         return _IpIntelligenceEngineModule.WeightedStringListSwig___getitem__(self, *args)
 
     def __setitem__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedStringListSwig___setitem__(self, *args)
+
 
     def pop(self):
         return _IpIntelligenceEngineModule.WeightedStringListSwig_pop(self)
@@ -1177,7 +1224,13 @@ class WeightedUTF8StringListSwig(object):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig___getslice__(self, i, j)
 
     def __setslice__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig___setslice__(self, *args)
+
 
     def __delslice__(self, i, j):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig___delslice__(self, i, j)
@@ -1189,7 +1242,13 @@ class WeightedUTF8StringListSwig(object):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig___getitem__(self, *args)
 
     def __setitem__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig___setitem__(self, *args)
+
 
     def pop(self):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_pop(self)
@@ -1269,7 +1328,13 @@ class WeightedBoolListSwig(object):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig___getslice__(self, i, j)
 
     def __setslice__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedBoolListSwig___setslice__(self, *args)
+
 
     def __delslice__(self, i, j):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig___delslice__(self, i, j)
@@ -1281,7 +1346,13 @@ class WeightedBoolListSwig(object):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig___getitem__(self, *args)
 
     def __setitem__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedBoolListSwig___setitem__(self, *args)
+
 
     def pop(self):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_pop(self)
@@ -1361,7 +1432,13 @@ class WeightedIntListSwig(object):
         return _IpIntelligenceEngineModule.WeightedIntListSwig___getslice__(self, i, j)
 
     def __setslice__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedIntListSwig___setslice__(self, *args)
+
 
     def __delslice__(self, i, j):
         return _IpIntelligenceEngineModule.WeightedIntListSwig___delslice__(self, i, j)
@@ -1373,7 +1450,13 @@ class WeightedIntListSwig(object):
         return _IpIntelligenceEngineModule.WeightedIntListSwig___getitem__(self, *args)
 
     def __setitem__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedIntListSwig___setitem__(self, *args)
+
 
     def pop(self):
         return _IpIntelligenceEngineModule.WeightedIntListSwig_pop(self)
@@ -1453,7 +1536,13 @@ class WeightedDoubleListSwig(object):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig___getslice__(self, i, j)
 
     def __setslice__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig___setslice__(self, *args)
+
 
     def __delslice__(self, i, j):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig___delslice__(self, i, j)
@@ -1465,7 +1554,13 @@ class WeightedDoubleListSwig(object):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig___getitem__(self, *args)
 
     def __setitem__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig___setitem__(self, *args)
+
 
     def pop(self):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_pop(self)
@@ -1709,7 +1804,13 @@ class ConfigBaseSwig(object):
         return _IpIntelligenceEngineModule.ConfigBaseSwig_setReuseTempFile(self, reuse)
 
     def setTempDirectories(self, tempDirs):
+
+        if isinstance(tempDirs, VectorStringSwig):
+            tempDirs = tempDirs[:]
+
+
         return _IpIntelligenceEngineModule.ConfigBaseSwig_setTempDirectories(self, tempDirs)
+
 
     def getUseUpperPrefixHeaders(self):
         return _IpIntelligenceEngineModule.ConfigBaseSwig_getUseUpperPrefixHeaders(self)
