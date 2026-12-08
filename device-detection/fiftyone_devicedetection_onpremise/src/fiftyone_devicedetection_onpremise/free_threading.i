@@ -105,6 +105,23 @@ public:
 #endif
 %}
 
+/* The standard library's errors, which a vector call can throw, are
+ * raised as Python errors rather than ending the process. */
+%define FIFTYONE_STANDARD_CATCHES
+	catch(std::out_of_range& e) {
+		SWIG_exception(SWIG_IndexError, e.what());
+	}
+	catch(std::length_error& e) {
+		SWIG_exception(SWIG_ValueError, e.what());
+	}
+	catch(std::bad_alloc& e) {
+		SWIG_exception(SWIG_MemoryError, e.what());
+	}
+	catch(std::exception& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+%enddef
+
 /* The handling of native exceptions, as in the common Exceptions.i, with the
  * given object locked for the call. */
 %define FIFTYONE_LOCKED(name, object)
@@ -140,6 +157,7 @@ public:
 	catch(invalid_argument& e) {
 		SWIG_exception(SWIG_ValueError, e.what());
 	}
+	FIFTYONE_STANDARD_CATCHES
 }
 %enddef
 
@@ -177,6 +195,7 @@ public:
 	catch(invalid_argument& e) {
 		SWIG_exception(SWIG_ValueError, e.what());
 	}
+	FIFTYONE_STANDARD_CATCHES
 }
 %enddef
 
@@ -220,6 +239,7 @@ public:
 	catch(invalid_argument& e) {
 		SWIG_exception(SWIG_ValueError, e.what());
 	}
+	FIFTYONE_STANDARD_CATCHES
 }
 %enddef
 
@@ -362,15 +382,10 @@ inline void fiftyoneCopyItem(Other &, ...) {}
 		$action;
 		fiftyoneCopyItem<std::decay<decltype(*arg1)>::type>(result);
 	}
-	catch(std::out_of_range& e) {
-		SWIG_exception(SWIG_IndexError, e.what());
-	}
 	catch(std::invalid_argument& e) {
 		SWIG_exception(SWIG_ValueError, e.what());
 	}
-	catch(std::exception& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
+	FIFTYONE_STANDARD_CATCHES
 }
 %enddef
 FIFTYONE_LOCKED_ITEM(std::vector::__getitem__)
@@ -403,11 +418,46 @@ FIFTYONE_LOCKED(%arg(std::vector<uint8_t>::vector(vector<uint8_t> const &)), swi
         self = self[:]
 %}
 
-/* A configuration's temporary directories are a vector, so setting
- * them while another thread reads them freed memory the reader used.
- * Both calls lock the configuration. */
+/* A call that reads a vector passed to it copies that vector first, by
+ * its locked slice, so another thread changing it cannot reach the
+ * call, and a vector assigned into itself reads its old items. */
+%pythonprepend std::vector::__setitem__ %{
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+%}
+%pythonprepend std::vector::__setslice__ %{
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+%}
+%pythonprepend RequiredPropertiesConfig::RequiredPropertiesConfig %{
+        args = tuple(a[:] if isinstance(a, VectorStringSwig) else a
+                     for a in args)
+%}
+%pythonprepend ConfigBase::setTempDirectories %{
+        if isinstance(tempDirs, VectorStringSwig):
+            tempDirs = tempDirs[:]
+%}
+%pythonprepend ConfigHash::setIndexedProperties %{
+        if isinstance(names, VectorStringSwig):
+            names = names[:]
+%}
+
+/* A vector made with a size the library cannot hold raises an error. */
+%exception std::vector::vector {
+	try {
+		$action;
+	}
+	FIFTYONE_STANDARD_CATCHES
+}
+
+/* A configuration's temporary directories, and a hash configuration's
+ * indexed properties, are vectors, so setting them while another
+ * thread reads them freed memory the reader used. These calls lock the
+ * configuration. */
 FIFTYONE_LOCKED(ConfigBase::setTempDirectories, swig_obj[0])
 FIFTYONE_LOCKED(ConfigBase::getTempDirectories, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::setIndexedProperties, swig_obj[0])
+FIFTYONE_LOCKED(ConfigHash::getIndexedProperties, swig_obj[0])
 
 /* getMetaData returns an object that belongs to the engine, and keeps
  * the Python object of the engine it came from, so the engine outlives

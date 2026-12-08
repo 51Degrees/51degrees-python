@@ -27,9 +27,9 @@ rebuilds the evidence's array and reading a value writes into the results, so
 without a lock that crashed the process. Each check runs in a new
 interpreter, so a crash fails the test rather than ending the test run.
 The checks that process evidence or read results run with the GIL off.
-The iteration and vector checks run on every build of Python, as
-iterating while another thread changes the evidence or a vector crashed
-with the GIL too.
+The iteration, vector, and configuration checks run on every build of
+Python, as iterating while another thread changes the evidence or a
+vector crashed with the GIL too.
 """
 
 import os
@@ -182,9 +182,9 @@ ITERATED_EVIDENCE = "\n".join([
 
 
 # Two threads append to and clear one vector while the others iterate it,
-# or index and slice it. The items are too long to be kept inside the
-# string object, so a change frees memory a reader may still use. It
-# needs no data file.
+# index and slice it, or assign it into another vector. The items are
+# too long to be kept inside the string object, so a change frees memory
+# a reader may still use. It needs no data file.
 CHANGED_VECTOR = "\n".join([
     "import sys, threading, time",
     "from fiftyone_ipintelligence_onpremise"
@@ -220,10 +220,107 @@ CHANGED_VECTOR = "\n".join([
     "            vector[:5]",
     "    except Exception as error:",
     "        errors.append(error)",
+    "def assign():",
+    "    mine = VectorStringSwig()",
+    "    try:",
+    "        while time.time() < stop:",
+    "            mine[0:len(mine)] = vector",
+    "            mine.__setslice__(0, 3, vector)",
+    "            VectorStringSwig(vector)",
+    "    except Exception as error:",
+    "        errors.append(error)",
     "threads = [threading.Thread(target=change, args=(seed,))",
     "           for seed in range(2)]",
     "threads += [threading.Thread(target=read)",
-    "            for read in (iterate, index) * %d]" % (THREADS // 2 - 1),
+    "            for read in (iterate, index, assign) * 2]",
+    "for thread in threads:",
+    "    thread.start()",
+    "for thread in threads:",
+    "    thread.join()",
+    "if errors:",
+    "    sys.exit(repr(errors))",
+    "print('done')",
+])
+
+# Two threads change a vector while four assign it into a slice of
+# their own vectors. It needs no data file.
+ASSIGNED_VECTOR = "\n".join([
+    "import sys, threading, time",
+    "from fiftyone_ipintelligence_onpremise"
+    ".IpIntelligenceEngineModule import VectorStringSwig",
+    "vector = VectorStringSwig(['item %d ' % i * 6 for i in range(50)])",
+    "stop = time.time() + %d" % SECONDS,
+    "errors = []",
+    "def change(seed):",
+    "    i = seed",
+    "    try:",
+    "        while time.time() < stop:",
+    "            vector.append('value %d ' % i * 6)",
+    "            if len(vector) > 200:",
+    "                vector.clear()",
+    "            i += 1",
+    "    except Exception as error:",
+    "        errors.append(error)",
+    "def assign():",
+    "    mine = VectorStringSwig(['a', 'b', 'c'])",
+    "    try:",
+    "        while time.time() < stop:",
+    "            mine.__setslice__(0, 3, vector)",
+    "            mine[0:3] = vector",
+    "    except Exception as error:",
+    "        errors.append(error)",
+    "threads = [threading.Thread(target=change, args=(seed,))",
+    "           for seed in range(2)]",
+    "threads += [threading.Thread(target=assign) for _ in range(4)]",
+    "for thread in threads:",
+    "    thread.start()",
+    "for thread in threads:",
+    "    thread.join()",
+    "if errors:",
+    "    sys.exit(repr(errors))",
+    "print('done')",
+])
+
+
+# Two threads change a vector of names while others pass it to a
+# configuration and to required properties, and others read the
+# configuration's vectors back. It needs no data file.
+CHANGED_CONFIG = "\n".join([
+    "import sys, threading, time",
+    "from fiftyone_ipintelligence_onpremise"
+    ".IpIntelligenceEngineModule import \\",
+    "    VectorStringSwig, RequiredPropertiesConfigSwig, ConfigIpiSwig",
+    "config = ConfigIpiSwig()",
+    "names = VectorStringSwig(['name %d ' % i * 6 for i in range(20)])",
+    "stop = time.time() + %d" % SECONDS,
+    "errors = []",
+    "def change(seed):",
+    "    i = seed",
+    "    try:",
+    "        while time.time() < stop:",
+    "            names.append('value %d ' % i * 6)",
+    "            if len(names) > 60:",
+    "                names.clear()",
+    "            i += 1",
+    "    except Exception as error:",
+    "        errors.append(error)",
+    "def give():",
+    "    try:",
+    "        while time.time() < stop:",
+    "            config.setTempDirectories(names)",
+    "            RequiredPropertiesConfigSwig(names)",
+    "    except Exception as error:",
+    "        errors.append(error)",
+    "def read():",
+    "    try:",
+    "        while time.time() < stop:",
+    "            list(config.getTempDirectories())",
+    "    except Exception as error:",
+    "        errors.append(error)",
+    "threads = [threading.Thread(target=change, args=(seed,))",
+    "           for seed in range(2)]",
+    "threads += [threading.Thread(target=work)",
+    "            for work in (give, read) * 3]",
     "for thread in threads:",
     "    thread.start()",
     "for thread in threads:",
@@ -277,6 +374,12 @@ class ThreadsIterateNativeEvidenceTests(unittest.TestCase):
 
     def test_threads_use_a_vector_others_change(self):
         self.run_on_this_build(CHANGED_VECTOR)
+
+    def test_threads_assign_a_vector_others_change(self):
+        self.run_on_this_build(ASSIGNED_VECTOR)
+
+    def test_threads_configure_with_a_vector_others_change(self):
+        self.run_on_this_build(CHANGED_CONFIG)
 
 
 if __name__ == "__main__":
