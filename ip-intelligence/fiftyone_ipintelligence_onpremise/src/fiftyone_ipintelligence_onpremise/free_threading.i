@@ -342,6 +342,21 @@ FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::count), swig_obj[0])
             val._fiftyone_owner = self
 %}
 
+/* A weighted list's items are returned as copies that the caller owns.
+ * SWIG returned a reference into the list, which a later change to the
+ * list could free while the caller still held the item. */
+%define FIFTYONE_COPIED_ITEM(T)
+%typemap(out) const WeightedValue< T > & {
+  $result = SWIG_NewPointerObj(new WeightedValue< T >(*$1),
+    $descriptor(WeightedValue< T > *), SWIG_POINTER_OWN);
+}
+%enddef
+FIFTYONE_COPIED_ITEM(std::string)
+FIFTYONE_COPIED_ITEM(std::vector<uint8_t>)
+FIFTYONE_COPIED_ITEM(bool)
+FIFTYONE_COPIED_ITEM(int)
+FIFTYONE_COPIED_ITEM(double)
+
 /* The configuration's getters return objects that belong to it. Each
  * keeps the Python object of the configuration it came from. */
 %pythonappend ConfigIpi::getComponents %{
