@@ -23,12 +23,14 @@
 """
 The iterators of a native evidence object, and of the module's vectors,
 on one thread. incr, decr, advance, +=, and -= return the iterator they
-were called on, so a call on a temporary iterator, or a held iterator
-moved with += or -=, still reads the right item after the temporary is
-gone. Each check runs in a new interpreter, so a crash fails the test
-rather than ending the test run.
+were called on, so a call on a temporary iterator, or an iterator moved
+under another name, still reads the right item after the temporary or
+the other name is gone. The calls that return an iterator holding no
+reference to its container are not wrapped. Each check runs in a new
+interpreter, so a crash fails the test rather than ending the test run.
 """
 
+import os
 import subprocess
 import sys
 import unittest
@@ -61,25 +63,82 @@ CHECK = "\n".join([
     "held = evidence.key_iterator()",
     "seen.append(held.incr() is held and held.decr() is held",
     "            and held.advance(1) is held)",
+    "other = held",
+    "other += 1",
+    "seen.append(other is held)",
+    "other -= 1",
+    "seen.append(other is held)",
+    "del other",
+    "seen.append(settle(held).value())",
+    "held = evidence.key_iterator()",
+    "held.incr()",
+    "other = held.__iadd__(1)",
+    "del other",
+    "seen.append(settle(held).value())",
     "seen.append(settle(vector.iterator().incr()).value())",
     "held = vector.iterator()",
     "held += 2",
     "seen.append(settle(held).value())",
+    "held = vector.iterator()",
+    "other = held",
+    "other += 1",
+    "del other",
+    "seen.append(settle(held).value())",
     "print(seen)",
 ])
 
+MODULE = ('devicedetection', 'DeviceDetectionHashEngineModule')
+
 EXPECTED = ("['header.b', 'header.b', 'header.c', 'header.b', 'header.b', "
-            "True, 'y', 'z']")
+            "True, True, True, 'header.b', 'header.c', 'y', 'z', 'y']")
+
+# The calls that are not wrapped, on each container type of the module,
+# and erasing a map's item by key, which is.
+NOT_WRAPPED = "\n".join([
+    "import fiftyone_%s_onpremise.%s as module",
+    "found = []",
+    "for name in dir(module):",
+    "    kind = getattr(module, name)",
+    "    if not isinstance(kind, type) or not hasattr(kind, '__len__'):",
+    "        continue",
+    "    for call in ('begin', 'end', 'rbegin', 'rend', 'find',",
+    "                 'lower_bound', 'upper_bound', 'insert'):",
+    "        if hasattr(kind, call):",
+    "            found.append(name + '.' + call)",
+    "    if (hasattr(kind, 'erase')",
+    "            and not issubclass(kind, module.MapStringStringSwig)):",
+    "        found.append(name + '.erase')",
+    "if hasattr(module.SwigPyIterator, 'distance'):",
+    "    found.append('SwigPyIterator.distance')",
+    "evidence = module.MapStringStringSwig()",
+    "evidence['header.a'] = 'value'",
+    "evidence['header.b'] = 'value'",
+    "evidence.erase('header.a')",
+    "try:",
+    "    evidence.erase(evidence.iterator())",
+    "    found.append('MapStringStringSwig.erase(iterator)')",
+    "except TypeError:",
+    "    pass",
+    "print(found, list(evidence))",
+]) % MODULE
 
 
 class NativeIteratorsTests(unittest.TestCase):
 
-    def test_moved_iterators_read_the_right_item(self):
+    def run_check(self, check):
+        env = dict(os.environ)
+        env.pop("PYTHON_GIL", None)
         result = subprocess.run(
-            [sys.executable, "-c", CHECK],
-            capture_output=True, text=True, timeout=300)
+            [sys.executable, "-c", check],
+            env=env, capture_output=True, text=True, timeout=300)
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
-        self.assertEqual(EXPECTED, result.stdout.strip())
+        return result.stdout.strip()
+
+    def test_moved_iterators_read_the_right_item(self):
+        self.assertEqual(EXPECTED, self.run_check(CHECK))
+
+    def test_iterators_into_a_container_are_not_wrapped(self):
+        self.assertEqual("[] ['header.b']", self.run_check(NOT_WRAPPED))
 
 
 if __name__ == "__main__":
