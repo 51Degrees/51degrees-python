@@ -8404,106 +8404,6 @@ fail:
 }
 
 
-SWIGINTERN PyObject *_wrap_MapStringStringSwig_begin(PyObject *self, PyObject *args) {
-  PyObject *resultobj = 0;
-  std::map< std::string,std::string > *arg1 = 0 ;
-  void *argp1 = 0 ;
-  int res1 = 0 ;
-  PyObject *swig_obj[1] ;
-  std::map< std::string,std::string >::iterator result;
-  
-  (void)self;
-  if (!args) SWIG_fail;
-  swig_obj[0] = args;
-  res1 = SWIG_ConvertPtr(swig_obj[0], &argp1,SWIGTYPE_p_std__mapT_std__string_std__string_t, 0 |  0 );
-  if (!SWIG_IsOK(res1)) {
-    SWIG_exception_fail(SWIG_ArgError(res1), "in method '" "MapStringStringSwig_begin" "', argument " "1"" of type '" "std::map< std::string,std::string > *""'"); 
-  }
-  arg1 = reinterpret_cast< std::map< std::string,std::string > * >(argp1);
-  result = (arg1)->begin();
-  resultobj = SWIG_NewPointerObj(swig::make_output_iterator(static_cast< const std::map< std::string,std::string >::iterator & >(result)),
-    swig::SwigPyIterator::descriptor(),SWIG_POINTER_OWN);
-  return resultobj;
-fail:
-  return NULL;
-}
-
-
-SWIGINTERN PyObject *_wrap_MapStringStringSwig_end(PyObject *self, PyObject *args) {
-  PyObject *resultobj = 0;
-  std::map< std::string,std::string > *arg1 = 0 ;
-  void *argp1 = 0 ;
-  int res1 = 0 ;
-  PyObject *swig_obj[1] ;
-  std::map< std::string,std::string >::iterator result;
-  
-  (void)self;
-  if (!args) SWIG_fail;
-  swig_obj[0] = args;
-  res1 = SWIG_ConvertPtr(swig_obj[0], &argp1,SWIGTYPE_p_std__mapT_std__string_std__string_t, 0 |  0 );
-  if (!SWIG_IsOK(res1)) {
-    SWIG_exception_fail(SWIG_ArgError(res1), "in method '" "MapStringStringSwig_end" "', argument " "1"" of type '" "std::map< std::string,std::string > *""'"); 
-  }
-  arg1 = reinterpret_cast< std::map< std::string,std::string > * >(argp1);
-  result = (arg1)->end();
-  resultobj = SWIG_NewPointerObj(swig::make_output_iterator(static_cast< const std::map< std::string,std::string >::iterator & >(result)),
-    swig::SwigPyIterator::descriptor(),SWIG_POINTER_OWN);
-  return resultobj;
-fail:
-  return NULL;
-}
-
-
-SWIGINTERN PyObject *_wrap_MapStringStringSwig_rbegin(PyObject *self, PyObject *args) {
-  PyObject *resultobj = 0;
-  std::map< std::string,std::string > *arg1 = 0 ;
-  void *argp1 = 0 ;
-  int res1 = 0 ;
-  PyObject *swig_obj[1] ;
-  std::map< std::string,std::string >::reverse_iterator result;
-  
-  (void)self;
-  if (!args) SWIG_fail;
-  swig_obj[0] = args;
-  res1 = SWIG_ConvertPtr(swig_obj[0], &argp1,SWIGTYPE_p_std__mapT_std__string_std__string_t, 0 |  0 );
-  if (!SWIG_IsOK(res1)) {
-    SWIG_exception_fail(SWIG_ArgError(res1), "in method '" "MapStringStringSwig_rbegin" "', argument " "1"" of type '" "std::map< std::string,std::string > *""'"); 
-  }
-  arg1 = reinterpret_cast< std::map< std::string,std::string > * >(argp1);
-  result = (arg1)->rbegin();
-  resultobj = SWIG_NewPointerObj(swig::make_output_iterator(static_cast< const std::map< std::string,std::string >::reverse_iterator & >(result)),
-    swig::SwigPyIterator::descriptor(),SWIG_POINTER_OWN);
-  return resultobj;
-fail:
-  return NULL;
-}
-
-
-SWIGINTERN PyObject *_wrap_MapStringStringSwig_rend(PyObject *self, PyObject *args) {
-  PyObject *resultobj = 0;
-  std::map< std::string,std::string > *arg1 = 0 ;
-  void *argp1 = 0 ;
-  int res1 = 0 ;
-  PyObject *swig_obj[1] ;
-  std::map< std::string,std::string >::reverse_iterator result;
-  
-  (void)self;
-  if (!args) SWIG_fail;
-  swig_obj[0] = args;
-  res1 = SWIG_ConvertPtr(swig_obj[0], &argp1,SWIGTYPE_p_std__mapT_std__string_std__string_t, 0 |  0 );
-  if (!SWIG_IsOK(res1)) {
-    SWIG_exception_fail(SWIG_ArgError(res1), "in method '" "MapStringStringSwig_rend" "', argument " "1"" of type '" "std::map< std::string,std::string > *""'"); 
-  }
-  arg1 = reinterpret_cast< std::map< std::string,std::string > * >(argp1);
-  result = (arg1)->rend();
-  resultobj = SWIG_NewPointerObj(swig::make_output_iterator(static_cast< const std::map< std::string,std::string >::reverse_iterator & >(result)),
-    swig::SwigPyIterator::descriptor(),SWIG_POINTER_OWN);
-  return resultobj;
-fail:
-  return NULL;
-}
-
-
 SWIGINTERN PyObject *_wrap_MapStringStringSwig_clear(PyObject *self, PyObject *args) {
   PyObject *resultobj = 0;
   std::map< std::string,std::string > *arg1 = 0 ;
@@ -8908,123 +8808,6 @@ fail:
     "    std::map< std::string,std::string >::erase(std::map< std::string,std::string >::iterator)\n"
     "    std::map< std::string,std::string >::erase(std::map< std::string,std::string >::iterator,std::map< std::string,std::string >::iterator)\n");
   return 0;
-}
-
-
-SWIGINTERN PyObject *_wrap_MapStringStringSwig_find(PyObject *self, PyObject *args) {
-  PyObject *resultobj = 0;
-  std::map< std::string,std::string > *arg1 = 0 ;
-  std::map< std::string,std::string >::key_type *arg2 = 0 ;
-  void *argp1 = 0 ;
-  int res1 = 0 ;
-  int res2 = SWIG_OLDOBJ ;
-  PyObject *swig_obj[2] ;
-  std::map< std::string,std::string >::iterator result;
-  
-  (void)self;
-  if (!SWIG_Python_UnpackTuple(args, "MapStringStringSwig_find", 2, 2, swig_obj)) SWIG_fail;
-  res1 = SWIG_ConvertPtr(swig_obj[0], &argp1,SWIGTYPE_p_std__mapT_std__string_std__string_t, 0 |  0 );
-  if (!SWIG_IsOK(res1)) {
-    SWIG_exception_fail(SWIG_ArgError(res1), "in method '" "MapStringStringSwig_find" "', argument " "1"" of type '" "std::map< std::string,std::string > *""'"); 
-  }
-  arg1 = reinterpret_cast< std::map< std::string,std::string > * >(argp1);
-  {
-    std::string *ptr = (std::string *)0;
-    res2 = SWIG_AsPtr_std_string(swig_obj[1], &ptr);
-    if (!SWIG_IsOK(res2)) {
-      SWIG_exception_fail(SWIG_ArgError(res2), "in method '" "MapStringStringSwig_find" "', argument " "2"" of type '" "std::map< std::string,std::string >::key_type const &""'"); 
-    }
-    if (!ptr) {
-      SWIG_exception_fail(SWIG_NullReferenceError, "invalid null reference " "in method '" "MapStringStringSwig_find" "', argument " "2"" of type '" "std::map< std::string,std::string >::key_type const &""'"); 
-    }
-    arg2 = ptr;
-  }
-  result = (arg1)->find((std::map< std::string,std::string >::key_type const &)*arg2);
-  resultobj = SWIG_NewPointerObj(swig::make_output_iterator(static_cast< const std::map< std::string,std::string >::iterator & >(result)),
-    swig::SwigPyIterator::descriptor(),SWIG_POINTER_OWN);
-  if (SWIG_IsNewObj(res2)) delete arg2;
-  return resultobj;
-fail:
-  if (SWIG_IsNewObj(res2)) delete arg2;
-  return NULL;
-}
-
-
-SWIGINTERN PyObject *_wrap_MapStringStringSwig_lower_bound(PyObject *self, PyObject *args) {
-  PyObject *resultobj = 0;
-  std::map< std::string,std::string > *arg1 = 0 ;
-  std::map< std::string,std::string >::key_type *arg2 = 0 ;
-  void *argp1 = 0 ;
-  int res1 = 0 ;
-  int res2 = SWIG_OLDOBJ ;
-  PyObject *swig_obj[2] ;
-  std::map< std::string,std::string >::iterator result;
-  
-  (void)self;
-  if (!SWIG_Python_UnpackTuple(args, "MapStringStringSwig_lower_bound", 2, 2, swig_obj)) SWIG_fail;
-  res1 = SWIG_ConvertPtr(swig_obj[0], &argp1,SWIGTYPE_p_std__mapT_std__string_std__string_t, 0 |  0 );
-  if (!SWIG_IsOK(res1)) {
-    SWIG_exception_fail(SWIG_ArgError(res1), "in method '" "MapStringStringSwig_lower_bound" "', argument " "1"" of type '" "std::map< std::string,std::string > *""'"); 
-  }
-  arg1 = reinterpret_cast< std::map< std::string,std::string > * >(argp1);
-  {
-    std::string *ptr = (std::string *)0;
-    res2 = SWIG_AsPtr_std_string(swig_obj[1], &ptr);
-    if (!SWIG_IsOK(res2)) {
-      SWIG_exception_fail(SWIG_ArgError(res2), "in method '" "MapStringStringSwig_lower_bound" "', argument " "2"" of type '" "std::map< std::string,std::string >::key_type const &""'"); 
-    }
-    if (!ptr) {
-      SWIG_exception_fail(SWIG_NullReferenceError, "invalid null reference " "in method '" "MapStringStringSwig_lower_bound" "', argument " "2"" of type '" "std::map< std::string,std::string >::key_type const &""'"); 
-    }
-    arg2 = ptr;
-  }
-  result = (arg1)->lower_bound((std::map< std::string,std::string >::key_type const &)*arg2);
-  resultobj = SWIG_NewPointerObj(swig::make_output_iterator(static_cast< const std::map< std::string,std::string >::iterator & >(result)),
-    swig::SwigPyIterator::descriptor(),SWIG_POINTER_OWN);
-  if (SWIG_IsNewObj(res2)) delete arg2;
-  return resultobj;
-fail:
-  if (SWIG_IsNewObj(res2)) delete arg2;
-  return NULL;
-}
-
-
-SWIGINTERN PyObject *_wrap_MapStringStringSwig_upper_bound(PyObject *self, PyObject *args) {
-  PyObject *resultobj = 0;
-  std::map< std::string,std::string > *arg1 = 0 ;
-  std::map< std::string,std::string >::key_type *arg2 = 0 ;
-  void *argp1 = 0 ;
-  int res1 = 0 ;
-  int res2 = SWIG_OLDOBJ ;
-  PyObject *swig_obj[2] ;
-  std::map< std::string,std::string >::iterator result;
-  
-  (void)self;
-  if (!SWIG_Python_UnpackTuple(args, "MapStringStringSwig_upper_bound", 2, 2, swig_obj)) SWIG_fail;
-  res1 = SWIG_ConvertPtr(swig_obj[0], &argp1,SWIGTYPE_p_std__mapT_std__string_std__string_t, 0 |  0 );
-  if (!SWIG_IsOK(res1)) {
-    SWIG_exception_fail(SWIG_ArgError(res1), "in method '" "MapStringStringSwig_upper_bound" "', argument " "1"" of type '" "std::map< std::string,std::string > *""'"); 
-  }
-  arg1 = reinterpret_cast< std::map< std::string,std::string > * >(argp1);
-  {
-    std::string *ptr = (std::string *)0;
-    res2 = SWIG_AsPtr_std_string(swig_obj[1], &ptr);
-    if (!SWIG_IsOK(res2)) {
-      SWIG_exception_fail(SWIG_ArgError(res2), "in method '" "MapStringStringSwig_upper_bound" "', argument " "2"" of type '" "std::map< std::string,std::string >::key_type const &""'"); 
-    }
-    if (!ptr) {
-      SWIG_exception_fail(SWIG_NullReferenceError, "invalid null reference " "in method '" "MapStringStringSwig_upper_bound" "', argument " "2"" of type '" "std::map< std::string,std::string >::key_type const &""'"); 
-    }
-    arg2 = ptr;
-  }
-  result = (arg1)->upper_bound((std::map< std::string,std::string >::key_type const &)*arg2);
-  resultobj = SWIG_NewPointerObj(swig::make_output_iterator(static_cast< const std::map< std::string,std::string >::iterator & >(result)),
-    swig::SwigPyIterator::descriptor(),SWIG_POINTER_OWN);
-  if (SWIG_IsNewObj(res2)) delete arg2;
-  return resultobj;
-fail:
-  if (SWIG_IsNewObj(res2)) delete arg2;
-  return NULL;
 }
 
 
@@ -31957,17 +31740,10 @@ static PyMethodDef SwigMethods[] = {
 	 { "MapStringStringSwig_empty", _wrap_MapStringStringSwig_empty, METH_O, NULL},
 	 { "MapStringStringSwig_size", _wrap_MapStringStringSwig_size, METH_O, NULL},
 	 { "MapStringStringSwig_swap", _wrap_MapStringStringSwig_swap, METH_VARARGS, NULL},
-	 { "MapStringStringSwig_begin", _wrap_MapStringStringSwig_begin, METH_O, NULL},
-	 { "MapStringStringSwig_end", _wrap_MapStringStringSwig_end, METH_O, NULL},
-	 { "MapStringStringSwig_rbegin", _wrap_MapStringStringSwig_rbegin, METH_O, NULL},
-	 { "MapStringStringSwig_rend", _wrap_MapStringStringSwig_rend, METH_O, NULL},
 	 { "MapStringStringSwig_clear", _wrap_MapStringStringSwig_clear, METH_O, NULL},
 	 { "MapStringStringSwig_get_allocator", _wrap_MapStringStringSwig_get_allocator, METH_O, NULL},
 	 { "MapStringStringSwig_count", _wrap_MapStringStringSwig_count, METH_VARARGS, NULL},
 	 { "MapStringStringSwig_erase", _wrap_MapStringStringSwig_erase, METH_VARARGS, NULL},
-	 { "MapStringStringSwig_find", _wrap_MapStringStringSwig_find, METH_VARARGS, NULL},
-	 { "MapStringStringSwig_lower_bound", _wrap_MapStringStringSwig_lower_bound, METH_VARARGS, NULL},
-	 { "MapStringStringSwig_upper_bound", _wrap_MapStringStringSwig_upper_bound, METH_VARARGS, NULL},
 	 { "delete_MapStringStringSwig", _wrap_delete_MapStringStringSwig, METH_O, NULL},
 	 { "MapStringStringSwig_swigregister", MapStringStringSwig_swigregister, METH_O, NULL},
 	 { "MapStringStringSwig_swiginit", MapStringStringSwig_swiginit, METH_VARARGS, NULL},

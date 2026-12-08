@@ -38,13 +38,18 @@
  *   Getting an item copies the value while the map is locked, because the
  *   value is read after the call.
  * - Every call that reads a results object locks it.
- * No other call on a map is locked. Its iterators, find, lower_bound, and
- * upper_bound keep their place in the map between calls, so no lock for one
- * call covers them, and code that changes an evidence object on one thread
- * must not iterate it on another at the same time. Calls on different
- * objects never wait for each other, and the engine itself is not locked,
- * so lookups on different evidence run at once. Builds of Python with the
- * GIL need no lock, so there it does nothing. */
+ * - Iterating a string map, with a for loop, iter, iterkeys, itervalues,
+ *   iteritems, iterator, key_iterator, or value_iterator, iterates a copy
+ *   of the map taken by the locked copy constructor. The iterator keeps the
+ *   copy, so a change to the map on another thread cannot reach it.
+ * - A string map's begin, end, rbegin, rend, find, lower_bound, and
+ *   upper_bound are not wrapped. The iterators they return point into the
+ *   map between calls and hold no reference to it, so no lock can cover
+ *   them.
+ * No other call on a map is locked. Calls on different objects never wait
+ * for each other, and the engine itself is not locked, so lookups on
+ * different evidence run at once. Builds of Python with the GIL need no
+ * lock, so there it does nothing. */
 %{
 #ifdef Py_GIL_DISABLED
 /* Locks a Python object for the life of this value, unless it is null or a
@@ -246,6 +251,28 @@ FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::__nonzero__), swig_obj[
 FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::size), swig_obj[0])
 FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::empty), swig_obj[0])
 FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::count), swig_obj[0])
+
+/* Each way of iterating a string map iterates a copy of it. The copy is
+ * taken by the locked copy constructor and is the sequence the iterator
+ * keeps. */
+%pythonprepend std::map<std::string, std::string>::iterator %{
+        self = MapStringStringSwig(self)
+%}
+%pythonprepend std::map<std::string, std::string>::key_iterator %{
+        self = MapStringStringSwig(self)
+%}
+%pythonprepend std::map<std::string, std::string>::value_iterator %{
+        self = MapStringStringSwig(self)
+%}
+
+/* The calls that return an iterator into the map itself are not wrapped. */
+%ignore std::map<std::string, std::string>::begin;
+%ignore std::map<std::string, std::string>::end;
+%ignore std::map<std::string, std::string>::rbegin;
+%ignore std::map<std::string, std::string>::rend;
+%ignore std::map<std::string, std::string>::find;
+%ignore std::map<std::string, std::string>::lower_bound;
+%ignore std::map<std::string, std::string>::upper_bound;
 
 /* Every read of a results object locks it. */
 %define FIFTYONE_LOCKED_RESULTS(class)
