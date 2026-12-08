@@ -70,10 +70,22 @@ class SwigPyIterator(object):
         return _DeviceDetectionHashEngineModule.SwigPyIterator_value(self)
 
     def incr(self, n=1):
-        return _DeviceDetectionHashEngineModule.SwigPyIterator_incr(self, n)
+        val = _DeviceDetectionHashEngineModule.SwigPyIterator_incr(self, n)
+
+        val = self
+
+
+        return val
+
 
     def decr(self, n=1):
-        return _DeviceDetectionHashEngineModule.SwigPyIterator_decr(self, n)
+        val = _DeviceDetectionHashEngineModule.SwigPyIterator_decr(self, n)
+
+        val = self
+
+
+        return val
+
 
     def equal(self, x):
         return _DeviceDetectionHashEngineModule.SwigPyIterator_equal(self, x)
@@ -91,7 +103,13 @@ class SwigPyIterator(object):
         return _DeviceDetectionHashEngineModule.SwigPyIterator_previous(self)
 
     def advance(self, n):
-        return _DeviceDetectionHashEngineModule.SwigPyIterator_advance(self, n)
+        val = _DeviceDetectionHashEngineModule.SwigPyIterator_advance(self, n)
+
+        val = self
+
+
+        return val
+
 
     def __eq__(self, x):
         return _DeviceDetectionHashEngineModule.SwigPyIterator___eq__(self, x)
