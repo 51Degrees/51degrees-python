@@ -332,6 +332,18 @@ FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::count), swig_obj[0])
 %ignore std::map<std::string, std::string>::erase(iterator);
 %ignore std::map<std::string, std::string>::erase(iterator, iterator);
 
+/* getMetaData and getKeys return objects that belong to the engine.
+ * Each keeps the Python object of the engine it came from, so the
+ * engine outlives them. */
+%pythonappend EngineBase::getMetaData %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+%pythonappend EngineBase::getKeys %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+
 /* Every read of a results object locks it. */
 %define FIFTYONE_LOCKED_RESULTS(class)
 FIFTYONE_LOCKED(class::containsProperty, swig_obj[0])

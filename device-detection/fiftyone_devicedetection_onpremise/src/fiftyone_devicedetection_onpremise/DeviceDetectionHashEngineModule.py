@@ -838,7 +838,14 @@ class EngineBaseSwig(object):
         return _DeviceDetectionHashEngineModule.EngineBaseSwig_setDataUpdateUrl(self, updateUrl)
 
     def getMetaData(self):
-        return _DeviceDetectionHashEngineModule.EngineBaseSwig_getMetaData(self)
+        val = _DeviceDetectionHashEngineModule.EngineBaseSwig_getMetaData(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getAutomaticUpdatesEnabled(self):
         return _DeviceDetectionHashEngineModule.EngineBaseSwig_getAutomaticUpdatesEnabled(self)
@@ -877,7 +884,14 @@ class EngineBaseSwig(object):
         return _DeviceDetectionHashEngineModule.EngineBaseSwig_getType(self)
 
     def getKeys(self):
-        return _DeviceDetectionHashEngineModule.EngineBaseSwig_getKeys(self)
+        val = _DeviceDetectionHashEngineModule.EngineBaseSwig_getKeys(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getRequiredProperties(self):
         return _DeviceDetectionHashEngineModule.EngineBaseSwig_getRequiredProperties(self)
