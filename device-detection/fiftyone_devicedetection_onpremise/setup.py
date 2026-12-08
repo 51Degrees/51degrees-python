@@ -162,7 +162,11 @@ def stage_native_source():
 
 stage_native_source()
 
-define_macros = []
+# The native module declares that it runs without the global interpreter lock
+# on free-threaded builds of Python, as SWIG's wrapper does when this is
+# defined. Every native object a call changes is locked for that call (see
+# free_threading.i).
+define_macros = [('SWIGPYTHON_NOGIL', None)]
 extra_compile_args = []
 extra_link_args = []
 # Extra compilation flags for C library
