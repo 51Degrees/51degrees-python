@@ -75,9 +75,6 @@ class SwigPyIterator(object):
     def decr(self, n=1):
         return _DeviceDetectionHashEngineModule.SwigPyIterator_decr(self, n)
 
-    def distance(self, x):
-        return _DeviceDetectionHashEngineModule.SwigPyIterator_distance(self, x)
-
     def equal(self, x):
         return _DeviceDetectionHashEngineModule.SwigPyIterator_equal(self, x)
 
@@ -111,8 +108,8 @@ class SwigPyIterator(object):
     def __add__(self, n):
         return _DeviceDetectionHashEngineModule.SwigPyIterator___add__(self, n)
 
-    def __sub__(self, *args):
-        return _DeviceDetectionHashEngineModule.SwigPyIterator___sub__(self, *args)
+    def __sub__(self, n):
+        return _DeviceDetectionHashEngineModule.SwigPyIterator___sub__(self, n)
     def __iter__(self):
         return self
 

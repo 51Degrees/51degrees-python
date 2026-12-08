@@ -47,6 +47,9 @@
  *   upper_bound are not wrapped. The iterators they return point into
  *   the map between calls and hold no reference to it, so no lock can
  *   cover them.
+ * - An iterator's distance to another iterator, and subtracting one
+ *   iterator from another, are not wrapped. Two iterators of one map
+ *   walk two copies, and walking from one copy to the other never ends.
  * No other call on a map is locked. Calls on different objects never
  * wait for each other, and the engine itself is not locked, so lookups
  * on different evidence run at once. Builds of Python with the GIL need
@@ -275,6 +278,12 @@ FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::count), swig_obj[0])
 %ignore std::map<std::string, std::string>::find;
 %ignore std::map<std::string, std::string>::lower_bound;
 %ignore std::map<std::string, std::string>::upper_bound;
+
+/* Nor are the distance between two iterators and the difference of two
+ * iterators, which never return for iterators of two different maps or
+ * two copies. Subtracting a number from an iterator is kept. */
+%ignore swig::SwigPyIterator::distance(const SwigPyIterator &) const;
+%ignore swig::SwigPyIterator::operator-(const SwigPyIterator &) const;
 
 /* Every read of a results object locks it. */
 %define FIFTYONE_LOCKED_RESULTS(class)
