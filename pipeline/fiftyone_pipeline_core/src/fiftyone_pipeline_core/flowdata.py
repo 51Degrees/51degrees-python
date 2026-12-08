@@ -20,7 +20,7 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
-from .elementdata import ElementData, _FlowDataDict
+from .elementdata import ElementData, _FlowDataDict, _own_attribute
 from .evidence import Evidence
 from .flowerror import FlowError
 from .messages import Messages
@@ -102,7 +102,7 @@ class ElementDataView(MutableMapping):
     def _finished(self):
         # Read from the FlowData's own fields, because FlowData treats an
         # attribute it does not have as the key of Element Data.
-        return self._flowdata.__dict__.get("processed")
+        return _own_attribute(self._flowdata, "processed")
 
     def __setitem__(self, key, element_data):
         if self._finished():
@@ -165,7 +165,7 @@ def _give_back(element_data):
     # that element keeps one. An element that is not a FlowElement has no
     # get_element_data_pool and keeps no pool.
     if isinstance(element_data, ElementData):
-        flow_element = element_data.__dict__.get("flow_element")
+        flow_element = _own_attribute(element_data, "flow_element")
         get_pool = getattr(flow_element, "get_element_data_pool", None)
         pool = get_pool() if callable(get_pool) else None
         if pool is not None:
@@ -235,7 +235,7 @@ class FlowData:
         if name in _GIVEN:
             # Read from the instance's own fields, because a missing
             # attribute is treated as the key of ElementData.
-            if self.__dict__.get("processed"):
+            if _own_attribute(self, "processed"):
                 raise Exception(Messages.FLOW_DATA_FINISHED.format(
                     _GIVEN[name]))
             # The ElementData goes to the data property as it was given,
@@ -475,8 +475,8 @@ class FlowData:
         @rtype: ElementDataView
         """
 
-        if self.__dict__.get("processed"):
-            view = self.__dict__.get("_finished_view")
+        if _own_attribute(self, "processed"):
+            view = _own_attribute(self, "_finished_view")
             if view is None:
                 view = ElementDataView(self, self._head)
                 self._finished_view = view

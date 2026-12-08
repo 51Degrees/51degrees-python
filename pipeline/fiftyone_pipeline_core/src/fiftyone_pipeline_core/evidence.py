@@ -20,7 +20,7 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
-from .elementdata import _FlowDataDict
+from .elementdata import _FlowDataDict, _own_attribute
 from .messages import Messages
 
 # The key the web integration gives the web request itself, which the usage
@@ -60,9 +60,9 @@ class Evidence:
         """
 
         if name in _VALUES:
-            flowdata = self.__dict__.get("flowdata")
-            if name in self.__dict__ and \
-                    getattr(flowdata, "__dict__", {}).get("processed"):
+            flowdata = _own_attribute(self, "flowdata")
+            if _own_attribute(self, name) is not None and \
+                    _own_attribute(flowdata, "processed"):
                 raise Exception(Messages.FLOW_DATA_FINISHED.format("Evidence"))
             value = _FlowDataDict(flowdata, "Evidence", value)
         object.__setattr__(self, name, value)
