@@ -34,8 +34,9 @@
 # The User-Agents are shared among threads, by default one for each
 # processor the process may run on, and every thread uses the one pipeline.
 # So there is one engine and one copy of the data file in memory, whatever
-# the number of threads. A detection holds Python's global interpreter lock,
-# so the threads take turns and more threads do not give more detections a
+# the number of threads. On a free-threaded build of Python the threads run
+# at the same time. With the global interpreter lock, as on the standard
+# builds, they take turns and more threads do not give more detections a
 # second. A Flow Data cannot be used by two threads at once, so each thread
 # creates its own for each User-Agent.
 #
