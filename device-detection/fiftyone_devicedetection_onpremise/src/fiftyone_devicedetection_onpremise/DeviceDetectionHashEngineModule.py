@@ -226,11 +226,11 @@ class MapStringStringSwig(object):
     def get_allocator(self):
         return _DeviceDetectionHashEngineModule.MapStringStringSwig_get_allocator(self)
 
+    def erase(self, x):
+        return _DeviceDetectionHashEngineModule.MapStringStringSwig_erase(self, x)
+
     def count(self, x):
         return _DeviceDetectionHashEngineModule.MapStringStringSwig_count(self, x)
-
-    def erase(self, *args):
-        return _DeviceDetectionHashEngineModule.MapStringStringSwig_erase(self, *args)
     __swig_destroy__ = _DeviceDetectionHashEngineModule.delete_MapStringStringSwig
 
 # Register MapStringStringSwig in _DeviceDetectionHashEngineModule:
@@ -286,18 +286,6 @@ class VectorStringSwig(object):
     def swap(self, v):
         return _DeviceDetectionHashEngineModule.VectorStringSwig_swap(self, v)
 
-    def begin(self):
-        return _DeviceDetectionHashEngineModule.VectorStringSwig_begin(self)
-
-    def end(self):
-        return _DeviceDetectionHashEngineModule.VectorStringSwig_end(self)
-
-    def rbegin(self):
-        return _DeviceDetectionHashEngineModule.VectorStringSwig_rbegin(self)
-
-    def rend(self):
-        return _DeviceDetectionHashEngineModule.VectorStringSwig_rend(self)
-
     def clear(self):
         return _DeviceDetectionHashEngineModule.VectorStringSwig_clear(self)
 
@@ -306,9 +294,6 @@ class VectorStringSwig(object):
 
     def pop_back(self):
         return _DeviceDetectionHashEngineModule.VectorStringSwig_pop_back(self)
-
-    def erase(self, *args):
-        return _DeviceDetectionHashEngineModule.VectorStringSwig_erase(self, *args)
 
     def __init__(self, *args):
         _DeviceDetectionHashEngineModule.VectorStringSwig_swiginit(self, _DeviceDetectionHashEngineModule.new_VectorStringSwig(*args))
@@ -327,9 +312,6 @@ class VectorStringSwig(object):
 
     def resize(self, *args):
         return _DeviceDetectionHashEngineModule.VectorStringSwig_resize(self, *args)
-
-    def insert(self, *args):
-        return _DeviceDetectionHashEngineModule.VectorStringSwig_insert(self, *args)
 
     def reserve(self, n):
         return _DeviceDetectionHashEngineModule.VectorStringSwig_reserve(self, n)
@@ -645,18 +627,6 @@ class UTF8StringSwig(object):
     def swap(self, v):
         return _DeviceDetectionHashEngineModule.UTF8StringSwig_swap(self, v)
 
-    def begin(self):
-        return _DeviceDetectionHashEngineModule.UTF8StringSwig_begin(self)
-
-    def end(self):
-        return _DeviceDetectionHashEngineModule.UTF8StringSwig_end(self)
-
-    def rbegin(self):
-        return _DeviceDetectionHashEngineModule.UTF8StringSwig_rbegin(self)
-
-    def rend(self):
-        return _DeviceDetectionHashEngineModule.UTF8StringSwig_rend(self)
-
     def clear(self):
         return _DeviceDetectionHashEngineModule.UTF8StringSwig_clear(self)
 
@@ -665,9 +635,6 @@ class UTF8StringSwig(object):
 
     def pop_back(self):
         return _DeviceDetectionHashEngineModule.UTF8StringSwig_pop_back(self)
-
-    def erase(self, *args):
-        return _DeviceDetectionHashEngineModule.UTF8StringSwig_erase(self, *args)
 
     def __init__(self, *args):
         _DeviceDetectionHashEngineModule.UTF8StringSwig_swiginit(self, _DeviceDetectionHashEngineModule.new_UTF8StringSwig(*args))
@@ -686,9 +653,6 @@ class UTF8StringSwig(object):
 
     def resize(self, *args):
         return _DeviceDetectionHashEngineModule.UTF8StringSwig_resize(self, *args)
-
-    def insert(self, *args):
-        return _DeviceDetectionHashEngineModule.UTF8StringSwig_insert(self, *args)
 
     def reserve(self, n):
         return _DeviceDetectionHashEngineModule.UTF8StringSwig_reserve(self, n)
@@ -1250,18 +1214,6 @@ class VectorUInt32Swig(object):
     def swap(self, v):
         return _DeviceDetectionHashEngineModule.VectorUInt32Swig_swap(self, v)
 
-    def begin(self):
-        return _DeviceDetectionHashEngineModule.VectorUInt32Swig_begin(self)
-
-    def end(self):
-        return _DeviceDetectionHashEngineModule.VectorUInt32Swig_end(self)
-
-    def rbegin(self):
-        return _DeviceDetectionHashEngineModule.VectorUInt32Swig_rbegin(self)
-
-    def rend(self):
-        return _DeviceDetectionHashEngineModule.VectorUInt32Swig_rend(self)
-
     def clear(self):
         return _DeviceDetectionHashEngineModule.VectorUInt32Swig_clear(self)
 
@@ -1270,9 +1222,6 @@ class VectorUInt32Swig(object):
 
     def pop_back(self):
         return _DeviceDetectionHashEngineModule.VectorUInt32Swig_pop_back(self)
-
-    def erase(self, *args):
-        return _DeviceDetectionHashEngineModule.VectorUInt32Swig_erase(self, *args)
 
     def __init__(self, *args):
         _DeviceDetectionHashEngineModule.VectorUInt32Swig_swiginit(self, _DeviceDetectionHashEngineModule.new_VectorUInt32Swig(*args))
@@ -1291,9 +1240,6 @@ class VectorUInt32Swig(object):
 
     def resize(self, *args):
         return _DeviceDetectionHashEngineModule.VectorUInt32Swig_resize(self, *args)
-
-    def insert(self, *args):
-        return _DeviceDetectionHashEngineModule.VectorUInt32Swig_insert(self, *args)
 
     def reserve(self, n):
         return _DeviceDetectionHashEngineModule.VectorUInt32Swig_reserve(self, n)
