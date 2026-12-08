@@ -15,12 +15,16 @@ if (!$RunPerformance) {
 # The benchmarks measure on the Enterprise data file, the one customers run.
 # fetch-assets.ps1 fetches it from common-ci's shared copy under its own name,
 # along with the evidence, so either one missing is an error, not a reason to
-# skip. The Enterprise file has RegisteredCountry, the property the benchmarks
-# read, so each lookup returns a value.
+# skip. The Enterprise file has RegisteredName, the property the console
+# benchmark reads, so each lookup returns a value.
 $dataFileName = '51Degrees-EnterpriseIpiV41.ipi'
 $evidenceFileName = 'ip-intelligence-evidence.yml'
 # The tier the loaded data set must report, being the Enterprise data file.
 $allowedTier = 'IPIV4Enterprise'
+# The threads the console benchmark shares the records among, the number the
+# .NET and Java performance benchmarks use. It is the benchmark's default
+# too, and is passed so that the log shows it.
+$threads = 4
 foreach ($file in $dataFileName, $evidenceFileName) {
     if (!(Test-Path "assets/$file")) {
         throw "$file is not in the assets, so the performance tests cannot run"
@@ -41,8 +45,8 @@ try {
     # The benchmark reads the tier from the data set it loaded and fails,
     # measuring nothing, unless it is this one, whatever the file is called.
     # Only its figures are published.
-    Write-Output "Running Console performance tests on $dataFileName"
-    python fiftyone_ipintelligence_examples/src/fiftyone_ipintelligence_examples/onpremise/performance_console.py --data_file "$assets/$dataFileName" --evidence_file "$assets/$evidenceFileName" --allowed_tiers $allowedTier --json_output $pwd/summary.json || $(throw "performance tests failed with $LASTEXITCODE")
+    Write-Output "Running Console performance tests on $dataFileName with $threads threads"
+    python fiftyone_ipintelligence_examples/src/fiftyone_ipintelligence_examples/onpremise/performance_console.py --data_file "$assets/$dataFileName" --evidence_file "$assets/$evidenceFileName" --allowed_tiers $allowedTier --threads $threads --json_output $pwd/summary.json || $(throw "performance tests failed with $LASTEXITCODE")
 
     # The root step puts every product's figures in the one summary of the
     # configuration, and Device Detection measures the same things, so these

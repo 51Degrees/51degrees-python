@@ -23,6 +23,10 @@ $evidenceFileName = '20000 Evidence Records.yml'
 # The tiers the loaded data set may report, being the paid Device Detection
 # data files.
 $allowedTiers = 'TAC,Enterprise'
+# The threads the console benchmark shares the records among, the number the
+# .NET and Java performance benchmarks use. It is the benchmark's default
+# too, and is passed so that the log shows it.
+$threads = 4
 foreach ($file in $dataFileName, $evidenceFileName) {
     if (!(Test-Path "assets/$file")) {
         throw "$file is not in the assets, so the performance tests cannot run"
@@ -44,8 +48,8 @@ try {
     # The benchmark reads the tier from the data set it loaded and fails,
     # measuring nothing, unless it is one of these, whatever the file is
     # called. Only its figures are published.
-    Write-Output "Running Console performance tests on $dataFileName"
-    python fiftyone_devicedetection_examples/src/fiftyone_devicedetection_examples/onpremise/performance.py --data_file "$assets/$dataFileName" --evidence_file "$assets/$evidenceFileName" --allowed_tiers $allowedTiers --json_output $pwd/summary.json || $(throw "performance tests failed with $LASTEXITCODE")
+    Write-Output "Running Console performance tests on $dataFileName with $threads threads"
+    python fiftyone_devicedetection_examples/src/fiftyone_devicedetection_examples/onpremise/performance.py --data_file "$assets/$dataFileName" --evidence_file "$assets/$evidenceFileName" --allowed_tiers $allowedTiers --threads $threads --json_output $pwd/summary.json || $(throw "performance tests failed with $LASTEXITCODE")
 
     $Results = Get-Content $pwd/summary.json | ConvertFrom-Json
     @{

@@ -273,31 +273,6 @@ class ExampleUtils:
 
         return os.environ.get(name) or ""
 
-    # The key an evidence record gives its User-Agent under.
-    USER_AGENT_KEY = "header.user-agent:"
-
-    @staticmethod
-    def read_user_agents(evidence_file):
-        """!
-        The User-Agent of each record of a YAML evidence file that has one,
-        in the order of the file. A record gives its User-Agent on a line
-        of its own, and quotes around the whole value are taken off.
-        """
-
-        key = ExampleUtils.USER_AGENT_KEY
-        user_agents = []
-        with open(evidence_file, encoding="utf-8") as file:
-            for line in file:
-                if line[:len(key)].lower() != key:
-                    continue
-                value = line[len(key):].strip()
-                if len(value) > 1 and value[0] == value[-1] \
-                        and value[0] in "'\"":
-                    value = value[1:-1]
-                if value:
-                    user_agents.append(value)
-        return user_agents
-
     # Find the specified file. A path to a file that exists is returned as
     # it is. Next, the data repository's folder is checked in the working
     # directory and in each directory above it, and a file the data
