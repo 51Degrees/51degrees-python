@@ -70,10 +70,22 @@ class SwigPyIterator(object):
         return _IpIntelligenceEngineModule.SwigPyIterator_value(self)
 
     def incr(self, n=1):
-        return _IpIntelligenceEngineModule.SwigPyIterator_incr(self, n)
+        val = _IpIntelligenceEngineModule.SwigPyIterator_incr(self, n)
+
+        val = self
+
+
+        return val
+
 
     def decr(self, n=1):
-        return _IpIntelligenceEngineModule.SwigPyIterator_decr(self, n)
+        val = _IpIntelligenceEngineModule.SwigPyIterator_decr(self, n)
+
+        val = self
+
+
+        return val
+
 
     def equal(self, x):
         return _IpIntelligenceEngineModule.SwigPyIterator_equal(self, x)
@@ -91,7 +103,13 @@ class SwigPyIterator(object):
         return _IpIntelligenceEngineModule.SwigPyIterator_previous(self)
 
     def advance(self, n):
-        return _IpIntelligenceEngineModule.SwigPyIterator_advance(self, n)
+        val = _IpIntelligenceEngineModule.SwigPyIterator_advance(self, n)
+
+        val = self
+
+
+        return val
+
 
     def __eq__(self, x):
         return _IpIntelligenceEngineModule.SwigPyIterator___eq__(self, x)
