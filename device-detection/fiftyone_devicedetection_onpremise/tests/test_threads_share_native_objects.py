@@ -25,8 +25,10 @@ On a free-threaded build of Python, with no global interpreter lock, two
 threads can use one native evidence or results object at once. Processing
 rebuilds the evidence's array and reading a value writes into the results, so
 without a lock that crashed the process. Each check runs in a new
-interpreter with the GIL off, so a crash fails the test rather than ending
-the test run.
+interpreter, so a crash fails the test rather than ending the test run.
+The checks that process evidence or read results run with the GIL off.
+The iteration check runs on every build of Python, as that crash happened
+with the GIL too.
 """
 
 import os
@@ -133,7 +135,7 @@ SHARED_RESULTS = SETUP + "\n" + "\n".join([
 
 
 # Two threads set and clear the items of one evidence object while the others
-# iterate it in every way the class offers. It needs no data file.
+# iterate it in every way the class iterates. It needs no data file.
 ITERATED_EVIDENCE = "\n".join([
     "import sys, threading, time",
     "from fiftyone_devicedetection_onpremise"
@@ -144,12 +146,15 @@ ITERATED_EVIDENCE = "\n".join([
     "errors = []",
     "def change(seed):",
     "    i = seed",
-    "    while time.time() < stop:",
-    "        for key in keys[i % 3::3]:",
-    "            evidence[key] = 'value %d' % i",
-    "        if i % 7 == 0:",
-    "            evidence.clear()",
-    "        i += 1",
+    "    try:",
+    "        while time.time() < stop:",
+    "            for key in keys[i % 3::3]:",
+    "                evidence[key] = 'value %d' % i",
+    "            if i % 7 == 0:",
+    "                evidence.clear()",
+    "            i += 1",
+    "    except Exception as error:",
+    "        errors.append(error)",
     "def iterate():",
     "    try:",
     "        while time.time() < stop:",
