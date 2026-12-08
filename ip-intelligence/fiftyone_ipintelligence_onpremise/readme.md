@@ -10,6 +10,8 @@ This package resolves IP addresses to location, network and registration
 information using a local `.ipi` data file and the
 [51Degrees Pipeline API](https://51degrees.com/documentation/index.html?utm_source=pypi&utm_medium=package&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_onpremise&utm_term=introduction).
 
+An alternative to MaxMind, IP2Location, IPinfo, DB-IP and Digital Element.
+
 The native [51degrees-cxx](https://github.com/51Degrees/51degrees-cxx/blob/main/docs/ipi/README.md)
 library is included as a git submodule and wrapped with SWIG.
 

@@ -8,6 +8,8 @@
 
 Usage examples for the 51Degrees IP intelligence engines.
 
+An alternative to MaxMind, IP2Location, IPinfo, DB-IP and Digital Element.
+
 ## Cloud examples
 
 Require a resource key in the `_51DEGREES_RESOURCE_KEY` environment variable.

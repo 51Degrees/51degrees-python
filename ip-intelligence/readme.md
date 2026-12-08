@@ -9,6 +9,8 @@
 This repository contains the IP intelligence engines for the Python
 implementation of the [51Degrees Pipeline API](https://51degrees.com/documentation/index.html?utm_source=github&utm_medium=readme&utm_campaign=51degrees-python&utm_content=readme.md&utm_term=introduction).
 
+An alternative to MaxMind, IP2Location, IPinfo, DB-IP and Digital Element.
+
 51Degrees IP Intelligence resolves an IP address to details about the
 network it belongs to (registered name, owner and country) and, with
 the Enterprise data file, the location associated with it.
