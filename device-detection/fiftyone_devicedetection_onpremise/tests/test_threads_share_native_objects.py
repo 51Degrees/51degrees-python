@@ -27,8 +27,9 @@ rebuilds the evidence's array and reading a value writes into the results, so
 without a lock that crashed the process. Each check runs in a new
 interpreter, so a crash fails the test rather than ending the test run.
 The checks that process evidence or read results run with the GIL off.
-The iteration check runs on every build of Python, as iterating while
-another thread changes the evidence crashed with the GIL too.
+The iteration and vector checks run on every build of Python, as
+iterating while another thread changes the evidence or a vector crashed
+with the GIL too.
 """
 
 import os
@@ -183,6 +184,59 @@ ITERATED_EVIDENCE = "\n".join([
 ])
 
 
+# Two threads append to and clear one vector while the others iterate it,
+# or index and slice it. The items are too long to be kept inside the
+# string object, so a change frees memory a reader may still use. It
+# needs no data file.
+CHANGED_VECTOR = "\n".join([
+    "import sys, threading, time",
+    "from fiftyone_devicedetection_onpremise"
+    ".DeviceDetectionHashEngineModule import VectorStringSwig",
+    "vector = VectorStringSwig(['item %d' % i * 4 for i in range(50)])",
+    "stop = time.time() + %d" % SECONDS,
+    "errors = []",
+    "def change(seed):",
+    "    i = seed",
+    "    try:",
+    "        while time.time() < stop:",
+    "            vector.append('value %d' % i * 4)",
+    "            if len(vector) > 200:",
+    "                vector.clear()",
+    "            i += 1",
+    "    except Exception as error:",
+    "        errors.append(error)",
+    "def iterate():",
+    "    try:",
+    "        while time.time() < stop:",
+    "            for item in vector:",
+    "                pass",
+    "    except Exception as error:",
+    "        errors.append(error)",
+    "def index():",
+    "    try:",
+    "        while time.time() < stop:",
+    "            for index in range(len(vector)):",
+    "                try:",
+    "                    vector[index]",
+    "                except IndexError:",
+    "                    pass",
+    "            vector[:5]",
+    "    except Exception as error:",
+    "        errors.append(error)",
+    "threads = [threading.Thread(target=change, args=(seed,))",
+    "           for seed in range(2)]",
+    "threads += [threading.Thread(target=read)",
+    "            for read in (iterate, index) * %d]" % (THREADS // 2 - 1),
+    "for thread in threads:",
+    "    thread.start()",
+    "for thread in threads:",
+    "    thread.join()",
+    "if errors:",
+    "    sys.exit(repr(errors))",
+    "print('done')",
+])
+
+
 @unittest.skipUnless(FREE_THREADED, "Python is not a free-threaded build")
 class ThreadsShareNativeObjectsTests(unittest.TestCase):
 
@@ -212,14 +266,20 @@ class ThreadsIterateNativeEvidenceTests(unittest.TestCase):
     every build of Python, in a new interpreter.
     """
 
-    def test_threads_iterate_the_evidence_others_change(self):
+    def run_on_this_build(self, check):
         env = dict(os.environ)
         env.pop("PYTHON_GIL", None)
         result = subprocess.run(
-            [sys.executable, "-c", ITERATED_EVIDENCE],
+            [sys.executable, "-c", check],
             env=env, capture_output=True, text=True, timeout=300)
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
         self.assertEqual("done", result.stdout.strip())
+
+    def test_threads_iterate_the_evidence_others_change(self):
+        self.run_on_this_build(ITERATED_EVIDENCE)
+
+    def test_threads_use_a_vector_others_change(self):
+        self.run_on_this_build(CHANGED_VECTOR)
 
 
 if __name__ == "__main__":
