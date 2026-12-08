@@ -425,7 +425,9 @@ FIFTYONE_LOCKED(%arg(std::vector<WeightedValue<double>>::vector(vector<WeightedV
  * its locked slice, so another thread changing it cannot reach the
  * call, and a vector assigned into itself reads its old items. */
 %pythonprepend std::vector::__setitem__ %{
-        args = tuple(a[:] if isinstance(a, type(self)) else a
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy") else a
                      for a in args)
 %}
 %pythonprepend std::vector::__setslice__ %{
@@ -458,6 +460,91 @@ FIFTYONE_LOCKED(%arg(std::vector<WeightedValue<double>>::vector(vector<WeightedV
  * Both calls lock the configuration. */
 FIFTYONE_LOCKED(ConfigBase::setTempDirectories, swig_obj[0])
 FIFTYONE_LOCKED(ConfigBase::getTempDirectories, swig_obj[0])
+
+/* Every other setter and getter of a configuration locks it too, so
+ * an engine made from it reads none of it while another thread
+ * changes it. */
+FIFTYONE_LOCKED(ConfigBase::getConcurrency, swig_obj[0])
+FIFTYONE_LOCKED(ConfigBase::getReuseTempFile, swig_obj[0])
+FIFTYONE_LOCKED(ConfigBase::getUseTempFile, swig_obj[0])
+FIFTYONE_LOCKED(ConfigBase::getUseUpperPrefixHeaders, swig_obj[0])
+FIFTYONE_LOCKED(ConfigBase::setReuseTempFile, swig_obj[0])
+FIFTYONE_LOCKED(ConfigBase::setUseTempFile, swig_obj[0])
+FIFTYONE_LOCKED(ConfigBase::setUseUpperPrefixHeaders, swig_obj[0])
+FIFTYONE_LOCKED(ConfigIpi::getComponents, swig_obj[0])
+FIFTYONE_LOCKED(ConfigIpi::getConcurrency, swig_obj[0])
+FIFTYONE_LOCKED(ConfigIpi::getGraph, swig_obj[0])
+FIFTYONE_LOCKED(ConfigIpi::getGraphs, swig_obj[0])
+FIFTYONE_LOCKED(ConfigIpi::getMaps, swig_obj[0])
+FIFTYONE_LOCKED(ConfigIpi::getProfileGroups, swig_obj[0])
+FIFTYONE_LOCKED(ConfigIpi::getProfileOffsets, swig_obj[0])
+FIFTYONE_LOCKED(ConfigIpi::getProfiles, swig_obj[0])
+FIFTYONE_LOCKED(ConfigIpi::getProperties, swig_obj[0])
+FIFTYONE_LOCKED(ConfigIpi::getPropertyTypes, swig_obj[0])
+FIFTYONE_LOCKED(ConfigIpi::getStrings, swig_obj[0])
+FIFTYONE_LOCKED(ConfigIpi::getValues, swig_obj[0])
+FIFTYONE_LOCKED(ConfigIpi::setBalanced, swig_obj[0])
+FIFTYONE_LOCKED(ConfigIpi::setBalancedTemp, swig_obj[0])
+FIFTYONE_LOCKED(ConfigIpi::setConcurrency, swig_obj[0])
+FIFTYONE_LOCKED(ConfigIpi::setHighPerformance, swig_obj[0])
+FIFTYONE_LOCKED(ConfigIpi::setLowMemory, swig_obj[0])
+FIFTYONE_LOCKED(ConfigIpi::setMaxPerformance, swig_obj[0])
+
+/* An engine's licence key and update URL are strings that its setters
+ * replace, so the calls that set or read them lock the engine. */
+FIFTYONE_LOCKED(EngineBase::setLicenseKey, swig_obj[0])
+FIFTYONE_LOCKED(EngineBase::setDataUpdateUrl, swig_obj[0])
+FIFTYONE_LOCKED(EngineBase::getDataUpdateUrl, swig_obj[0])
+FIFTYONE_LOCKED(EngineBase::getAutomaticUpdatesEnabled, swig_obj[0])
+
+/* An engine copies its configuration while it is made, so making one
+ * locks the configuration, as its setters and getters do. */
+FIFTYONE_LOCKED(EngineIpi::EngineIpi, swig_obj[1])
+
+/* A weighted value read from a list is an object any thread can hold.
+ * Each of its calls locks it. A list call that takes a value copies it
+ * first, by _fiftyone_copy, which locks the value, so the list never
+ * reads a value another thread is changing. */
+FIFTYONE_LOCKED(WeightedValue::getValue, swig_obj[0])
+FIFTYONE_LOCKED(WeightedValue::setValue, swig_obj[0])
+FIFTYONE_LOCKED(WeightedValue::getWeight, swig_obj[0])
+FIFTYONE_LOCKED(WeightedValue::getShortRawWeight, swig_obj[0])
+FIFTYONE_LOCKED(WeightedValue::setShortRawWeight, swig_obj[0])
+FIFTYONE_LOCKED(WeightedValue::_fiftyone_copy, swig_obj[0])
+%newobject WeightedValue::_fiftyone_copy;
+%define FIFTYONE_VALUE_COPY(T)
+%extend WeightedValue< T > {
+	WeightedValue< T > *_fiftyone_copy() const {
+		return new WeightedValue< T >(*$self);
+	}
+}
+%enddef
+FIFTYONE_VALUE_COPY(std::string)
+FIFTYONE_VALUE_COPY(std::vector<uint8_t>)
+FIFTYONE_VALUE_COPY(bool)
+FIFTYONE_VALUE_COPY(int)
+FIFTYONE_VALUE_COPY(double)
+%pythonprepend std::vector::append %{
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+%}
+%pythonprepend std::vector::push_back %{
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+%}
+%pythonprepend std::vector::assign %{
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+%}
+%pythonprepend std::vector::resize %{
+        args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else a for a in args)
+%}
+%pythonprepend std::vector::vector %{
+        args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else a for a in args)
+%}
+
 
 /* getMetaData returns an object that belongs to the engine, and keeps
  * the Python object of the engine it came from, so the engine outlives

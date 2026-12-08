@@ -70,6 +70,85 @@ CHECK = "\n".join([
 ])
 
 
+# Two threads make engines from one configuration while two others set
+# its indexed properties, so making an engine must lock the
+# configuration it copies.
+ENGINE_FROM_CHANGED_CONFIG = "\n".join([
+    "import sys, threading, time",
+    "import fiftyone_devicedetection_onpremise"
+    ".DeviceDetectionHashEngineModule as module",
+    "config = module.ConfigHashSwig()",
+    "config.setLowMemory()",
+    "properties = module.RequiredPropertiesConfigSwig(",
+    "    module.VectorStringSwig(['IsMobile']))",
+    "names = [module.VectorStringSwig(['IsMobile'] * n)",
+    "         for n in (0, 400, 1, 800)]",
+    "stop = time.time() + 3",
+    "errors = []",
+    "def change(seed):",
+    "    i = seed",
+    "    try:",
+    "        while time.time() < stop:",
+    "            config.setIndexedProperties(names[i % 4])",
+    "            i += 1",
+    "    except Exception as error:",
+    "        errors.append(error)",
+    "def make():",
+    "    try:",
+    "        while time.time() < stop:",
+    "            module.EngineHashSwig(sys.argv[1], config, properties)",
+    "    except Exception as error:",
+    "        errors.append(error)",
+    "threads = [threading.Thread(target=change, args=(seed,))",
+    "           for seed in range(2)]",
+    "threads += [threading.Thread(target=make) for _ in range(2)]",
+    "for thread in threads:",
+    "    thread.start()",
+    "for thread in threads:",
+    "    thread.join()",
+    "if errors:",
+    "    sys.exit(repr(errors))",
+    "print('done')",
+])
+
+
+# Six threads serialize one result with one serializer, whose buffer
+# each call may grow.
+SHARED_SERIALIZER = "\n".join([
+    "import sys, threading, time",
+    "import fiftyone_devicedetection_onpremise"
+    ".DeviceDetectionHashEngineModule as module",
+    "config = module.ConfigHashSwig()",
+    "config.setLowMemory()",
+    "properties = module.RequiredPropertiesConfigSwig(",
+    "    module.VectorStringSwig())",
+    "engine = module.EngineHashSwig(sys.argv[1], config, properties)",
+    "evidence = module.EvidenceDeviceDetectionSwig()",
+    "evidence['header.user-agent'] = 'Mozilla/5.0 (iPhone)'",
+    "results = engine.process(evidence)",
+    "serializer = module.ResultsHashSerializer(16)",
+    "expected = serializer.allValuesJson(results)",
+    "stop = time.time() + 3",
+    "errors = []",
+    "def work():",
+    "    try:",
+    "        while time.time() < stop:",
+    "            if serializer.allValuesJson(results) != expected:",
+    "                errors.append('changed')",
+    "                return",
+    "    except Exception as error:",
+    "        errors.append(error)",
+    "threads = [threading.Thread(target=work) for _ in range(6)]",
+    "for thread in threads:",
+    "    thread.start()",
+    "for thread in threads:",
+    "    thread.join()",
+    "if errors:",
+    "    sys.exit(repr(errors))",
+    "print('done')",
+])
+
+
 @unittest.skipUnless(
     os.path.exists(DATA_FILE), "the data file is not in cxx/data")
 class NativeOwnersTests(unittest.TestCase):
@@ -82,6 +161,24 @@ class NativeOwnersTests(unittest.TestCase):
             env=env, capture_output=True, text=True, timeout=300)
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
         self.assertEqual("True 3 True", result.stdout.strip())
+
+    def test_threads_share_a_results_serializer(self):
+        env = dict(os.environ)
+        env.pop("PYTHON_GIL", None)
+        result = subprocess.run(
+            [sys.executable, "-c", SHARED_SERIALIZER, DATA_FILE],
+            env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(0, result.returncode, result.stderr[-2000:])
+        self.assertEqual("done", result.stdout.strip())
+
+    def test_engines_made_from_a_configuration_others_change(self):
+        env = dict(os.environ)
+        env.pop("PYTHON_GIL", None)
+        result = subprocess.run(
+            [sys.executable, "-c", ENGINE_FROM_CHANGED_CONFIG, DATA_FILE],
+            env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(0, result.returncode, result.stderr[-2000:])
+        self.assertEqual("done", result.stdout.strip())
 
 
 if __name__ == "__main__":

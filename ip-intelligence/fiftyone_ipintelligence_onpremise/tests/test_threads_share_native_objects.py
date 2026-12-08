@@ -331,6 +331,56 @@ CHANGED_CONFIG = "\n".join([
 ])
 
 
+# Two threads set one weighted value, and one UTF-8 weighted value, while
+# others read them and append them to lists of their own. A value read
+# from a list is an object any thread can hold. It needs no data file.
+SHARED_WEIGHTED_VALUE = "\n".join([
+    "import sys, threading, time",
+    "from fiftyone_ipintelligence_onpremise"
+    ".IpIntelligenceEngineModule import \\",
+    "    WeightedStringListSwig, WeightedUTF8StringListSwig, UTF8StringSwig",
+    "value = WeightedStringListSwig(1)[0]",
+    "utf8 = WeightedUTF8StringListSwig(1)[0]",
+    "stop = time.time() + %d" % SECONDS,
+    "errors = []",
+    "def change(seed):",
+    "    i = seed",
+    "    try:",
+    "        while time.time() < stop:",
+    "            value.setValue('value %d ' % i * 6)",
+    "            utf8.setValue(UTF8StringSwig(list(b'utf8 ' * (i % 20))))",
+    "            value.setShortRawWeight(i % 65535)",
+    "            i += 1",
+    "    except Exception as error:",
+    "        errors.append(error)",
+    "def read():",
+    "    strings = WeightedStringListSwig()",
+    "    utf8s = WeightedUTF8StringListSwig()",
+    "    try:",
+    "        while time.time() < stop:",
+    "            value.getValue()",
+    "            utf8.getValue()",
+    "            value.getWeight()",
+    "            strings.append(value)",
+    "            utf8s.append(utf8)",
+    "            if len(strings) > 100:",
+    "                strings.clear()",
+    "                utf8s.clear()",
+    "    except Exception as error:",
+    "        errors.append(error)",
+    "threads = [threading.Thread(target=change, args=(seed,))",
+    "           for seed in range(2)]",
+    "threads += [threading.Thread(target=read) for _ in range(4)]",
+    "for thread in threads:",
+    "    thread.start()",
+    "for thread in threads:",
+    "    thread.join()",
+    "if errors:",
+    "    sys.exit(repr(errors))",
+    "print('done')",
+])
+
+
 @unittest.skipUnless(FREE_THREADED, "Python is not a free-threaded build")
 class ThreadsShareNativeObjectsTests(unittest.TestCase):
 
@@ -380,6 +430,9 @@ class ThreadsIterateNativeEvidenceTests(unittest.TestCase):
 
     def test_threads_configure_with_a_vector_others_change(self):
         self.run_on_this_build(CHANGED_CONFIG)
+
+    def test_threads_share_a_weighted_value(self):
+        self.run_on_this_build(SHARED_WEIGHTED_VALUE)
 
 
 if __name__ == "__main__":
