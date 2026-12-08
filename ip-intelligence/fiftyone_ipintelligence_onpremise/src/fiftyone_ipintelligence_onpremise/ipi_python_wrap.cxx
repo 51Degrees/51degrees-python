@@ -40154,6 +40154,7 @@ SWIGINTERN PyObject *_wrap_ConfigBaseSwig_setTempDirectories(PyObject *self, PyO
   }
   {
     try {
+      FiftyOneObjectLock objectLock(swig_obj[0]);
       (arg1)->setTempDirectories(SWIG_STD_MOVE(arg2));;
     }
     catch(FatalException& e) {
@@ -40173,7 +40174,7 @@ SWIGINTERN PyObject *_wrap_ConfigBaseSwig_setTempDirectories(PyObject *self, PyO
     }
     catch(NoValuesAvailableException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
-    }	
+    }
     catch(StatusCodeException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
     }
@@ -40374,6 +40375,7 @@ SWIGINTERN PyObject *_wrap_ConfigBaseSwig_getTempDirectories(PyObject *self, PyO
   arg1 = reinterpret_cast< ConfigBase * >(argp1);
   {
     try {
+      FiftyOneObjectLock objectLock(swig_obj[0]);
       result = (arg1)->getTempDirectories();;
     }
     catch(FatalException& e) {
@@ -40393,7 +40395,7 @@ SWIGINTERN PyObject *_wrap_ConfigBaseSwig_getTempDirectories(PyObject *self, PyO
     }
     catch(NoValuesAvailableException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
-    }	
+    }
     catch(StatusCodeException& e) {
       SWIG_exception(SWIG_RuntimeError, e.what());
     }

@@ -406,6 +406,12 @@ FIFTYONE_LOCKED(%arg(std::vector<WeightedValue<double>>::vector(vector<WeightedV
         self = self[:]
 %}
 
+/* A configuration's temporary directories are a vector, so setting
+ * them while another thread reads them freed memory the reader used.
+ * Both calls lock the configuration. */
+FIFTYONE_LOCKED(ConfigBase::setTempDirectories, swig_obj[0])
+FIFTYONE_LOCKED(ConfigBase::getTempDirectories, swig_obj[0])
+
 /* getMetaData returns an object that belongs to the engine, and keeps
  * the Python object of the engine it came from, so the engine outlives
  * it. getKeys returns a copy of the engine's key list, which the caller
