@@ -23,8 +23,7 @@
 """
 On a free-threaded build of Python with the GIL off, lookups on several
 threads sharing one engine run at the same time, so 4 threads give clearly
-more lookups a second than 1. On this change 4 threads on 4 processors gave
-about 3 times the lookups of 1. The check runs in a new interpreter pinned to
+more lookups a second than 1. The check runs in a new interpreter pinned to
 4 processors, and is skipped where the measurement cannot be sound: a build
 with the GIL, the GIL turned on when the module loads, fewer than 4 usable
 processors, a CPU quota below 4, or no way to pin the processors.

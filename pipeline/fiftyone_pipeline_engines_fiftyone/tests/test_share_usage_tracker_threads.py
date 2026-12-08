@@ -23,7 +23,8 @@
 """
 Requests on several threads share the usage sharing tracker. On a
 free-threaded build of Python, with no global interpreter lock, its cache
-must not be changed from two threads at once, which made the process crash.
+must not be changed from two threads at once, because that can crash the
+process.
 The check runs in a new interpreter, so a crash fails the test rather than
 ending the test run.
 """
