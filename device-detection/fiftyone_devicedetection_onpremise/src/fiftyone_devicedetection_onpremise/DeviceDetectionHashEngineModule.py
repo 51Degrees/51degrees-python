@@ -123,7 +123,12 @@ class MapStringStringSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = MapStringStringSwig(self)
+
+
         return _DeviceDetectionHashEngineModule.MapStringStringSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 
@@ -166,10 +171,20 @@ class MapStringStringSwig(object):
         return _DeviceDetectionHashEngineModule.MapStringStringSwig___contains__(self, key)
 
     def key_iterator(self):
+
+        self = MapStringStringSwig(self)
+
+
         return _DeviceDetectionHashEngineModule.MapStringStringSwig_key_iterator(self)
 
+
     def value_iterator(self):
+
+        self = MapStringStringSwig(self)
+
+
         return _DeviceDetectionHashEngineModule.MapStringStringSwig_value_iterator(self)
+
 
     def __setitem__(self, *args):
         return _DeviceDetectionHashEngineModule.MapStringStringSwig___setitem__(self, *args)
@@ -189,18 +204,6 @@ class MapStringStringSwig(object):
     def swap(self, v):
         return _DeviceDetectionHashEngineModule.MapStringStringSwig_swap(self, v)
 
-    def begin(self):
-        return _DeviceDetectionHashEngineModule.MapStringStringSwig_begin(self)
-
-    def end(self):
-        return _DeviceDetectionHashEngineModule.MapStringStringSwig_end(self)
-
-    def rbegin(self):
-        return _DeviceDetectionHashEngineModule.MapStringStringSwig_rbegin(self)
-
-    def rend(self):
-        return _DeviceDetectionHashEngineModule.MapStringStringSwig_rend(self)
-
     def clear(self):
         return _DeviceDetectionHashEngineModule.MapStringStringSwig_clear(self)
 
@@ -212,15 +215,6 @@ class MapStringStringSwig(object):
 
     def erase(self, *args):
         return _DeviceDetectionHashEngineModule.MapStringStringSwig_erase(self, *args)
-
-    def find(self, x):
-        return _DeviceDetectionHashEngineModule.MapStringStringSwig_find(self, x)
-
-    def lower_bound(self, x):
-        return _DeviceDetectionHashEngineModule.MapStringStringSwig_lower_bound(self, x)
-
-    def upper_bound(self, x):
-        return _DeviceDetectionHashEngineModule.MapStringStringSwig_upper_bound(self, x)
     __swig_destroy__ = _DeviceDetectionHashEngineModule.delete_MapStringStringSwig
 
 # Register MapStringStringSwig in _DeviceDetectionHashEngineModule:

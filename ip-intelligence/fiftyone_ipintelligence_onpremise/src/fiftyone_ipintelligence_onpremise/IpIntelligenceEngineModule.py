@@ -123,7 +123,12 @@ class MapStringStringSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = MapStringStringSwig(self)
+
+
         return _IpIntelligenceEngineModule.MapStringStringSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 
@@ -166,10 +171,20 @@ class MapStringStringSwig(object):
         return _IpIntelligenceEngineModule.MapStringStringSwig___contains__(self, key)
 
     def key_iterator(self):
+
+        self = MapStringStringSwig(self)
+
+
         return _IpIntelligenceEngineModule.MapStringStringSwig_key_iterator(self)
 
+
     def value_iterator(self):
+
+        self = MapStringStringSwig(self)
+
+
         return _IpIntelligenceEngineModule.MapStringStringSwig_value_iterator(self)
+
 
     def __setitem__(self, *args):
         return _IpIntelligenceEngineModule.MapStringStringSwig___setitem__(self, *args)
@@ -189,18 +204,6 @@ class MapStringStringSwig(object):
     def swap(self, v):
         return _IpIntelligenceEngineModule.MapStringStringSwig_swap(self, v)
 
-    def begin(self):
-        return _IpIntelligenceEngineModule.MapStringStringSwig_begin(self)
-
-    def end(self):
-        return _IpIntelligenceEngineModule.MapStringStringSwig_end(self)
-
-    def rbegin(self):
-        return _IpIntelligenceEngineModule.MapStringStringSwig_rbegin(self)
-
-    def rend(self):
-        return _IpIntelligenceEngineModule.MapStringStringSwig_rend(self)
-
     def clear(self):
         return _IpIntelligenceEngineModule.MapStringStringSwig_clear(self)
 
@@ -212,15 +215,6 @@ class MapStringStringSwig(object):
 
     def erase(self, *args):
         return _IpIntelligenceEngineModule.MapStringStringSwig_erase(self, *args)
-
-    def find(self, x):
-        return _IpIntelligenceEngineModule.MapStringStringSwig_find(self, x)
-
-    def lower_bound(self, x):
-        return _IpIntelligenceEngineModule.MapStringStringSwig_lower_bound(self, x)
-
-    def upper_bound(self, x):
-        return _IpIntelligenceEngineModule.MapStringStringSwig_upper_bound(self, x)
     __swig_destroy__ = _IpIntelligenceEngineModule.delete_MapStringStringSwig
 
 # Register MapStringStringSwig in _IpIntelligenceEngineModule:
