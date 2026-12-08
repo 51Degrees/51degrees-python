@@ -118,7 +118,35 @@ class MinifyOnceTests(unittest.TestCase):
                 # Every combination used the template minified once, so the
                 # comparison above covers that route and not the fallback.
                 self.assertTrue(builder._minified_parts)
-                self.assertNotIn(None, builder._minified_parts.values())
+                for cached in builder._minified_parts.values():
+                    self.assertIsNotNone(cached[1])
+
+    def test_a_new_template_is_used_after_a_request(self):
+        """Code can assign the builder's template at any time, and the next
+        script comes from the new template."""
+        minified, _ = scripts({}, True)
+        pipelines = [
+            PipelineBuilder({"javascript_builder_settings": {
+                "minify": minify}}).add(ValueEngine()).build()
+            for minify in (True, False)]
+        found = []
+        for pipeline in pipelines:
+            builder = pipeline.get_element("javascriptbuilder")
+            scripts_for = []
+            for request in range(2):
+                if request == 1:
+                    builder.template = (
+                        "var fodNewTemplate = 1;\n" + builder.template)
+                with pipeline.create_flowdata() as flowdata:
+                    flowdata.evidence.add_from_dict({
+                        "query.session-id": "abc-123",
+                        "query.sequence": "2"})
+                    flowdata.process()
+                    scripts_for.append(flowdata.javascriptbuilder.javascript)
+            found.append(scripts_for)
+        self.assertEqual(minified[0], found[0][0])
+        self.assertIn("fodNewTemplate", found[0][1])
+        self.assertEqual(jsmin(found[1][1]), found[0][1])
 
 
 if __name__ == "__main__":
