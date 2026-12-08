@@ -25,9 +25,11 @@ The iterators of a native evidence object, and of the module's vectors,
 on one thread. incr, decr, advance, +=, and -= return the iterator they
 were called on, so a call on a temporary iterator, or an iterator moved
 under another name, still reads the right item after the temporary or
-the other name is gone. The calls that return an iterator holding no
-reference to its container are not wrapped. Each check runs in a new
-interpreter, so a crash fails the test rather than ending the test run.
+the other name is gone. Iterating a vector iterates a copy, so changing
+the vector does not reach an iterator already made. The calls that
+return an iterator holding no reference to its container are not
+wrapped. Each check runs in a new interpreter, so a crash fails the test
+rather than ending the test run.
 """
 
 import os
@@ -84,13 +86,25 @@ CHECK = "\n".join([
     "other += 1",
     "del other",
     "seen.append(settle(held).value())",
+    "grown = VectorStringSwig(['a', 'b'])",
+    "held = grown.iterator()",
+    "for _ in range(3000):",
+    "    grown.append('grow')",
+    "seen.append(settle(held).value())",
+    "looped = VectorStringSwig(['p', 'q'])",
+    "items = []",
+    "for item in looped:",
+    "    items.append(item)",
+    "    looped.append('r')",
+    "seen.append(items)",
     "print(seen)",
 ])
 
 MODULE = ('ipintelligence', 'IpIntelligenceEngineModule')
 
 EXPECTED = ("['header.b', 'header.b', 'header.c', 'header.b', 'header.b', "
-            "True, True, True, 'header.b', 'header.c', 'y', 'z', 'y']")
+            "True, True, True, 'header.b', 'header.c', 'y', 'z', 'y', 'a', "
+            "['p', 'q']]")
 
 # The calls that are not wrapped, on each container type of the module,
 # and erasing a map's item by key, which is.
