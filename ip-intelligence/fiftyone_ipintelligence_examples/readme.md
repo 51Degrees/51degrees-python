@@ -69,8 +69,11 @@ to see every property.
 - `onpremise/offlineprocessing.py` - batch process the evidence file
   from the data repository.
 - `onpremise/performance_console.py` - benchmark the number of IP lookups
-  performed per second, with the same work as the .NET and Java performance
-  examples. The pipeline holds the engine alone, with the MaxPerformance
+  performed per second, with the same work as the .NET performance example.
+  The Java example differs in two ways, as each of its threads looks up the
+  same first 10,000 records, where here every record is looked up once,
+  shared among the threads, and it names only the property it reads. The
+  pipeline holds the engine alone, with the MaxPerformance
   profile and only RegisteredName and AsnName named. Up to 20,000 records of
   the evidence file are shared among 4 threads by default (`-t` sets
   another number), after one untimed pass over them, and RegisteredName is
