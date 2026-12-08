@@ -285,6 +285,23 @@ FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::count), swig_obj[0])
 %ignore swig::SwigPyIterator::distance(const SwigPyIterator &) const;
 %ignore swig::SwigPyIterator::operator-(const SwigPyIterator &) const;
 
+/* incr, decr, and advance move an iterator and return it. The wrapper
+ * gives back a new Python object that does not own the iterator, so a
+ * call on a temporary iterator left the result pointing at a freed one.
+ * Each returns the Python object it was called on instead, which owns
+ * the iterator and keeps the map's copy alive. += and -= need no
+ * change, as their wrappers move the ownership to the object they
+ * return. */
+%pythonappend swig::SwigPyIterator::incr %{
+        val = self
+%}
+%pythonappend swig::SwigPyIterator::decr %{
+        val = self
+%}
+%pythonappend swig::SwigPyIterator::advance %{
+        val = self
+%}
+
 /* Every read of a results object locks it. */
 %define FIFTYONE_LOCKED_RESULTS(class)
 FIFTYONE_LOCKED(class::containsProperty, swig_obj[0])
