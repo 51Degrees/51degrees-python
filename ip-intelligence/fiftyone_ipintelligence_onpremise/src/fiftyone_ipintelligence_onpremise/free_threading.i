@@ -406,16 +406,17 @@ FIFTYONE_LOCKED(%arg(std::vector<WeightedValue<double>>::vector(vector<WeightedV
         self = self[:]
 %}
 
-/* getMetaData and getKeys return objects that belong to the engine.
- * Each keeps the Python object of the engine it came from, so the
- * engine outlives them. */
+/* getMetaData returns an object that belongs to the engine, and keeps
+ * the Python object of the engine it came from, so the engine outlives
+ * it. getKeys returns a copy of the engine's key list, which the caller
+ * owns and can change without changing the engine. */
 %pythonappend EngineBase::getMetaData %{
         if val is not None:
             val._fiftyone_owner = self
 %}
 %pythonappend EngineBase::getKeys %{
         if val is not None:
-            val._fiftyone_owner = self
+            val = val[:]
 %}
 
 /* A weighted list's items are returned as copies that the caller owns.

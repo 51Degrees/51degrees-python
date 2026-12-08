@@ -21,8 +21,10 @@
 # *********************************************************************
 
 """
-The engine's metadata and evidence keys, and the configuration's
-collection settings, belong to the object they came from. Each keeps the
+The engine's metadata, and the configuration's collection settings,
+belong to the object they came from. The engine's evidence keys come
+back as a copy the caller owns, so changing them leaves the engine as
+it was. Each keeps the
 Python object of its owner, so it can still be read after the code that
 made it has dropped the owner. The check runs in a new interpreter, so a
 crash fails the test rather than ending the test run.
@@ -56,12 +58,15 @@ CHECK = "\n".join([
     "    return [properties.getSize(), properties.getByIndex(0).getName(),",
     "            len(keys)]",
     "before = read()",
+    "count = len(engine.getKeys())",
+    "engine.getKeys().append('header.added-by-caller')",
+    "unchanged = len(engine.getKeys()) == count",
     "pipeline.close()",
     "del pipeline, engine",
     "gc.collect()",
     "other = [module.VectorStringSwig(['x%d' % i] * 8) for i in range(2000)]",
     "after = read()",
-    "print(before == after, len(before))",
+    "print(before == after, len(before), unchanged)",
 ])
 
 
@@ -76,7 +81,7 @@ class NativeOwnersTests(unittest.TestCase):
             [sys.executable, "-c", CHECK, DATA_FILE],
             env=env, capture_output=True, text=True, timeout=300)
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
-        self.assertEqual("True 3", result.stdout.strip())
+        self.assertEqual("True 3 True", result.stdout.strip())
 
 
 if __name__ == "__main__":

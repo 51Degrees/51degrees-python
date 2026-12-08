@@ -21,8 +21,10 @@
 # *********************************************************************
 
 """
-The engine's metadata and evidence keys, and the configuration's
-collection settings, belong to the object they came from. Each keeps the
+The engine's metadata, and the configuration's collection settings,
+belong to the object they came from. The engine's evidence keys come
+back as a copy the caller owns, so changing them leaves the engine as
+it was. Each keeps the
 Python object of its owner, so it can still be read after the code that
 made it has dropped the owner. An item read from a weighted list is a
 copy, so it can still be read after the list's storage is freed. The
@@ -58,6 +60,9 @@ CHECK = "\n".join([
     "    return [properties.getSize(), properties.getByIndex(0).getName(),",
     "            len(keys)]",
     "before = read()",
+    "count = len(engine.getKeys())",
+    "engine.getKeys().append('header.added-by-caller')",
+    "unchanged = len(engine.getKeys()) == count",
     "config = module.ConfigIpiSwig()",
     "strings = config.getStrings()",
     "before.append(strings.getCapacity())",
@@ -78,7 +83,7 @@ CHECK = "\n".join([
     "after = read()",
     "after.append(strings.getCapacity())",
     "after.append(item.getValue())",
-    "print(before == after, len(before))",
+    "print(before == after, len(before), unchanged)",
 ])
 
 
@@ -93,7 +98,7 @@ class NativeOwnersTests(unittest.TestCase):
             [sys.executable, "-c", CHECK, DATA_FILE],
             env=env, capture_output=True, text=True, timeout=300)
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
-        self.assertEqual("True 5", result.stdout.strip())
+        self.assertEqual("True 5 True", result.stdout.strip())
 
 
 if __name__ == "__main__":
