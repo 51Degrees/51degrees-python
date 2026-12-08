@@ -1,0 +1,136 @@
+# *********************************************************************
+# This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+#
+# This Original Work is licensed under the European Union Public Licence
+# (EUPL) v.1.2 and is subject to its terms as set out below.
+#
+# If a copy of the EUPL was not distributed with this file, You can obtain
+# one at https://opensource.org/licenses/EUPL-1.2.
+#
+# The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+# amended by the European Commission) shall be deemed incompatible for
+# the purposes of the Work and the provisions of the compatibility
+# clause in Article 5 of the EUPL shall not apply.
+#
+# If using the Work as, or as part of, a network application, by
+# including the attribution notice(s) required under Article 5 of the EUPL
+# in the end user terms of the application under an appropriate heading,
+# such notice(s) shall fulfill the requirements of that article.
+# *********************************************************************
+
+"""
+On a free-threaded build of Python with the GIL off, lookups on several
+threads sharing one engine run at the same time, so 4 threads give clearly
+more lookups a second than 1. On this change 4 threads on 4 processors gave
+about 3 times the lookups of 1. The check runs in a new interpreter pinned to
+4 processors, and is skipped where the measurement cannot be sound: a build
+with the GIL, the GIL turned on when the module loads, fewer than 4 usable
+processors, a CPU quota below 4, or no way to pin the processors.
+"""
+
+import os
+import subprocess
+import sys
+import sysconfig
+import unittest
+
+DATA_FILE = os.path.join(
+    os.path.dirname(__file__), "..", "..", "..", "cxx", "data",
+    "ip-intelligence", "51Degrees-IPIV4AsnIpiV41.ipi")
+
+# The threads compared with one thread.
+THREADS = 4
+
+# The lookups on 4 threads must be at least this many times those on one.
+# Measured at about 3 on this change, so a runner has room to be slower.
+MINIMUM_SPEED_UP = 1.8
+
+# The seconds each measurement runs for.
+SECONDS = 2.0
+
+FREE_THREADED = sysconfig.get_config_var("Py_GIL_DISABLED") == 1
+
+# Prints whether the GIL is on after loading the module, then the lookups a
+# second on one thread and on THREADS threads, the best of 3 rounds each.
+CHECK = "\n".join([
+    "import os, sys, threading, time",
+    "os.sched_setaffinity(0, [int(c) for c in sys.argv[2].split(',')])",
+    "from fiftyone_ipintelligence_onpremise"
+    ".ipintelligence_onpremise_pipelinebuilder import \\",
+    "    IpIntelligenceOnPremisePipelineBuilder",
+    "pipeline = IpIntelligenceOnPremisePipelineBuilder(",
+    "    data_file_path=sys.argv[1], licence_keys='', auto_update=False,",
+    "    usage_sharing=False, create_temp_data_copy=False,",
+    "    restricted_properties=['asnname'],",
+    "    settings={'add_javascript_builder': False}).build()",
+    "address = '185.28.167.78'",
+    "def rate(threads):",
+    "    counts = [0] * threads",
+    "    stop = time.perf_counter() + %f" % SECONDS,
+    "    def work(index):",
+    "        while time.perf_counter() < stop:",
+    "            with pipeline.create_flowdata() as flowdata:",
+    "                flowdata.evidence.add('server.client-ip', address)",
+    "                flowdata.process()",
+    "                flowdata.ip.asnname.has_value()",
+    "            counts[index] += 1",
+    "    workers = [threading.Thread(target=work, args=(i,))",
+    "               for i in range(threads)]",
+    "    for worker in workers:",
+    "        worker.start()",
+    "    for worker in workers:",
+    "        worker.join()",
+    "    return sum(counts) / %f" % SECONDS,
+    "print(sys._is_gil_enabled())",
+    "print(max(rate(1) for _ in range(3)))",
+    "print(max(rate(%d) for _ in range(3)))" % THREADS,
+])
+
+
+def usable_processors():
+    return sorted(os.sched_getaffinity(0))
+
+
+def cpu_quota():
+    """The processors the cgroup CPU quota allows, or None for no quota."""
+    try:
+        with open("/sys/fs/cgroup/cpu.max") as file:
+            quota, period = file.read().split()
+        return None if quota == "max" else int(quota) / int(period)
+    except (OSError, ValueError):
+        return None
+
+
+@unittest.skipUnless(FREE_THREADED, "Python is not a free-threaded build")
+@unittest.skipUnless(
+    hasattr(os, "sched_setaffinity"), "processors cannot be pinned here")
+class ThreadsScaleTests(unittest.TestCase):
+
+    def test_threads_give_more_lookups_than_one(self):
+        processors = usable_processors()
+        if len(processors) < THREADS:
+            self.skipTest("fewer than %d usable processors" % THREADS)
+        quota = cpu_quota()
+        if quota is not None and quota < THREADS:
+            self.skipTest("the CPU quota is below %d processors" % THREADS)
+        env = dict(os.environ)
+        env.pop("PYTHON_GIL", None)
+        result = subprocess.run(
+            [sys.executable, "-c", CHECK, DATA_FILE,
+             ",".join(str(p) for p in processors[:THREADS])],
+            env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(0, result.returncode, result.stderr[-2000:])
+        gil, one, many = result.stdout.split()
+        if gil == "True":
+            self.skipTest("the GIL is on after loading the module")
+        speed_up = float(many) / float(one)
+        self.assertGreaterEqual(
+            speed_up, MINIMUM_SPEED_UP,
+            "%d threads gave %.0f lookups a second and 1 gave %.0f" % (
+                THREADS, float(many), float(one)))
+
+
+if __name__ == "__main__":
+    unittest.main()
