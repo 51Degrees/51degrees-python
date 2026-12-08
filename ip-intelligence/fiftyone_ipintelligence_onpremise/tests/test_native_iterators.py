@@ -106,6 +106,29 @@ EXPECTED = ("['header.b', 'header.b', 'header.c', 'header.b', 'header.b', "
             "True, True, True, 'header.b', 'header.c', 'y', 'z', 'y', 'a', "
             "['p', 'q']]")
 
+# Calls a vector cannot carry out raise Python errors, and a vector
+# assigned into a slice of itself gives what a list gives.
+VECTOR_ERRORS = "\n".join([
+    "import fiftyone_%s_onpremise.%s as module",
+    "Vector = module.VectorStringSwig",
+    "out = []",
+    "for call in (lambda: Vector().reserve(2 ** 62),",
+    "             lambda: Vector().resize(2 ** 62),",
+    "             lambda: Vector(2 ** 62)):",
+    "    try:",
+    "        call()",
+    "        out.append('no error')",
+    "    except (ValueError, MemoryError) as error:",
+    "        out.append(type(error).__name__)",
+    "items = ['item %%d ' %% i * 6 for i in range(8)]",
+    "for start, end in ((1, 1), (1, 3), (0, 8), (2, 2)):",
+    "    vector, expected = Vector(items), list(items)",
+    "    vector[start:end] = vector",
+    "    expected[start:end] = expected",
+    "    out.append(list(vector) == expected)",
+    "print(out)",
+]) % MODULE
+
 # The calls that are not wrapped, on each container type of the module,
 # and erasing a map's item by key, which is.
 NOT_WRAPPED = "\n".join([
@@ -150,6 +173,12 @@ class NativeIteratorsTests(unittest.TestCase):
 
     def test_moved_iterators_read_the_right_item(self):
         self.assertEqual(EXPECTED, self.run_check(CHECK))
+
+    def test_vector_errors_raise_and_self_assignment_copies(self):
+        self.assertEqual(
+            "['ValueError', 'ValueError', 'ValueError', "
+            "True, True, True, True]",
+            self.run_check(VECTOR_ERRORS))
 
     def test_iterators_into_a_container_are_not_wrapped(self):
         self.assertEqual("[] ['header.b']", self.run_check(NOT_WRAPPED))

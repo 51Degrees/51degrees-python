@@ -262,7 +262,13 @@ class VectorStringSwig(object):
         return _DeviceDetectionHashEngineModule.VectorStringSwig___getslice__(self, i, j)
 
     def __setslice__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _DeviceDetectionHashEngineModule.VectorStringSwig___setslice__(self, *args)
+
 
     def __delslice__(self, i, j):
         return _DeviceDetectionHashEngineModule.VectorStringSwig___delslice__(self, i, j)
@@ -274,7 +280,13 @@ class VectorStringSwig(object):
         return _DeviceDetectionHashEngineModule.VectorStringSwig___getitem__(self, *args)
 
     def __setitem__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _DeviceDetectionHashEngineModule.VectorStringSwig___setitem__(self, *args)
+
 
     def pop(self):
         return _DeviceDetectionHashEngineModule.VectorStringSwig_pop(self)
@@ -332,6 +344,11 @@ class RequiredPropertiesConfigSwig(object):
     __repr__ = _swig_repr
 
     def __init__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, VectorStringSwig) else a
+                     for a in args)
+
+
         _DeviceDetectionHashEngineModule.RequiredPropertiesConfigSwig_swiginit(self, _DeviceDetectionHashEngineModule.new_RequiredPropertiesConfigSwig(*args))
     __swig_destroy__ = _DeviceDetectionHashEngineModule.delete_RequiredPropertiesConfigSwig
 
@@ -608,7 +625,13 @@ class UTF8StringSwig(object):
         return _DeviceDetectionHashEngineModule.UTF8StringSwig___getslice__(self, i, j)
 
     def __setslice__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _DeviceDetectionHashEngineModule.UTF8StringSwig___setslice__(self, *args)
+
 
     def __delslice__(self, i, j):
         return _DeviceDetectionHashEngineModule.UTF8StringSwig___delslice__(self, i, j)
@@ -620,7 +643,13 @@ class UTF8StringSwig(object):
         return _DeviceDetectionHashEngineModule.UTF8StringSwig___getitem__(self, *args)
 
     def __setitem__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _DeviceDetectionHashEngineModule.UTF8StringSwig___setitem__(self, *args)
+
 
     def pop(self):
         return _DeviceDetectionHashEngineModule.UTF8StringSwig_pop(self)
@@ -929,7 +958,13 @@ class ConfigBaseSwig(object):
         return _DeviceDetectionHashEngineModule.ConfigBaseSwig_setReuseTempFile(self, reuse)
 
     def setTempDirectories(self, tempDirs):
+
+        if isinstance(tempDirs, VectorStringSwig):
+            tempDirs = tempDirs[:]
+
+
         return _DeviceDetectionHashEngineModule.ConfigBaseSwig_setTempDirectories(self, tempDirs)
+
 
     def getUseUpperPrefixHeaders(self):
         return _DeviceDetectionHashEngineModule.ConfigBaseSwig_getUseUpperPrefixHeaders(self)
@@ -1140,7 +1175,13 @@ class ConfigHashSwig(ConfigDeviceDetectionSwig):
         return _DeviceDetectionHashEngineModule.ConfigHashSwig_setPropertyValueIndex(self, index)
 
     def setIndexedProperties(self, names):
+
+        if isinstance(names, VectorStringSwig):
+            names = names[:]
+
+
         return _DeviceDetectionHashEngineModule.ConfigHashSwig_setIndexedProperties(self, names)
+
 
     def getStrings(self):
         return _DeviceDetectionHashEngineModule.ConfigHashSwig_getStrings(self)
@@ -1214,7 +1255,13 @@ class VectorUInt32Swig(object):
         return _DeviceDetectionHashEngineModule.VectorUInt32Swig___getslice__(self, i, j)
 
     def __setslice__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _DeviceDetectionHashEngineModule.VectorUInt32Swig___setslice__(self, *args)
+
 
     def __delslice__(self, i, j):
         return _DeviceDetectionHashEngineModule.VectorUInt32Swig___delslice__(self, i, j)
@@ -1226,7 +1273,13 @@ class VectorUInt32Swig(object):
         return _DeviceDetectionHashEngineModule.VectorUInt32Swig___getitem__(self, *args)
 
     def __setitem__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self)) else a
+                     for a in args)
+
+
         return _DeviceDetectionHashEngineModule.VectorUInt32Swig___setitem__(self, *args)
+
 
     def pop(self):
         return _DeviceDetectionHashEngineModule.VectorUInt32Swig_pop(self)
