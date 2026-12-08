@@ -223,7 +223,7 @@ class ExampleTests(unittest.TestCase):
     @unittest.skipUnless(
         bool(data_file) and bool(evidence_file),
         "No IP intelligence data file or evidence file available")
-    def test_onpremise_performance_console_does_the_work_of_dotnet_and_java(self):
+    def test_onpremise_performance_console_does_the_work_of_dotnet(self):
         # The engine alone, with RegisteredName and AsnName named, on 4
         # threads unless told otherwise.
         from fiftyone_ipintelligence_examples.onpremise import performance_console

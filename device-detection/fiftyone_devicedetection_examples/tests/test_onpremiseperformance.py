@@ -25,8 +25,8 @@ Runs the on-premise performance example as a person runs it, with python -m,
 once with no arguments and otherwise with its -d, -e, -j and -t options, on
 the free Lite data file and a short file of evidence records so that it
 takes seconds. It runs in a process of its own here, as a person runs it.
-Checks too that it measures the same work as the .NET and Java performance
-examples, being the engine alone with the performance graph and IsMobile,
+Checks too that it measures the same work as the .NET performance example,
+being the engine alone with the performance graph and IsMobile,
 every record with all of its evidence, and 4 threads by default.
 """
 

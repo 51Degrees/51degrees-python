@@ -24,9 +24,11 @@
 # @brief Performance Console Example - On-premise
 #
 # Measures how many IP lookups a second one IP Intelligence engine gives,
-# shared by several threads. It does the same work as the .NET and Java
-# performance examples, so that the published figures of each language
-# compare:
+# shared by several threads. It does the same work as the .NET performance
+# example, so that the published figures compare. The Java example differs
+# in two ways, as each of its threads looks up the same first 10,000
+# records, where here and in .NET every record is looked up once, shared
+# among the threads, and it names only the property it reads. Here:
 # - the pipeline holds the IP Intelligence engine and no other element,
 #   with the MaxPerformance profile and only the RegisteredName and AsnName
 #   properties,
