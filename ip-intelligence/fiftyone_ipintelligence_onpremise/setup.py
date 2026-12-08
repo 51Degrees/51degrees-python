@@ -290,7 +290,10 @@ setup(
         "asn",
         "ip-to-country",
         "maxmind",
-        "ipinfo"
+        "ipinfo",
+        "ip2location",
+        "db-ip",
+        "digital-element"
     ],
     long_description=read("readme.md"),
     long_description_content_type="text/markdown",
