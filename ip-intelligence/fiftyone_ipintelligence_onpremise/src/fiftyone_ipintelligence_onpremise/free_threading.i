@@ -33,8 +33,9 @@
  *   Swap locks only the map it is called on, not the map it is given.
  * - These calls that read a string map lock it: getting an item, keys,
  *   values, items, asdict, the length, the truth value, size, empty, count,
- *   has_key, and the membership test. Getting an item copies the value
- *   while the map is locked, because the value is read after the call.
+ *   has_key, and the membership test. Copying a map locks the map copied.
+ *   Getting an item copies the value while the map is locked, because the
+ *   value is read after the call.
  * - Every call that reads a results object locks it.
  * No other call on a map is locked. Its iterators, find, lower_bound, and
  * upper_bound keep their place in the map between calls, so no lock for one
@@ -169,7 +170,9 @@ FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::clear), swig_obj[0])
 FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::swap), swig_obj[0])
 
 /* These reads of a string map lock it, so they never walk the map while
- * another thread changes it. */
+ * another thread changes it. Copying a map locks the map copied, the first
+ * argument of the copy constructor. */
+FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::map(map<std::string, std::string> const &)), swig_obj[0])
 FIFTYONE_LOCKED_COPY(%arg(std::map<std::string, std::string>::__getitem__), swig_obj[0])
 FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::__contains__), swig_obj[0])
 FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::has_key), swig_obj[0])
