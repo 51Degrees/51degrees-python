@@ -30,9 +30,9 @@ def _own_attribute(instance, name, default=None):
     """!
     An attribute set on the instance or its class, read without the
     instance's __getattr__, which some classes here use to read properties.
-    Reading the instance's __dict__ instead gives the same answer for these
-    classes, but on a free-threaded build of Python building that dict on
-    each request made threads wait for each other.
+    It does not read the instance's __dict__, because on a free-threaded
+    build of Python building that dict on each request makes threads wait
+    for each other.
     """
     try:
         return object.__getattribute__(instance, name)
