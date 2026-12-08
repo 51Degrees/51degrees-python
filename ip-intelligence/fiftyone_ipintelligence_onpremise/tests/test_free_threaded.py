@@ -21,11 +21,10 @@
 # *********************************************************************
 
 """
-On a free-threaded build of Python, loading the native module turns the GIL
-back on, with a RuntimeWarning, because the module does not declare that it
-runs without the GIL. A change that loaded it with the GIL still off fails
-here. Each check runs in a new interpreter, as this one may have loaded the
-module already.
+On a free-threaded build of Python, loading the native module leaves the GIL
+off and gives no warning, because the module declares that it runs without
+the GIL. A change that turned the GIL back on fails here. Each check runs in
+a new interpreter, as this one may have loaded the module already.
 """
 
 import os
@@ -36,7 +35,6 @@ import unittest
 
 # The SWIG module, which loads the native module when it is imported.
 MODULE = "fiftyone_ipintelligence_onpremise.IpIntelligenceEngineModule"
-NATIVE_MODULE = "_IpIntelligenceEngineModule"
 
 FREE_THREADED = sysconfig.get_config_var("Py_GIL_DISABLED") == 1
 
@@ -68,17 +66,14 @@ class FreeThreadedTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         return result.stdout.splitlines()
 
-    def test_loading_the_native_module_turns_the_gil_on(self):
+    def test_loading_the_native_module_leaves_the_gil_off(self):
         lines = self.import_in_a_new_interpreter()
-        self.assertEqual("False True", lines[0])
+        self.assertEqual("False False", lines[0])
 
-    def test_loading_the_native_module_warns_that_the_gil_is_on(self):
+    def test_loading_the_native_module_gives_no_gil_warning(self):
         warnings = self.import_in_a_new_interpreter()[1:]
-        self.assertTrue(
-            any(line.startswith("RuntimeWarning ")
-                and "GIL" in line and NATIVE_MODULE in line
-                for line in warnings),
-            warnings)
+        self.assertFalse(
+            any("GIL" in line for line in warnings), warnings)
 
 
 if __name__ == "__main__":

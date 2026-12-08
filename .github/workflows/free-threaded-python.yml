@@ -6,8 +6,8 @@ name: Free-threaded Python
 # Nightly Shared Assets workflow downloads each day, as every other
 # workflow's tests do, restored by common-ci's fetch-assets action. No job
 # downloads them from the links in the data submodule.
-# ci/free-threaded-python.Tests.ps1 checks this. The native modules do not declare that they run without
-# the GIL, so Python turns the GIL back on when it loads them.
+# ci/free-threaded-python.Tests.ps1 checks this. The native modules declare
+# that they run without the GIL, so the GIL stays off when Python loads them.
 # tests/test_free_threaded.py in each package checks that it does, and is
 # skipped on every other build of Python.
 on:
@@ -159,14 +159,11 @@ jobs:
             Pop-Location
           }
 
-      # The tests start with the GIL on, as the package's readme says to,
-      # because Python warns when it turns the GIL on to load a native module
-      # and every warning fails the tests. tests/test_free_threaded.py loads
-      # each module in a new interpreter without PYTHON_GIL, and checks that
-      # Python turns the GIL on and gives that warning.
+      # The tests run with the GIL off, as the native modules declare that
+      # they run without it. tests/test_free_threaded.py loads each module in
+      # a new interpreter without PYTHON_GIL, and checks that the GIL stays
+      # off and Python gives no warning.
       - name: Run the tests
-        env:
-          PYTHON_GIL: '1'
         run: |
           # The data file variables name the files restored above, before
           # any test changes folder.
