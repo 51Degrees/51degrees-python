@@ -132,6 +132,52 @@ SHARED_RESULTS = SETUP + "\n" + "\n".join([
 ])
 
 
+# Two threads set and clear the items of one evidence object while the others
+# iterate it in every way the class offers. It needs no data file.
+ITERATED_EVIDENCE = "\n".join([
+    "import sys, threading, time",
+    "from fiftyone_devicedetection_onpremise"
+    ".DeviceDetectionHashEngineModule import EvidenceDeviceDetectionSwig",
+    "evidence = EvidenceDeviceDetectionSwig()",
+    "keys = ['header.k%d' % i for i in range(24)]",
+    "stop = time.time() + %d" % SECONDS,
+    "errors = []",
+    "def change(seed):",
+    "    i = seed",
+    "    while time.time() < stop:",
+    "        for key in keys[i % 3::3]:",
+    "            evidence[key] = 'value %d' % i",
+    "        if i % 7 == 0:",
+    "            evidence.clear()",
+    "        i += 1",
+    "def iterate():",
+    "    try:",
+    "        while time.time() < stop:",
+    "            for key in evidence:",
+    "                pass",
+    "            list(iter(evidence))",
+    "            list(evidence.iterkeys())",
+    "            list(evidence.itervalues())",
+    "            list(evidence.iteritems())",
+    "            list(evidence.key_iterator())",
+    "            list(evidence.value_iterator())",
+    "            list(evidence.iterator())",
+    "    except Exception as error:",
+    "        errors.append(error)",
+    "threads = [threading.Thread(target=change, args=(seed,))",
+    "           for seed in range(2)]",
+    "threads += [threading.Thread(target=iterate) for _ in range(%d)]"
+    % (THREADS - 2),
+    "for thread in threads:",
+    "    thread.start()",
+    "for thread in threads:",
+    "    thread.join()",
+    "if errors:",
+    "    sys.exit(repr(errors))",
+    "print('done')",
+])
+
+
 @unittest.skipUnless(FREE_THREADED, "Python is not a free-threaded build")
 class ThreadsShareNativeObjectsTests(unittest.TestCase):
 
@@ -152,6 +198,23 @@ class ThreadsShareNativeObjectsTests(unittest.TestCase):
 
     def test_threads_read_one_results_object(self):
         self.run_check(SHARED_RESULTS)
+
+
+class ThreadsIterateNativeEvidenceTests(unittest.TestCase):
+    """
+    Iterating one evidence object while another thread changes it crashed
+    the process with the GIL as well as without it, so this check runs on
+    every build of Python, in a new interpreter.
+    """
+
+    def test_threads_iterate_the_evidence_others_change(self):
+        env = dict(os.environ)
+        env.pop("PYTHON_GIL", None)
+        result = subprocess.run(
+            [sys.executable, "-c", ITERATED_EVIDENCE],
+            env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(0, result.returncode, result.stderr[-2000:])
+        self.assertEqual("done", result.stdout.strip())
 
 
 if __name__ == "__main__":
