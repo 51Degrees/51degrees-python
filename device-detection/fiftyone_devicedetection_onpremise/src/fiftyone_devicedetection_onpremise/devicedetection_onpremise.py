@@ -149,9 +149,9 @@ class DeviceDetectionOnPremise(Engine):
         @type data_update_url: string
         @param data_update_url: base url for the datafile update service
         @type use_performance_graph: bool
-        @param use_performance_graph: True if the performance optimized graph should be used for processing
+        @param use_performance_graph: True if the performance optimized graph should be used for processing, False if not. Left unset, the native default applies, which is False
         @type use_predictive_graph: bool
-        @param use_predictive_graph: True if the predictive optimized graph should be used for processing
+        @param use_predictive_graph: True if the predictive optimized graph should be used for processing, False if not. Left unset, the native default applies, which is True
         @param data_update_use_url_formatter: This must be set to false to prevent the API from appending the query string parameters that are required when calling the 51Degrees Distributor service.
         @type data_update_use_url_formatter: bool
         @param data_update_product_type: The product to ask the 51Degrees Distributor for, such as V4TAC. When one is given, every request for a data file names it. When none is given, no request names a product unless the Distributor asks which of several is wanted, and the product of the data file in use is then named.
@@ -253,13 +253,15 @@ class DeviceDetectionOnPremise(Engine):
 
         config.setUseUpperPrefixHeaders(False)
 
-        # Set performance graph of predictive graph if specified
+        # Each graph setting that is given is applied, False included. Left
+        # unset, the native default applies, which is the predictive graph
+        # alone.
 
-        if(use_performance_graph):
-            config.setUsePerformanceGraph(True)
+        if use_performance_graph is not None:
+            config.setUsePerformanceGraph(bool(use_performance_graph))
 
-        if(use_predictive_graph):
-            config.setUsePredictiveGraph(True)
+        if use_predictive_graph is not None:
+            config.setUsePredictiveGraph(bool(use_predictive_graph))
 
         # If auto update is enabled then we must use a temporary copy of the file
 
