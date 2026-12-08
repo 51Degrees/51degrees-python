@@ -119,11 +119,11 @@ def _build_pipeline(data_file, performance_profile, threads, logger=None):
         # A hint for the number of threads that use the engine at once.
         concurrency = threads,
         # No JSON bundler, JavaScript builder, set headers or usage sharing
-        # element, so the engine is the only element. In production turn
-        # usage sharing on, because the requests shared improve the data
-        # every user gets.
+        # element, so the engine is the only element.
         add_javascript_builder = False,
         use_setheader_properties = False,
+        # In production turn usage sharing on, because the requests shared
+        # improve the data every user gets.
         usage_sharing = False,
         # The data file is used in place, rather than through a temporary
         # copy of a potentially very large file, and never replaced.
