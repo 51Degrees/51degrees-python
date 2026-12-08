@@ -117,17 +117,18 @@ class SwigPyIterator(object):
     def __ne__(self, x):
         return _DeviceDetectionHashEngineModule.SwigPyIterator___ne__(self, x)
 
-    def __iadd__(self, n):
-        return _DeviceDetectionHashEngineModule.SwigPyIterator___iadd__(self, n)
-
-    def __isub__(self, n):
-        return _DeviceDetectionHashEngineModule.SwigPyIterator___isub__(self, n)
-
     def __add__(self, n):
         return _DeviceDetectionHashEngineModule.SwigPyIterator___add__(self, n)
 
     def __sub__(self, n):
         return _DeviceDetectionHashEngineModule.SwigPyIterator___sub__(self, n)
+
+    def __iadd__(self, n):
+        return self.advance(n)
+
+    def __isub__(self, n):
+        return self.advance(-n)
+
     def __iter__(self):
         return self
 
