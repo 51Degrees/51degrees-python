@@ -24251,7 +24251,10 @@ SWIGINTERN PyObject *_wrap_WeightedStringListSwig___getitem____SWIG_1(PyObject *
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_WeightedValueT_std__string_t, 0 |  0 );
+  {
+    resultobj = SWIG_NewPointerObj(new WeightedValue< std::string >(*result),
+      SWIGTYPE_p_WeightedValueT_std__string_t, SWIG_POINTER_OWN);
+  }
   if (!swig::container_owner<swig::traits<std::vector< WeightedValue< std::string > >::value_type>::category>::back_reference(resultobj, swig_obj[0]) && PyErr_Occurred()) {
     SWIG_fail;
   }
@@ -25319,7 +25322,10 @@ SWIGINTERN PyObject *_wrap_WeightedStringListSwig_front(PyObject *self, PyObject
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_WeightedValueT_std__string_t, 0 |  0 );
+  {
+    resultobj = SWIG_NewPointerObj(new WeightedValue< std::string >(*result),
+      SWIGTYPE_p_WeightedValueT_std__string_t, SWIG_POINTER_OWN);
+  }
   if (!swig::container_owner<swig::traits<std::vector< WeightedValue< std::string > >::value_type>::category>::back_reference(resultobj, swig_obj[0]) && PyErr_Occurred()) {
     SWIG_fail;
   }
@@ -25377,7 +25383,10 @@ SWIGINTERN PyObject *_wrap_WeightedStringListSwig_back(PyObject *self, PyObject 
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_WeightedValueT_std__string_t, 0 |  0 );
+  {
+    resultobj = SWIG_NewPointerObj(new WeightedValue< std::string >(*result),
+      SWIGTYPE_p_WeightedValueT_std__string_t, SWIG_POINTER_OWN);
+  }
   if (!swig::container_owner<swig::traits<std::vector< WeightedValue< std::string > >::value_type>::category>::back_reference(resultobj, swig_obj[0]) && PyErr_Occurred()) {
     SWIG_fail;
   }
@@ -26739,7 +26748,10 @@ SWIGINTERN PyObject *_wrap_WeightedUTF8StringListSwig___getitem____SWIG_1(PyObje
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_WeightedValueT_std__vectorT_uint8_t_t_t, 0 |  0 );
+  {
+    resultobj = SWIG_NewPointerObj(new WeightedValue< std::vector<uint8_t> >(*result),
+      SWIGTYPE_p_WeightedValueT_std__vectorT_uint8_t_t_t, SWIG_POINTER_OWN);
+  }
   if (!swig::container_owner<swig::traits<std::vector< WeightedValue< std::vector< unsigned char > > >::value_type>::category>::back_reference(resultobj, swig_obj[0]) && PyErr_Occurred()) {
     SWIG_fail;
   }
@@ -27807,7 +27819,10 @@ SWIGINTERN PyObject *_wrap_WeightedUTF8StringListSwig_front(PyObject *self, PyOb
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_WeightedValueT_std__vectorT_uint8_t_t_t, 0 |  0 );
+  {
+    resultobj = SWIG_NewPointerObj(new WeightedValue< std::vector<uint8_t> >(*result),
+      SWIGTYPE_p_WeightedValueT_std__vectorT_uint8_t_t_t, SWIG_POINTER_OWN);
+  }
   if (!swig::container_owner<swig::traits<std::vector< WeightedValue< std::vector< unsigned char > > >::value_type>::category>::back_reference(resultobj, swig_obj[0]) && PyErr_Occurred()) {
     SWIG_fail;
   }
@@ -27865,7 +27880,10 @@ SWIGINTERN PyObject *_wrap_WeightedUTF8StringListSwig_back(PyObject *self, PyObj
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_WeightedValueT_std__vectorT_uint8_t_t_t, 0 |  0 );
+  {
+    resultobj = SWIG_NewPointerObj(new WeightedValue< std::vector<uint8_t> >(*result),
+      SWIGTYPE_p_WeightedValueT_std__vectorT_uint8_t_t_t, SWIG_POINTER_OWN);
+  }
   if (!swig::container_owner<swig::traits<std::vector< WeightedValue< std::vector< unsigned char > > >::value_type>::category>::back_reference(resultobj, swig_obj[0]) && PyErr_Occurred()) {
     SWIG_fail;
   }
@@ -29227,7 +29245,10 @@ SWIGINTERN PyObject *_wrap_WeightedBoolListSwig___getitem____SWIG_1(PyObject *se
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_WeightedValueT_bool_t, 0 |  0 );
+  {
+    resultobj = SWIG_NewPointerObj(new WeightedValue< bool >(*result),
+      SWIGTYPE_p_WeightedValueT_bool_t, SWIG_POINTER_OWN);
+  }
   if (!swig::container_owner<swig::traits<std::vector< WeightedValue< bool > >::value_type>::category>::back_reference(resultobj, swig_obj[0]) && PyErr_Occurred()) {
     SWIG_fail;
   }
@@ -30295,7 +30316,10 @@ SWIGINTERN PyObject *_wrap_WeightedBoolListSwig_front(PyObject *self, PyObject *
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_WeightedValueT_bool_t, 0 |  0 );
+  {
+    resultobj = SWIG_NewPointerObj(new WeightedValue< bool >(*result),
+      SWIGTYPE_p_WeightedValueT_bool_t, SWIG_POINTER_OWN);
+  }
   if (!swig::container_owner<swig::traits<std::vector< WeightedValue< bool > >::value_type>::category>::back_reference(resultobj, swig_obj[0]) && PyErr_Occurred()) {
     SWIG_fail;
   }
@@ -30353,7 +30377,10 @@ SWIGINTERN PyObject *_wrap_WeightedBoolListSwig_back(PyObject *self, PyObject *a
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_WeightedValueT_bool_t, 0 |  0 );
+  {
+    resultobj = SWIG_NewPointerObj(new WeightedValue< bool >(*result),
+      SWIGTYPE_p_WeightedValueT_bool_t, SWIG_POINTER_OWN);
+  }
   if (!swig::container_owner<swig::traits<std::vector< WeightedValue< bool > >::value_type>::category>::back_reference(resultobj, swig_obj[0]) && PyErr_Occurred()) {
     SWIG_fail;
   }
@@ -31715,7 +31742,10 @@ SWIGINTERN PyObject *_wrap_WeightedIntListSwig___getitem____SWIG_1(PyObject *sel
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_WeightedValueT_int_t, 0 |  0 );
+  {
+    resultobj = SWIG_NewPointerObj(new WeightedValue< int >(*result),
+      SWIGTYPE_p_WeightedValueT_int_t, SWIG_POINTER_OWN);
+  }
   if (!swig::container_owner<swig::traits<std::vector< WeightedValue< int > >::value_type>::category>::back_reference(resultobj, swig_obj[0]) && PyErr_Occurred()) {
     SWIG_fail;
   }
@@ -32783,7 +32813,10 @@ SWIGINTERN PyObject *_wrap_WeightedIntListSwig_front(PyObject *self, PyObject *a
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_WeightedValueT_int_t, 0 |  0 );
+  {
+    resultobj = SWIG_NewPointerObj(new WeightedValue< int >(*result),
+      SWIGTYPE_p_WeightedValueT_int_t, SWIG_POINTER_OWN);
+  }
   if (!swig::container_owner<swig::traits<std::vector< WeightedValue< int > >::value_type>::category>::back_reference(resultobj, swig_obj[0]) && PyErr_Occurred()) {
     SWIG_fail;
   }
@@ -32841,7 +32874,10 @@ SWIGINTERN PyObject *_wrap_WeightedIntListSwig_back(PyObject *self, PyObject *ar
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_WeightedValueT_int_t, 0 |  0 );
+  {
+    resultobj = SWIG_NewPointerObj(new WeightedValue< int >(*result),
+      SWIGTYPE_p_WeightedValueT_int_t, SWIG_POINTER_OWN);
+  }
   if (!swig::container_owner<swig::traits<std::vector< WeightedValue< int > >::value_type>::category>::back_reference(resultobj, swig_obj[0]) && PyErr_Occurred()) {
     SWIG_fail;
   }
@@ -34203,7 +34239,10 @@ SWIGINTERN PyObject *_wrap_WeightedDoubleListSwig___getitem____SWIG_1(PyObject *
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_WeightedValueT_double_t, 0 |  0 );
+  {
+    resultobj = SWIG_NewPointerObj(new WeightedValue< double >(*result),
+      SWIGTYPE_p_WeightedValueT_double_t, SWIG_POINTER_OWN);
+  }
   if (!swig::container_owner<swig::traits<std::vector< WeightedValue< double > >::value_type>::category>::back_reference(resultobj, swig_obj[0]) && PyErr_Occurred()) {
     SWIG_fail;
   }
@@ -35271,7 +35310,10 @@ SWIGINTERN PyObject *_wrap_WeightedDoubleListSwig_front(PyObject *self, PyObject
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_WeightedValueT_double_t, 0 |  0 );
+  {
+    resultobj = SWIG_NewPointerObj(new WeightedValue< double >(*result),
+      SWIGTYPE_p_WeightedValueT_double_t, SWIG_POINTER_OWN);
+  }
   if (!swig::container_owner<swig::traits<std::vector< WeightedValue< double > >::value_type>::category>::back_reference(resultobj, swig_obj[0]) && PyErr_Occurred()) {
     SWIG_fail;
   }
@@ -35329,7 +35371,10 @@ SWIGINTERN PyObject *_wrap_WeightedDoubleListSwig_back(PyObject *self, PyObject 
       SWIG_exception(SWIG_ValueError, e.what());
     }
   }
-  resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_WeightedValueT_double_t, 0 |  0 );
+  {
+    resultobj = SWIG_NewPointerObj(new WeightedValue< double >(*result),
+      SWIGTYPE_p_WeightedValueT_double_t, SWIG_POINTER_OWN);
+  }
   if (!swig::container_owner<swig::traits<std::vector< WeightedValue< double > >::value_type>::category>::back_reference(resultobj, swig_obj[0]) && PyErr_Occurred()) {
     SWIG_fail;
   }
