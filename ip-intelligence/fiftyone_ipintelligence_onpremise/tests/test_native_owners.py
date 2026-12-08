@@ -24,8 +24,10 @@
 The engine's metadata and evidence keys, and the configuration's
 collection settings, belong to the object they came from. Each keeps the
 Python object of its owner, so it can still be read after the code that
-made it has dropped the owner. The check runs in a new interpreter, so a
-crash fails the test rather than ending the test run.
+made it has dropped the owner. An item read from a weighted list is a
+copy, so it can still be read after the list's storage is freed. The
+check runs in a new interpreter, so a crash fails the test rather than
+ending the test run.
 """
 
 import os
@@ -60,12 +62,22 @@ CHECK = "\n".join([
     "strings = config.getStrings()",
     "before.append(strings.getCapacity())",
     "del config",
+    "evidence = module.EvidenceIpiSwig()",
+    "evidence['server.client-ip'] = '8.8.8.8'",
+    "results = engine.process(evidence)",
+    "items = module.WeightedStringListSwig(",
+    "    results.getValuesAsWeightedStringList('AsnName').getValue())",
+    "item = items[0]",
+    "before.append(item.getValue())",
+    "items.swap(module.WeightedStringListSwig())",
+    "del results",
     "pipeline.close()",
     "del pipeline, engine",
     "gc.collect()",
     "other = [module.VectorStringSwig(['x%d' % i] * 8) for i in range(2000)]",
     "after = read()",
     "after.append(strings.getCapacity())",
+    "after.append(item.getValue())",
     "print(before == after, len(before))",
 ])
 
@@ -81,7 +93,7 @@ class NativeOwnersTests(unittest.TestCase):
             [sys.executable, "-c", CHECK, DATA_FILE],
             env=env, capture_output=True, text=True, timeout=300)
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
-        self.assertEqual("True 4", result.stdout.strip())
+        self.assertEqual("True 5", result.stdout.strip())
 
 
 if __name__ == "__main__":
