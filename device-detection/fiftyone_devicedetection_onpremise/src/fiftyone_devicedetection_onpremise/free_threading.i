@@ -38,18 +38,19 @@
  *   Getting an item copies the value while the map is locked, because the
  *   value is read after the call.
  * - Every call that reads a results object locks it.
- * - Iterating a string map, with a for loop, iter, iterkeys, itervalues,
- *   iteritems, iterator, key_iterator, or value_iterator, iterates a copy
- *   of the map taken by the locked copy constructor. The iterator keeps the
- *   copy, so a change to the map on another thread cannot reach it.
+ * - Iterating a string map, with a for loop, iter, iterkeys,
+ *   itervalues, iteritems, iterator, key_iterator, or
+ *   value_iterator, iterates a copy of the map taken by the locked
+ *   copy constructor. The iterator keeps the copy, so a change to the
+ *   map on another thread cannot reach it.
  * - A string map's begin, end, rbegin, rend, find, lower_bound, and
- *   upper_bound are not wrapped. The iterators they return point into the
- *   map between calls and hold no reference to it, so no lock can cover
- *   them.
- * No other call on a map is locked. Calls on different objects never wait
- * for each other, and the engine itself is not locked, so lookups on
- * different evidence run at once. Builds of Python with the GIL need no
- * lock, so there it does nothing. */
+ *   upper_bound are not wrapped. The iterators they return point into
+ *   the map between calls and hold no reference to it, so no lock can
+ *   cover them.
+ * No other call on a map is locked. Calls on different objects never
+ * wait for each other, and the engine itself is not locked, so lookups
+ * on different evidence run at once. Builds of Python with the GIL need
+ * no lock, so there it does nothing. */
 %{
 #ifdef Py_GIL_DISABLED
 /* Locks a Python object for the life of this value, unless it is null or a
@@ -265,7 +266,8 @@ FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::count), swig_obj[0])
         self = MapStringStringSwig(self)
 %}
 
-/* The calls that return an iterator into the map itself are not wrapped. */
+/* The calls that return an iterator into the map itself are not
+ * wrapped. */
 %ignore std::map<std::string, std::string>::begin;
 %ignore std::map<std::string, std::string>::end;
 %ignore std::map<std::string, std::string>::rbegin;
