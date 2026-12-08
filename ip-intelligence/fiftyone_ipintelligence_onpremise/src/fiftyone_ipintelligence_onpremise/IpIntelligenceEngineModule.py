@@ -841,7 +841,14 @@ class EngineBaseSwig(object):
         return _IpIntelligenceEngineModule.EngineBaseSwig_setDataUpdateUrl(self, updateUrl)
 
     def getMetaData(self):
-        return _IpIntelligenceEngineModule.EngineBaseSwig_getMetaData(self)
+        val = _IpIntelligenceEngineModule.EngineBaseSwig_getMetaData(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getAutomaticUpdatesEnabled(self):
         return _IpIntelligenceEngineModule.EngineBaseSwig_getAutomaticUpdatesEnabled(self)
@@ -880,7 +887,14 @@ class EngineBaseSwig(object):
         return _IpIntelligenceEngineModule.EngineBaseSwig_getType(self)
 
     def getKeys(self):
-        return _IpIntelligenceEngineModule.EngineBaseSwig_getKeys(self)
+        val = _IpIntelligenceEngineModule.EngineBaseSwig_getKeys(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getRequiredProperties(self):
         return _IpIntelligenceEngineModule.EngineBaseSwig_getRequiredProperties(self)
@@ -1733,37 +1747,114 @@ class ConfigIpiSwig(ConfigBaseSwig):
         return _IpIntelligenceEngineModule.ConfigIpiSwig_setConcurrency(self, concurrency)
 
     def getStrings(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getStrings(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getStrings(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getComponents(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getComponents(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getComponents(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getMaps(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getMaps(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getMaps(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getProperties(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getProperties(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getProperties(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getValues(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getValues(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getValues(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getProfiles(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getProfiles(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getProfiles(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getGraphs(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getGraphs(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getGraphs(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getProfileGroups(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getProfileGroups(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getProfileGroups(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getProfileOffsets(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getProfileOffsets(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getProfileOffsets(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getPropertyTypes(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getPropertyTypes(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getPropertyTypes(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getGraph(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getGraph(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getGraph(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getConcurrency(self):
         return _IpIntelligenceEngineModule.ConfigIpiSwig_getConcurrency(self)

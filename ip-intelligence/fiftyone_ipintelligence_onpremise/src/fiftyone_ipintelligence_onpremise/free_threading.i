@@ -330,6 +330,65 @@ FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::count), swig_obj[0])
 %ignore std::map<std::string, std::string>::erase(iterator);
 %ignore std::map<std::string, std::string>::erase(iterator, iterator);
 
+/* getMetaData and getKeys return objects that belong to the engine.
+ * Each keeps the Python object of the engine it came from, so the
+ * engine outlives them. */
+%pythonappend EngineBase::getMetaData %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+%pythonappend EngineBase::getKeys %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+
+/* The configuration's getters return objects that belong to it. Each
+ * keeps the Python object of the configuration it came from. */
+%pythonappend ConfigIpi::getComponents %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+%pythonappend ConfigIpi::getGraph %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+%pythonappend ConfigIpi::getGraphs %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+%pythonappend ConfigIpi::getMaps %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+%pythonappend ConfigIpi::getProfileGroups %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+%pythonappend ConfigIpi::getProfileOffsets %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+%pythonappend ConfigIpi::getProfiles %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+%pythonappend ConfigIpi::getProperties %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+%pythonappend ConfigIpi::getPropertyTypes %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+%pythonappend ConfigIpi::getStrings %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+%pythonappend ConfigIpi::getValues %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+
 /* Every read of a results object locks it. */
 %define FIFTYONE_LOCKED_RESULTS(class)
 FIFTYONE_LOCKED(class::containsProperty, swig_obj[0])
