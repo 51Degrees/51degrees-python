@@ -20,7 +20,6 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
-import flask_unittest
 import os
 import re
 import tempfile
@@ -30,22 +29,24 @@ from fiftyone_pipeline_core.logger import Logger
 from fiftyone_devicedetection_examples.example_utils import ExampleUtils
 from fiftyone_devicedetection_examples.onpremise.gettingstarted_web.app import GettingStartedWeb
 
-class OnPremiseGettingStartedWebTests(flask_unittest.ClientTestCase):
-    # Assign the `Flask` app object
-    #data_file = ExampleUtils.find_file("51Degrees-LiteV4.1.hash")
-
-    logger = Logger()
-    config = GettingStartedWeb.build_config()
-    app = GettingStartedWeb().build(config, logger).app
+class OnPremiseGettingStartedWebTests(unittest.TestCase):
 
     # The example's config.json shares usage, so sending is stood in for
     # while the tests run and while the pipeline closes, and no usage data
-    # leaves the machine the tests run on.
+    # leaves the machine the tests run on. The app is built here rather than
+    # when the module loads, so a missing data file fails these tests and
+    # not the loading of every test.
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
         cls.sending = mock.patch("requests.post")
         cls.sending.start()
+        try:
+            config = GettingStartedWeb.build_config()
+            cls.app = GettingStartedWeb().build(config, Logger()).app
+        except BaseException:
+            cls.sending.stop()
+            raise
 
     # The example's pipeline lives as long as its app, so it is closed once
     # the tests are finished with the app.
@@ -57,16 +58,19 @@ class OnPremiseGettingStartedWebTests(flask_unittest.ClientTestCase):
             cls.sending.stop()
         super().tearDownClass()
 
-    def test_onpremise_getting_started_web(self, client):
-        response = client.get('/')
+    def setUp(self):
+        self.client = self.app.test_client()
+
+    def test_onpremise_getting_started_web(self):
+        response = self.client.get('/')
         self.assertEqual(200, response.status_code)
         self.assertIn(b"Find out more", response.data)
 
     # The page references the client-side script by the '/51Degrees.core.js' name used
     # by the web integrations in the other Pipeline APIs, so check that the route
     # returns the bundle rather than, for example, falling through to the page.
-    def test_onpremise_getting_started_web_core_js(self, client):
-        response = client.get('/51Degrees.core.js')
+    def test_onpremise_getting_started_web_core_js(self):
+        response = self.client.get('/51Degrees.core.js')
         self.assertEqual(200, response.status_code)
         self.assertEqual("application/x-javascript", response.headers["Content-Type"])
         self.assertIn(b"fiftyoneDegreesManager", response.data)
@@ -74,15 +78,15 @@ class OnPremiseGettingStartedWebTests(flask_unittest.ClientTestCase):
     # The script takes its sequence number from the SequenceElement. Without that
     # element in config.json the script is rendered as 'var sequence=;', which
     # does not parse, so the browser never defines 'fod'.
-    def test_onpremise_getting_started_web_core_js_has_sequence(self, client):
-        response = client.get('/51Degrees.core.js')
+    def test_onpremise_getting_started_web_core_js_has_sequence(self):
+        response = self.client.get('/51Degrees.core.js')
         self.assertIsNone(
             re.search(rb"sequence\s*=\s*;", response.data),
             "the script has no sequence number, so it will not parse")
 
     # The page must load the script from that route rather than inline it.
-    def test_onpremise_getting_started_web_references_core_js(self, client):
-        response = client.get('/')
+    def test_onpremise_getting_started_web_references_core_js(self):
+        response = self.client.get('/')
         self.assertIn(b'<script src="/51Degrees.core.js"></script>', response.data)
 
 

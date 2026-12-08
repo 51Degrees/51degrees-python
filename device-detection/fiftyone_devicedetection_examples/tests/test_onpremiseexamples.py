@@ -38,8 +38,13 @@ from .live_cloud import is_set
 # Set to run the performance tests.
 RUN_PERFORMANCE_TESTS = "_51DEGREES_RUN_PERFORMANCE_TESTS"
 
-# The fetched data file the update example updates.
+# The fetched data file the update example updates. The example will not
+# update the free Lite file, so these tests need this licensed one, where
+# CI's fetch-assets script puts it in this checkout.
 TAC_DATAFILE_NAME = "TAC-HashV41.hash"
+TAC_DATAFILE = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
+    ExampleUtils.DATA_FOLDER, TAC_DATAFILE_NAME)
 
 # The products the stand-in's licence key holds, the second being the
 # product of the TAC data file.
@@ -77,10 +82,14 @@ class DeviceDetectionExampleTests(unittest.TestCase):
         """Runs the data file update example against the stand-in, which
         serves a copy of the fetched TAC data file published tomorrow. Gives the requests the stand-in received, the published
         date of the file the example updated, and the date it should hold."""
-        source = ExampleUtils.find_file(TAC_DATAFILE_NAME)
-        self.assertIsNotNone(
-            source, f"{TAC_DATAFILE_NAME} is missing. CI's fetch-assets "
-            "script puts it in place.")
+        source = os.path.normpath(TAC_DATAFILE)
+        if not os.path.isfile(source):
+            message = (f"No {TAC_DATAFILE_NAME} at '{source}'. CI's "
+                "fetch-assets script puts it in place.")
+            # In CI a missing file fails the tests, as it always has.
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                self.fail(message)
+            self.skipTest(message)
         with tempfile.TemporaryDirectory() as folder:
             target = os.path.join(folder, TAC_DATAFILE_NAME)
             shutil.copyfile(source, target)

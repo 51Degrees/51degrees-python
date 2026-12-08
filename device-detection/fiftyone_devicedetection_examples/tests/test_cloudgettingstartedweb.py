@@ -20,7 +20,6 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
-import flask_unittest
 import re
 import unittest
 from fiftyone_pipeline_core.logger import Logger
@@ -35,19 +34,29 @@ RESOURCE_KEY = find_resource_key()
     RESOURCE_KEY,
     no_resource_key(
         "the device product", "device detection properties", several=True))
-class CloudGettingStartedWebTests(flask_unittest.ClientTestCase):
+class CloudGettingStartedWebTests(unittest.TestCase):
     # The test client sends no User-Agent of its own, so supply one that detection can
     # resolve to a hardware profile.
     CHROME_USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
         "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 
-    # Assign the `Flask` app object
-    resource_key = RESOURCE_KEY
-    logger = Logger()
-    app = GettingStartedWeb().build(resource_key, logger).app         if resource_key else None
+    # The app is built only when the tests run, which they do only with a
+    # resource key, so the module loads without one and the tests skip.
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.app = GettingStartedWeb().build(RESOURCE_KEY, Logger()).app
 
-    def test_cloud_getting_started_web(self, client):
-        response = client.get('/')
+    @classmethod
+    def tearDownClass(cls):
+        GettingStartedWeb.pipeline.close()
+        super().tearDownClass()
+
+    def setUp(self):
+        self.client = self.app.test_client()
+
+    def test_cloud_getting_started_web(self):
+        response = self.client.get('/')
         self.assertEqual(200, response.status_code)
         self.assertIn(b"Find out more", response.data)
 
@@ -55,8 +64,8 @@ class CloudGettingStartedWebTests(flask_unittest.ClientTestCase):
     # inlined client-side script. Now that the script is served separately, check that the
     # page renders a real one of its own, and that detection actually found a profile
     # rather than returning the all-zero id.
-    def test_cloud_getting_started_web_device_id(self, client):
-        response = client.get('/', headers={"User-Agent": self.CHROME_USER_AGENT})
+    def test_cloud_getting_started_web_device_id(self):
+        response = self.client.get('/', headers={"User-Agent": self.CHROME_USER_AGENT})
         self.assertEqual(200, response.status_code)
         device_ids = re.findall(r"\d+-\d+-\d+-\d+", response.get_data(as_text=True))
         self.assertTrue(device_ids, "No device id was rendered on the page")
@@ -65,8 +74,8 @@ class CloudGettingStartedWebTests(flask_unittest.ClientTestCase):
     # The page references the client-side script by the '/51Degrees.core.js' name used
     # by the web integrations in the other Pipeline APIs, so check that the route
     # returns the bundle rather than, for example, falling through to the page.
-    def test_cloud_getting_started_web_core_js(self, client):
-        response = client.get('/51Degrees.core.js')
+    def test_cloud_getting_started_web_core_js(self):
+        response = self.client.get('/51Degrees.core.js')
         self.assertEqual(200, response.status_code)
         self.assertEqual("application/x-javascript", response.headers["Content-Type"])
         self.assertIn(b"fiftyoneDegreesManager", response.data)
