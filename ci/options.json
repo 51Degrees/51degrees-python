@@ -5,7 +5,7 @@
     "Language": "python",
     "LanguageVersion": "3.14t",
     "RunPerformance": true,
-    "PackageRequirement": false
+    "PackageRequirement": true
   },
   {
     "Name": "Ubuntu_Python_3.14",
