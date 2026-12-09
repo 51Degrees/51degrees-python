@@ -23,8 +23,8 @@
 <!DOCTYPE html>
 {# Human Confidence demo page.
    Served by app.py, which puts in the client script address and the page
-   id the package issued for this page, and holds the License Key server
-   side. Styling is the 51Degrees example
+   id it made for this page, and holds the License Key and the page's
+   transaction server side. Styling is the 51Degrees example
    design system, vendored with this example as the 51Did demo vendors
    it. #}
 <html lang="en">
@@ -39,8 +39,8 @@
   <h2 class="c-eg-page__title">Human Confidence demo</h2>
   <p class="c-eg-page__lead">This page shows how likely it is that a
   person is looking at it. The server asks the cloud first. Then your
-  browser runs the 51Degrees browser tests, and the server reads the
-  result through its pipeline, which redeems the sealed result. The
+  browser runs the 51Degrees browser tests and hands the sealed value to
+  the server, which redeems it with its License Key and acts on it. The
   License Key stays on the server.</p>
 
   <table class="c-eg-table">
@@ -67,7 +67,7 @@
           class="c-eg-status c-eg-status--none">waiting&#8230;</span></td>
       </tr>
       <tr class="c-eg-table__row">
-        <td class="c-eg-table__cell c-eg-table__cell--key">3. Read by the server's pipeline</td>
+        <td class="c-eg-table__cell c-eg-table__cell--key">3. Redeemed and acted on by the server</td>
         <td class="c-eg-table__cell"><span id="redeem-detail"
           class="c-eg-status c-eg-status--none">waiting&#8230;</span></td>
         <td class="c-eg-table__cell"><span id="redeem-level"
@@ -97,8 +97,9 @@
 <script>
 (function () {
   "use strict";
-  // The client script address and the page id the package issued for this
-  // page. The script address binds the sealed result to this page.
+  // The client script address and the page id the server made for this
+  // page. The script address carries the page's transaction, which ties
+  // the sealed value to this page.
   var SCRIPT_URL = {{ script_url|tojson }};
   var PAGE = {{ page_id|tojson }};
 
@@ -148,10 +149,9 @@
     .then(showPassive)
     .catch(function (error) { show("passive-level", String(error), FAIL); });
 
-  // Step 3. The page always sends the sealed result and its page id to the
-  // server, which reads the two properties through its pipeline. The
-  // package redeems the sealed result there. These are the lines of page
-  // code a consumer writes.
+  // Step 3. The page always sends the sealed value and its page id to the
+  // server, which redeems it with its License Key and acts on it. These
+  // are the lines of page code a consumer writes.
   function send(value) {
     var body = new URLSearchParams();
     body.set("humanconfidence", value || "");
@@ -166,31 +166,31 @@
       show("redeem-level", "no level", NONE);
       return;
     }
-    // With no source, the sealed result wasn't redeemed, and the server
+    // With no source, the sealed value wasn't redeemed, and the server
     // says why.
-    show("redeem-detail", answer.source
-      || answer.humanConfidenceSourceNullReason || "not returned", NONE);
+    show("redeem-detail", answer.source || answer.reason || "not returned",
+      NONE);
     if (answer.humanConfidence) {
       show("redeem-level", answer.humanConfidence,
         levelClass(answer.humanConfidence));
     } else {
-      // No level, so the page shows why, as for any other property with
-      // no value.
-      show("redeem-level", answer.humanConfidenceNullReason || "no level",
-        NONE);
+      show("redeem-level", "no level", NONE);
+    }
+    // The server has already acted on the level. The page only shows it.
+    if (answer.action) {
+      show("note", "The server " + answer.action + ".", NONE);
     }
   }
 
-  // A sealed result redeems once, so the package can't redeem it a second
-  // time.
+  // A sealed result redeems once, so the server doesn't send it to the
+  // cloud a second time.
   function offerAgain(value) {
     var again = document.getElementById("again");
     again.style.display = "";
     again.onclick = function () {
       send(value).then(function (second) {
         document.getElementById("again-result").textContent =
-          " Second time: " + (second.humanConfidence
-            || second.humanConfidenceNullReason || second.error);
+          " Second time: " + (second.humanConfidence || second.error);
       });
     };
   }

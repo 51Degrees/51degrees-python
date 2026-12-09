@@ -44,9 +44,12 @@ key in _51DEGREES_RESOURCE_KEY_BASIC. Only the Cloud Human Confidence
 workflow sets the two staging names, and without them these tests skip.
 The other tests call the cloud _51DEGREES_CLOUD_ENDPOINT names.
 
-Only the passive step is run here. The active step needs the browser tests,
-which only a browser runs.
+Only the passive step is run here in full. The active step needs the
+browser tests, which only a browser runs. The redeem call is checked with a
+value that is not sealed, which the cloud refuses, so it counts as Medium.
 """
+
+import re
 
 import pytest
 import requests
@@ -296,3 +299,18 @@ def test_licence_key_never_reaches_the_browser(client):
     for response in (client.get("/", headers=HEADERS),
                      client.get("/passive", headers=HEADERS)):
         assert licence_key.encode() not in response.data
+
+
+def test_a_value_that_is_not_sealed_counts_as_medium(client, license_key):
+    """The server sends the value with the page's transaction to the
+    cloud's redeem address, which refuses it, so the visitor counts as
+    Medium with the status the cloud gave."""
+    page = client.get("/", headers=HEADERS).get_data(as_text=True)
+    page_id = re.search(r'var PAGE = "([^"]+)"', page).group(1)
+    response = client.post("/humanconfidence", data={
+        "humanconfidence": "High", "humanconfidencepage": page_id})
+    answer = response.get_json()
+    assert answer["humanConfidence"] == "Medium", answer
+    assert answer["source"] is None, answer
+    assert answer["reason"].startswith("Not redeemed, status "), answer
+    assert license_key.encode() not in response.data
