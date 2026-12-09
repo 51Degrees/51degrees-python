@@ -263,8 +263,14 @@ class VectorStringSwig(object):
 
     def __setslice__(self, *args):
 
-        args = tuple(a[:] if isinstance(a, type(self)) else a
-                     for a in args)
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
 
 
         return _IpIntelligenceEngineModule.VectorStringSwig___setslice__(self, *args)
@@ -283,8 +289,12 @@ class VectorStringSwig(object):
 
         args = tuple(a[:] if isinstance(a, type(self))
                      else a._fiftyone_copy()
-                     if hasattr(a, "_fiftyone_copy") else a
-                     for a in args)
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
 
 
         return _IpIntelligenceEngineModule.VectorStringSwig___setitem__(self, *args)
@@ -323,6 +333,10 @@ class VectorStringSwig(object):
     def __init__(self, *args):
 
         args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
                      else a for a in args)
 
 
@@ -657,8 +671,14 @@ class UTF8StringSwig(object):
 
     def __setslice__(self, *args):
 
-        args = tuple(a[:] if isinstance(a, type(self)) else a
-                     for a in args)
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
 
 
         return _IpIntelligenceEngineModule.UTF8StringSwig___setslice__(self, *args)
@@ -677,8 +697,12 @@ class UTF8StringSwig(object):
 
         args = tuple(a[:] if isinstance(a, type(self))
                      else a._fiftyone_copy()
-                     if hasattr(a, "_fiftyone_copy") else a
-                     for a in args)
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
 
 
         return _IpIntelligenceEngineModule.UTF8StringSwig___setitem__(self, *args)
@@ -717,6 +741,10 @@ class UTF8StringSwig(object):
     def __init__(self, *args):
 
         args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
                      else a for a in args)
 
 
@@ -1198,8 +1226,14 @@ class WeightedStringListSwig(object):
 
     def __setslice__(self, *args):
 
-        args = tuple(a[:] if isinstance(a, type(self)) else a
-                     for a in args)
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
 
 
         return _IpIntelligenceEngineModule.WeightedStringListSwig___setslice__(self, *args)
@@ -1218,8 +1252,12 @@ class WeightedStringListSwig(object):
 
         args = tuple(a[:] if isinstance(a, type(self))
                      else a._fiftyone_copy()
-                     if hasattr(a, "_fiftyone_copy") else a
-                     for a in args)
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
 
 
         return _IpIntelligenceEngineModule.WeightedStringListSwig___setitem__(self, *args)
@@ -1258,6 +1296,10 @@ class WeightedStringListSwig(object):
     def __init__(self, *args):
 
         args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
                      else a for a in args)
 
 
@@ -1333,8 +1375,14 @@ class WeightedUTF8StringListSwig(object):
 
     def __setslice__(self, *args):
 
-        args = tuple(a[:] if isinstance(a, type(self)) else a
-                     for a in args)
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
 
 
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig___setslice__(self, *args)
@@ -1353,8 +1401,12 @@ class WeightedUTF8StringListSwig(object):
 
         args = tuple(a[:] if isinstance(a, type(self))
                      else a._fiftyone_copy()
-                     if hasattr(a, "_fiftyone_copy") else a
-                     for a in args)
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
 
 
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig___setitem__(self, *args)
@@ -1393,6 +1445,10 @@ class WeightedUTF8StringListSwig(object):
     def __init__(self, *args):
 
         args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
                      else a for a in args)
 
 
@@ -1468,8 +1524,14 @@ class WeightedBoolListSwig(object):
 
     def __setslice__(self, *args):
 
-        args = tuple(a[:] if isinstance(a, type(self)) else a
-                     for a in args)
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
 
 
         return _IpIntelligenceEngineModule.WeightedBoolListSwig___setslice__(self, *args)
@@ -1488,8 +1550,12 @@ class WeightedBoolListSwig(object):
 
         args = tuple(a[:] if isinstance(a, type(self))
                      else a._fiftyone_copy()
-                     if hasattr(a, "_fiftyone_copy") else a
-                     for a in args)
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
 
 
         return _IpIntelligenceEngineModule.WeightedBoolListSwig___setitem__(self, *args)
@@ -1528,6 +1594,10 @@ class WeightedBoolListSwig(object):
     def __init__(self, *args):
 
         args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
                      else a for a in args)
 
 
@@ -1603,8 +1673,14 @@ class WeightedIntListSwig(object):
 
     def __setslice__(self, *args):
 
-        args = tuple(a[:] if isinstance(a, type(self)) else a
-                     for a in args)
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
 
 
         return _IpIntelligenceEngineModule.WeightedIntListSwig___setslice__(self, *args)
@@ -1623,8 +1699,12 @@ class WeightedIntListSwig(object):
 
         args = tuple(a[:] if isinstance(a, type(self))
                      else a._fiftyone_copy()
-                     if hasattr(a, "_fiftyone_copy") else a
-                     for a in args)
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
 
 
         return _IpIntelligenceEngineModule.WeightedIntListSwig___setitem__(self, *args)
@@ -1663,6 +1743,10 @@ class WeightedIntListSwig(object):
     def __init__(self, *args):
 
         args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
                      else a for a in args)
 
 
@@ -1738,8 +1822,14 @@ class WeightedDoubleListSwig(object):
 
     def __setslice__(self, *args):
 
-        args = tuple(a[:] if isinstance(a, type(self)) else a
-                     for a in args)
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
 
 
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig___setslice__(self, *args)
@@ -1758,8 +1848,12 @@ class WeightedDoubleListSwig(object):
 
         args = tuple(a[:] if isinstance(a, type(self))
                      else a._fiftyone_copy()
-                     if hasattr(a, "_fiftyone_copy") else a
-                     for a in args)
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
 
 
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig___setitem__(self, *args)
@@ -1798,6 +1892,10 @@ class WeightedDoubleListSwig(object):
     def __init__(self, *args):
 
         args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
                      else a for a in args)
 
 

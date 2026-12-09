@@ -149,6 +149,34 @@ SHARED_SERIALIZER = "\n".join([
 ])
 
 
+# A collection setting read from a configuration points into the
+# configuration. Set after the configuration is dropped and other
+# configurations are made, it must change none of them.
+COLLECTION_OWNER = "\n".join([
+    "import gc",
+    "import fiftyone_devicedetection_onpremise"
+    ".DeviceDetectionHashEngineModule as module",
+    "strings = module.ConfigHashSwig().getStrings()",
+    "gc.collect()",
+    "others = [module.ConfigHashSwig() for _ in range(500)]",
+    "strings.setCapacity(424242)",
+    "print(sum(other.getStrings().getCapacity() == 424242",
+    "          for other in others), strings.getCapacity())",
+])
+
+
+class CollectionOwnerTests(unittest.TestCase):
+
+    def test_collection_settings_outlive_their_configuration(self):
+        env = dict(os.environ)
+        env.pop("PYTHON_GIL", None)
+        result = subprocess.run(
+            [sys.executable, "-c", COLLECTION_OWNER],
+            env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(0, result.returncode, result.stderr[-2000:])
+        self.assertEqual("0 424242", result.stdout.strip())
+
+
 @unittest.skipUnless(
     os.path.exists(DATA_FILE), "the data file is not in cxx/data")
 class NativeOwnersTests(unittest.TestCase):

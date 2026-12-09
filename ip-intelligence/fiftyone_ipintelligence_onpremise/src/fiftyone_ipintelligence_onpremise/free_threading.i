@@ -427,12 +427,22 @@ FIFTYONE_LOCKED(%arg(std::vector<WeightedValue<double>>::vector(vector<WeightedV
 %pythonprepend std::vector::__setitem__ %{
         args = tuple(a[:] if isinstance(a, type(self))
                      else a._fiftyone_copy()
-                     if hasattr(a, "_fiftyone_copy") else a
-                     for a in args)
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
 %}
 %pythonprepend std::vector::__setslice__ %{
-        args = tuple(a[:] if isinstance(a, type(self)) else a
-                     for a in args)
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
 %}
 %pythonprepend RequiredPropertiesConfig::RequiredPropertiesConfig %{
         args = tuple(a[:] if isinstance(a, VectorStringSwig) else a
@@ -502,9 +512,10 @@ FIFTYONE_LOCKED(EngineBase::getAutomaticUpdatesEnabled, swig_obj[0])
 FIFTYONE_LOCKED(EngineIpi::EngineIpi, swig_obj[1])
 
 /* A weighted value read from a list is an object any thread can hold.
- * Each of its calls locks it. A list call that takes a value copies it
- * first, by _fiftyone_copy, which locks the value, so the list never
- * reads a value another thread is changing. */
+ * Each of its calls locks it. A list call that takes a value, or a
+ * Python list or tuple of values, copies each value first, by
+ * _fiftyone_copy, which locks the value, so the list never reads a
+ * value another thread is changing. */
 FIFTYONE_LOCKED(WeightedValue::getValue, swig_obj[0])
 FIFTYONE_LOCKED(WeightedValue::setValue, swig_obj[0])
 FIFTYONE_LOCKED(WeightedValue::getWeight, swig_obj[0])
@@ -542,6 +553,10 @@ FIFTYONE_VALUE_COPY(double)
 %}
 %pythonprepend std::vector::vector %{
         args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
                      else a for a in args)
 %}
 
