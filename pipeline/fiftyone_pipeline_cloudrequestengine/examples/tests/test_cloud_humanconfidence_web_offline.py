@@ -92,12 +92,14 @@ class StubCloud:
     def __init__(self, properties):
         self.properties = properties
         self.requests = []
-        # The sealed results already sent in a JSON call.
-        self.redeemed = set()
-        # The derived section answered for a sealed result sent the first
-        # time.
-        self.sealed_answer = {
-            "humanconfidence": "High", "humanconfidencesource": "Active"}
+        # The headers and time limit of each request, in order.
+        self.headers = []
+        self.timeouts = []
+        # The answer to a redeem call.
+        self.redeem_answer = StubResponse({
+            "humanConfidence": "High", "status": "success",
+            "verifiedAt": "2026-12-08T10:00:00Z", "secondsSinceVerified": 0,
+            "humanConfidenceSource": "Active"})
         # An answer to give in place of the usual one, by the end of the
         # address, as a StubResponse or an exception to raise.
         self.instead = {}
@@ -112,6 +114,8 @@ class StubCloud:
                 allow_redirects=True):
         data = dict(data or {})
         self.requests.append((method, url, data))
+        self.headers.append(dict(headers or {}))
+        self.timeouts.append(timeout)
         self.follows_redirects.append(allow_redirects)
         assert url.startswith(API), url
         path = url[len(API):]
@@ -133,13 +137,10 @@ class StubCloud:
             return StubResponse([
                 "header.user-agent", "header.sec-ch-ua", "query.client-ip"])
 
+        if path == "hc/redeem":
+            return self.redeem_answer
+
         if path.split("?")[0] == RESOURCE_KEY + ".json":
-            # A JSON call that carries a sealed result is answered with
-            # sealed_answer, the first time that sealed result is sent.
-            if "humanconfidence" in data and \
-                    data["humanconfidence"] not in self.redeemed:
-                self.redeemed.add(data["humanconfidence"])
-                return StubResponse({"derived": self.sealed_answer})
             return StubResponse({"derived": {
                 "humanconfidence": "Medium",
                 "humanconfidencesource": "Passive"}})
@@ -180,7 +181,7 @@ def transaction_of(script_url):
     return urllib.parse.parse_qs(query)["transaction"][0]
 
 
-def test_page_carries_the_script_address_the_package_gives(cloud):
+def test_page_carries_the_script_address_with_the_transaction(cloud):
     cloud()
     client = client_for()
     response = client.get("/")
@@ -190,12 +191,15 @@ def test_page_carries_the_script_address_the_package_gives(cloud):
     assert "Human Confidence demo" in html
     script_url, page_id = page_of(client)
     # The address of the cloud's client script for the Resource Key, with
-    # the transaction the package issued for the page.
+    # the transaction the server made for the page.
     assert script_url.startswith(
         API + RESOURCE_KEY + ".js?transaction=")
     assert transaction_of(script_url)
     assert page_id
     assert transaction_of(script_url) not in page_id
+    # The transaction is only in the script address.
+    shown = transaction_of(SCRIPT_URL.search(html).group(1))
+    assert html.count(shown) == 1
     assert '<link rel="stylesheet" href="/css/examples-main.min.css">' in html
     assert client.get("/css/examples-main.min.css").status_code == 200
 
@@ -276,6 +280,28 @@ def test_address_of_the_connection_replaces_one_a_header_names(cloud):
         "User-Agent": DESKTOP_CHROME, "Client-IP": "203.0.113.9"})
 
     assert stub.requests[-1][2]["client-ip"] == "127.0.0.1"
+
+
+# Headers only a server may supply, or that are not the visitor's to set.
+VISITOR_SET = {
+    "ja4": "t13d1516h2_visitor", "h2": "1:1|visitor",
+    "client-ip": "203.0.113.9", "protocol": "HTTP/9",
+    "id.usage": "visitor", "id.email": "visitor@example.com",
+    "id.salt": "visitor", "id.other": "visitor", "signature": "visitor",
+    "signature-input": "visitor", "signature-agent": "visitor"}
+
+
+def test_passive_never_passes_on_headers_the_visitor_cannot_set(cloud):
+    stub = cloud()
+    stub.instead["evidencekeys"] = StubResponse(
+        ["header.user-agent"] + ["header." + name for name in VISITOR_SET])
+    client_for().get("/passive", headers=dict(
+        VISITOR_SET, **{"User-Agent": DESKTOP_CHROME}))
+
+    # The cloud lists them all, and none of the visitor's values is sent.
+    # The address is the one of the connection.
+    assert stub.requests[-1][2] == {
+        "user-agent": DESKTOP_CHROME, "client-ip": "127.0.0.1"}
 
 
 def test_list_of_headers_is_asked_for_once(cloud):
@@ -478,10 +504,9 @@ def test_no_call_to_the_cloud_follows_a_redirect(cloud):
     assert not any(stub.follows_redirects)
 
 
-# Step 3, read on the server. The page sends the sealed result back, and the
-# example reads the two properties through its pipeline, whose Cloud
-# Request Engine redeems it. The example never redeems a sealed result
-# itself.
+# Step 3, read on the server. The page sends the sealed value back with its
+# page id, and the example redeems it with the cloud for the page's
+# transaction, with the License Key in a header, then acts on the level.
 
 EXAMPLE_FILES = [
     example.__file__,
@@ -490,7 +515,7 @@ EXAMPLE_FILES = [
 
 
 def send(client, sealed="a-sealed-value", page_id=None):
-    """Loads the page, then sends the sealed result with its page id, as
+    """Loads the page, then sends the sealed value with its page id, as
     the page does. Gives the answer and the page's script address."""
     script_url, issued = page_of(client)
     response = client.post("/humanconfidence", data={
@@ -500,57 +525,101 @@ def send(client, sealed="a-sealed-value", page_id=None):
     return response.get_json(), script_url
 
 
-def test_the_example_never_redeems_a_sealed_result_itself():
-    for path in EXAMPLE_FILES:
-        with open(path, encoding="utf-8") as handle:
-            text = handle.read()
-        assert "hc/redeem" not in text, path
-        assert "sealedResult" not in text, path
+def test_the_example_redeems_without_the_package():
+    with open(example.__file__, encoding="utf-8") as handle:
+        source = handle.read()
+    for name in ("CloudRequestEngine", "DerivedCloud",
+                 "HumanConfidenceTransactions", "PipelineBuilder"):
+        assert name not in source, name
 
 
-def test_the_package_redeems_through_the_json_call(cloud):
+def test_the_example_redeems_with_the_license_key_in_a_header(cloud):
     stub = cloud()
     answer, script_url = send(client_for())
 
     assert answer == {"source": "Active", "humanConfidence": "High",
-                      "humanConfidenceNullReason": None,
-                      "humanConfidenceSourceNullReason": None}
-    assert stub.sent_to("hc/redeem") == []
-    method, url, data = stub.sent_to(".json?")[-1]
+                      "reason": None, "action": example.ACTIONS["High"]}
+    redeems = stub.sent_to("hc/redeem")
+    assert len(redeems) == 1
+    method, url, data = redeems[0]
     assert method == "POST"
-    assert url == API + RESOURCE_KEY + ".json?"
-    # The sealed result as the page sent it, the transaction the package
-    # kept for the page, and the License Key, which only this server holds.
-    assert data["humanconfidence"] == "a-sealed-value"
-    assert data["transaction"] == transaction_of(script_url)
-    assert data["license"] == LICENCE_KEY
-    assert "humanconfidencepage" not in data
+    assert url == API + "hc/redeem"
+    # The sealed value as the page sent it, and the transaction the server
+    # kept for the page, as a form.
+    assert data == {"sealedResult": "a-sealed-value",
+                    "transaction": transaction_of(script_url)}
+    index = stub.requests.index(redeems[0])
+    assert stub.headers[index] == {"X-51D-License-Key": LICENCE_KEY}
+    assert stub.timeouts[index] == example.REDEEM_TIMEOUT
+    assert stub.follows_redirects[index] is False
+    # Nothing goes to the cloud's JSON call.
+    assert stub.sent_to(".json") == []
 
 
-def test_the_example_shows_the_value_the_package_gives(cloud):
+def test_the_example_gives_the_level_and_source_the_cloud_redeemed(cloud):
     stub = cloud()
-    stub.sealed_answer = {
-        "humanconfidence": "Low", "humanconfidencesource": "Passive"}
+    stub.redeem_answer = StubResponse({
+        "humanConfidence": "Low", "status": "success",
+        "humanConfidenceSource": "Passive"})
     answer = send(client_for())[0]
 
     assert answer["humanConfidence"] == "Low"
     assert answer["source"] == "Passive"
+    assert answer["action"] == example.ACTIONS["Low"]
 
 
-def test_a_sealed_result_the_cloud_did_not_redeem_gives_medium(cloud):
+# Answers from the redeem call that are not a success with a level. Each
+# counts as Medium.
+NOT_REDEEMED = [
+    StubResponse({"humanConfidence": "Medium", "status": "unreadable"}),
+    StubResponse({"humanConfidence": "Medium", "status": "expired"}),
+    StubResponse({"humanConfidence": "High", "status": "unknown"}),
+    StubResponse({"humanConfidence": "High"}),
+    StubResponse({"humanConfidence": "Highest", "status": "success"}),
+    StubResponse({"humanConfidence": "High", "status": "success"}, 500),
+    StubResponse({"humanConfidence": "High", "status": "success"}, 302),
+    StubResponse("High"),
+    StubResponse('["success", "High"]'),
+    requests.exceptions.ConnectionError("cannot be reached"),
+    requests.exceptions.Timeout("took too long"),
+]
+
+
+@pytest.mark.parametrize("redeemed", NOT_REDEEMED)
+def test_anything_but_a_success_counts_as_medium(cloud, redeemed):
     stub = cloud()
-    stub.sealed_answer = {
-        "humanconfidence": "Medium", "humanconfidencesource": None,
-        "humanconfidencesourcenullreason":
-            "No value: the sealed result expired. Redeem it within 10 "
-            "seconds of it being made."}
+    stub.instead["hc/redeem"] = redeemed
     answer = send(client_for())[0]
 
     assert answer["humanConfidence"] == "Medium"
     assert answer["source"] is None
-    assert answer["humanConfidenceSourceNullReason"] == \
-        "No value: the sealed result expired. Redeem it within 10 seconds " \
-        "of it being made."
+    assert answer["reason"]
+    assert answer["action"] == example.ACTIONS["Medium"]
+
+
+@pytest.mark.parametrize("sealed", ["", "x" * (example.MAX_SEALED + 1)])
+def test_an_empty_or_oversized_value_is_never_sent(cloud, sealed):
+    stub = cloud()
+    answer = send(client_for(), sealed=sealed)[0]
+
+    assert answer["humanConfidence"] == "Medium"
+    assert stub.sent_to("hc/redeem") == []
+
+
+def test_a_value_of_the_largest_size_is_sent(cloud):
+    stub = cloud()
+    send(client_for(), sealed="x" * example.MAX_SEALED)
+
+    assert len(stub.sent_to("hc/redeem")) == 1
+
+
+def test_a_page_the_server_did_not_serve_is_not_sent(cloud):
+    stub = cloud()
+    answer, _ = send(client_for(), page_id="a-page-never-served")
+
+    assert answer["source"] is None
+    assert answer["humanConfidence"] == "Medium"
+    assert stub.sent_to("hc/redeem") == []
 
 
 def test_a_sealed_result_sent_again_is_not_redeemed_again(cloud):
@@ -565,64 +634,110 @@ def test_a_sealed_result_sent_again_is_not_redeemed_again(cloud):
     assert first["humanConfidence"] == "High"
     assert second == {
         "source": None, "humanConfidence": "Medium",
-        "humanConfidenceNullReason": None,
-        "humanConfidenceSourceNullReason":
-            "No value: no transaction is kept for this page. Send the sealed "
-            "result once, with its page id, to the server that served the "
-            "page."}
-    # The transaction was used, so the package did not send the sealed
-    # result again.
-    assert "humanconfidence" not in stub.sent_to(".json?")[-1][2]
+        "reason": "No transaction is kept for this page.",
+        "action": example.ACTIONS["Medium"]}
+    # The transaction was used, so the server did not send the sealed
+    # result to the cloud again.
+    assert len(stub.sent_to("hc/redeem")) == 1
 
 
-def test_a_page_the_package_did_not_serve_is_not_redeemed(cloud):
+def test_a_sealed_result_goes_to_the_cloud_for_one_page_only(cloud):
     stub = cloud()
-    answer, _ = send(client_for(), page_id="a-page-never-served")
+    client = client_for()
+    first_page, second_page = page_of(client)[1], page_of(client)[1]
+    first = client.post("/humanconfidence", data={
+        "humanconfidence": "a-sealed-value",
+        "humanconfidencepage": first_page}).get_json()
+    second = client.post("/humanconfidence", data={
+        "humanconfidence": "a-sealed-value",
+        "humanconfidencepage": second_page}).get_json()
 
-    assert answer["source"] is None
-    assert answer["humanConfidence"] == "Medium"
-    assert "humanconfidence" not in stub.sent_to(".json?")[-1][2]
+    assert first["humanConfidence"] == "High"
+    assert second == {
+        "source": None, "humanConfidence": "Medium",
+        "reason": "This sealed value was already sent.",
+        "action": example.ACTIONS["Medium"]}
+    assert len(stub.sent_to("hc/redeem")) == 1
 
 
-def test_without_a_licence_key_nothing_is_redeemed(cloud):
+def test_sent_values_are_remembered_and_others_are_not():
+    sent = example.SentValues()
+
+    assert sent.first_time("a-sealed-value")
+    assert not sent.first_time("a-sealed-value")
+    assert sent.first_time("another-sealed-value")
+
+
+def test_a_transaction_is_removed_when_taken():
+    transactions = example.Transactions()
+    page_id, transaction = transactions.issue()
+
+    assert transactions.take(page_id) == transaction
+    assert transactions.take(page_id) is None
+
+
+def test_a_transaction_too_old_is_not_given(monkeypatch):
+    transactions = example.Transactions()
+    now = [1000.0]
+    monkeypatch.setattr(example.time, "monotonic", lambda: now[0])
+    page_id, _ = transactions.issue()
+    now[0] += example.KEEP_SECONDS + 1
+
+    assert transactions.take(page_id) is None
+
+
+def test_the_store_of_transactions_is_kept_small(monkeypatch):
+    monkeypatch.setattr(example, "MAX_KEPT", 3)
+    transactions = example.Transactions()
+    pages = [transactions.issue()[0] for _ in range(5)]
+
+    assert [transactions.take(page) is not None for page in pages] == [
+        False, False, True, True, True]
+
+
+def test_without_a_license_key_nothing_is_sent(cloud):
     stub = cloud()
     answer, _ = send(client_for(license_key=""))
 
     assert answer["humanConfidence"] == "Medium"
-    sent = stub.sent_to(".json?")[-1][2]
-    assert "humanconfidence" not in sent
-    assert "license" not in sent
+    assert stub.sent_to("hc/redeem") == []
 
 
-def test_a_cloud_that_cannot_be_reached_gives_medium(cloud):
-    stub = cloud()
+def test_the_transaction_never_reaches_an_answer(cloud):
+    cloud()
     client = client_for()
-    # The pipeline is built on the first request, so the failure is put in
-    # place after that.
-    send(client)
-    stub.instead[".json?"] = requests.exceptions.ConnectionError(
-        "The stand-in service cannot be reached.")
-    answer, _ = send(client, sealed="another-sealed-value")
+    script_url, page_id = page_of(client)
+    answer = client.post("/humanconfidence", data={
+        "humanconfidence": "a-sealed-value",
+        "humanconfidencepage": page_id}).get_data(as_text=True)
 
-    assert answer["source"] is None
-    assert answer["humanConfidence"] == "Medium"
+    assert transaction_of(script_url) not in answer
+    assert LICENCE_KEY not in answer
+
+
+def test_a_low_visitor_is_logged_without_the_keys(cloud, caplog):
+    stub = cloud()
+    stub.redeem_answer = StubResponse({
+        "humanConfidence": "Low", "status": "success",
+        "humanConfidenceSource": "Active"})
+    client = client_for()
+    with caplog.at_level("WARNING"):
+        _, script_url = send(client)
+
+    assert "Low: 127.0.0.1" in caplog.text
+    assert LICENCE_KEY not in caplog.text
+    assert transaction_of(script_url) not in caplog.text
 
 
 # Each answer the server can give the page, with the text the page shows
 # for the level. With no level the page shows why, as the null reason.
 READ_ANSWERS = [
-    ({"source": "Active", "humanConfidence": "High",
-      "humanConfidenceNullReason": None}, "High"),
-    ({"source": "Passive", "humanConfidence": "Low",
-      "humanConfidenceNullReason": None}, "Low"),
+    ({"source": "Active", "humanConfidence": "High", "reason": None,
+      "action": "served the page"}, "High"),
+    ({"source": "Passive", "humanConfidence": "Low", "reason": None},
+     "Low"),
     ({"source": None, "humanConfidence": "Medium",
-      "humanConfidenceNullReason": None,
-      "humanConfidenceSourceNullReason":
-          "No value: the sealed result expired. Redeem it within 10 seconds "
-          "of it being made."}, "Medium"),
-    ({"source": None, "humanConfidence": None,
-      "humanConfidenceNullReason": "The key does not carry this property."},
-     "The key does not carry this property."),
+      "reason": "Not redeemed, status expired."}, "Medium"),
     ({"source": "Active"}, "no level"),
     ({"error": "HTTP 502"}, "no level"),
 ]
@@ -630,7 +745,7 @@ READ_ANSWERS = [
 
 @pytest.mark.skipif(shutil.which("node") is None,
                     reason="Node is not on the path")
-def test_page_shows_the_null_reason_where_there_is_no_level():
+def test_page_shows_the_level_the_server_redeemed():
     template = os.path.join(
         os.path.dirname(example.__file__), "templates", "index.html")
     with open(template, encoding="utf-8") as handle:
@@ -736,24 +851,20 @@ def test_the_licence_key_never_reaches_the_page_after_a_read(cloud):
     assert LICENCE_KEY not in response.get_data(as_text=True)
 
 
-def test_no_part_of_the_licence_key_reaches_the_page_when_building_fails(
+def test_no_part_of_the_license_key_reaches_the_page_when_redeeming_fails(
         cloud, caplog):
     stub = cloud()
     key = "LK-0123456789-WXYZ"
-    # The cloud refuses the key and names it, so the pipeline isn't built.
-    refusal = StubResponse(
-        {"errors": ["The license key " + key + " is not valid."]}, 403)
-    refusal.headers = {}
-    refusal.url = API + "accessibleProperties"
-    stub.instead["accessibleProperties"] = refusal
+    # The failure names the key, so its text must go nowhere as it is.
+    stub.instead["hc/redeem"] = requests.exceptions.ConnectionError(
+        "The license key " + key + " could not be sent.")
     with caplog.at_level("ERROR"):
-        response = client_for(license_key=key).post(
-            "/humanconfidence", data={"humanconfidence": "a-sealed-value"})
-    page = response.get_data(as_text=True)
+        response, _ = send(client_for(license_key=key))
+    page = json.dumps(response)
 
     parts = {key[i:i + 4] for i in range(len(key) - 3)}
     assert [part for part in parts if part in page] == []
-    assert "not valid" not in page
+    assert "could not be sent" not in page
     # The details go to the server's log, still without the key.
     assert caplog.records
     assert [part for part in parts if part in caplog.text] == []

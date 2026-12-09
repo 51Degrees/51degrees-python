@@ -35,26 +35,24 @@
 #    visitor's request headers and IP address with the Resource Key. A
 #    call with the Resource Key alone is the browser's route, so
 #    HumanConfidence comes back sealed, and the page shows it as sealed.
-#    Only a call with a License Key valid for Human Confidence that also
-#    sends the visitor's ja4, h2 and client-ip, the server route, gets a
-#    plain level on the first call. A web server like this one doesn't
-#    see ja4 or h2, which come from the visitor's TLS connection, so this
-#    example doesn't make that call.
-# 2. In the page. The page loads the 51Degrees client script, which runs
-#    the browser tests and sends the answers to the cloud. When the script
-#    completes, HumanConfidence holds a sealed result the browser can't
+#    Headers the visitor could use to pose as the server, such as ja4, h2
+#    and client-ip, are never passed on. The IP address is the one of the
+#    connection, set by this server.
+# 2. In the page. For each page this server makes a random transaction
+#    and keeps it on the server. The page loads the 51Degrees client
+#    script with the transaction in its address. When the script
+#    completes, HumanConfidence holds a sealed value the browser can't
 #    read or change, whether HumanConfidenceSource is Active or Passive.
-#    The package gives each page its own script address, which binds the
-#    sealed result to that page.
-# 3. Read on the server. The page always sends the sealed result back to
+# 3. Read on the server. The page always sends the sealed value back to
 #    this server as humanconfidence, with its page id as
 #    humanconfidencepage, and never looks at HumanConfidenceSource to
-#    decide. The server adds them to the evidence of a
-#    pipeline holding the Cloud Request Engine, and reads the two
-#    properties from flowdata.derived. The package redeems the sealed
-#    result itself, with the License Key, so this server never redeems it
-#    and the browser never sees the License Key. A sealed result redeems
-#    once, so sending it again gives Medium and no source, with the reason.
+#    decide. The server takes the page's transaction out of its store and
+#    posts both to the cloud's hc/redeem address with the License Key in
+#    a header, so the browser never sees the License Key. Unless the cloud
+#    answers with the status success, the visitor counts as Medium. The
+#    server acts on the level, then shows it in the page. A sealed result
+#    redeems once, so sending it again gives Medium and no source, with
+#    the reason, and the server doesn't send it to the cloud.
 #
 # The page code a consumer writes, once the client script completes:
 # ```
@@ -69,7 +67,7 @@
 # Environment variables:
 # - _51DEGREES_RESOURCE_KEY, the Resource Key, required
 # - _51DEGREES_LICENSE_KEY, a License Key of the same account, required
-#   to redeem
+#   to redeem the sealed value
 # - _51DEGREES_CLOUD_ENDPOINT, the API base including the /api/v4/
 #   segment, defaults to https://cloud.51degrees.com/api/v4/
 # - _51DEGREES_EXAMPLE_HTTP_PORTS, the port to listen on, defaults to 5151
@@ -78,23 +76,21 @@
 # - [flask](https://pypi.org/project/flask/)
 # - [requests](https://pypi.org/project/requests/)
 
+import hashlib
 import ipaddress
 import logging
 import os
+import secrets
 import sys
 import threading
+import time
 import urllib.parse
 
 import requests
 from flask import Flask, jsonify, make_response, render_template
 from flask import request
 
-from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import \
-    CloudRequestEngine
 from fiftyone_pipeline_cloudrequestengine.constants import Constants
-from fiftyone_pipeline_cloudrequestengine.humanconfidence import \
-    DerivedCloud, HumanConfidenceTransactions
-from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_pipeline_examples.example_utils import ExampleUtils
 
 DEFAULT_API = "https://cloud.51degrees.com/api/v4/"
@@ -105,11 +101,37 @@ PROPERTY = "HumanConfidence"
 # A short limit, in seconds, so a slow cloud can't hang the demo.
 TIMEOUT = 10
 
-# What the page is told when the pipeline can't be built or a property
-# can't be read. The details go to the server's log instead, because an
-# error's text can name the License Key, which no page may receive.
-BUILD_FAILED = "The pipeline could not be built. See the server's log."
-READ_FAILED = "The property could not be read. See the server's log."
+# The redeem call has a shorter limit, as the page waits for it.
+REDEEM_TIMEOUT = 2
+
+# Larger than any sealed value. A larger one is never sent to the cloud.
+MAX_SEALED = 16384
+
+# Why the level is Medium for a sealed value this server has sent before.
+ALREADY_SENT = "This sealed value was already sent."
+
+# How long, in seconds, a page's transaction is kept for its sealed value,
+# and how many pages' transactions are kept at most.
+KEEP_SECONDS = 60
+MAX_KEPT = 10000
+
+# The levels HumanConfidence takes.
+LEVELS = ("High", "Medium", "Low")
+
+# Headers the cloud lists that only a server may supply, or that are not
+# the visitor's to set. Any the visitor sends are never passed on. The
+# address of the connection is set as client-ip instead.
+DROPPED = ("ja4", "h2", "client-ip", "protocol", "id.usage", "id.email",
+           "id.salt", "signature", "signature-input", "signature-agent")
+
+# What this demo says it does with each level, as the examples in the
+# documentation do. A site does what suits it.
+ACTIONS = {
+    "High": "served the page",
+    "Medium": "would send the visitor to a challenge",
+    "Low": "logged the visit and would send the visitor to a page about "
+           "licensing the data",
+}
 
 LOGGER = logging.getLogger(__name__)
 
@@ -154,7 +176,8 @@ def api_base(endpoint):
     return (endpoint or DEFAULT_API).rstrip("/") + "/"
 
 
-def ask_cloud(method, url, endpoint, data=None):
+def ask_cloud(method, url, endpoint, data=None, headers=None,
+              timeout=TIMEOUT):
 
     """!
     Send one request to the cloud and give its answer. A redirect is never
@@ -164,8 +187,8 @@ def ask_cloud(method, url, endpoint, data=None):
     https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-request-engine.md#http-requests
     """
 
-    answer = requests.request(method, url, data=data, timeout=TIMEOUT,
-                              allow_redirects=False)
+    answer = requests.request(method, url, data=data, headers=headers,
+                              timeout=timeout, allow_redirects=False)
     if 300 <= answer.status_code < 400:
         raise ValueError(Constants.MESSAGE_REDIRECT.format(
             endpoint, answer.status_code))
@@ -194,46 +217,173 @@ def carries_human_confidence(api, resource_key):
     return False
 
 
+class Transactions:
+
+    """!
+    The random transaction made for each page, kept on the server by page
+    id. Taking one out removes it, so each is used once.
+    """
+
+    def __init__(self):
+        self._kept = {}
+        self._lock = threading.Lock()
+
+    def issue(self):
+
+        """!
+        A new page id and transaction. The page id goes in the page, and
+        the transaction in the client script address.
+        """
+
+        page_id = secrets.token_urlsafe(18)
+        transaction = secrets.token_urlsafe(32)
+        now = time.monotonic()
+        with self._lock:
+            # Drop the ones too old to be redeemed, and the oldest when
+            # there are too many, so the store can't grow without limit.
+            for kept_id, (_, made) in list(self._kept.items()):
+                if now - made > KEEP_SECONDS or len(self._kept) >= MAX_KEPT:
+                    del self._kept[kept_id]
+            self._kept[page_id] = (transaction, now)
+        return page_id, transaction
+
+    def take(self, page_id):
+
+        """!
+        The transaction kept for the page, removed from the store, or None
+        when none is kept or it is too old.
+        """
+
+        with self._lock:
+            kept = self._kept.pop(page_id, None)
+        if kept is None or time.monotonic() - kept[1] > KEEP_SECONDS:
+            return None
+        return kept[0]
+
+
+class SentValues:
+
+    """!
+    The sealed values this server has sent to the cloud, kept as hashes for
+    as long as a transaction is kept. A sealed value goes to the cloud
+    once, whichever page posts it.
+    """
+
+    def __init__(self):
+        self._sent = {}
+        self._lock = threading.Lock()
+
+    def first_time(self, sealed):
+
+        """!
+        True when the sealed value has not been seen before, and it is then
+        remembered. False when it has.
+        """
+
+        digest = hashlib.sha256(sealed.encode("utf-8")).hexdigest()
+        now = time.monotonic()
+        with self._lock:
+            # Drop the ones too old to be redeemed, and the oldest when
+            # there are too many, so the store can't grow without limit.
+            for kept, made in list(self._sent.items()):
+                if now - made > KEEP_SECONDS or len(self._sent) >= MAX_KEPT:
+                    del self._sent[kept]
+            if digest in self._sent:
+                return False
+            self._sent[digest] = now
+        return True
+
+
+def script_url(api, resource_key, transaction):
+
+    """!
+    The address of the 51Degrees client script for the Resource Key, with
+    the page's transaction.
+    """
+
+    return (api + urllib.parse.quote(resource_key, safe="") +
+            ".js?transaction=" + urllib.parse.quote(transaction, safe=""))
+
+
+def redeem(api, license_key, sealed, transaction):
+
+    """!
+    Redeem a sealed value with the cloud for the page's transaction. Gives
+    the level, the source, and why the level is Medium when it was not
+    redeemed. Never raises.
+    """
+
+    # An empty or oversized value is never sent, and counts as Medium. So
+    # is one for a page with no kept transaction, or with no License Key.
+    if not sealed:
+        return "Medium", None, "No sealed value was sent."
+    if len(sealed.encode("utf-8")) > MAX_SEALED:
+        return "Medium", None, "The sealed value is too large to send."
+    if not transaction:
+        return "Medium", None, "No transaction is kept for this page."
+    if not license_key:
+        return "Medium", None, "No License Key is set on the server."
+    try:
+        # The License Key goes in a header, never the address or the page.
+        # The cloud redeems the value only for the transaction it was made
+        # for.
+        answer = ask_cloud(
+            "POST", api + "hc/redeem", api + "hc/redeem",
+            data={"sealedResult": sealed, "transaction": transaction},
+            headers={"X-51D-License-Key": license_key},
+            timeout=REDEEM_TIMEOUT)
+    except (requests.RequestException, ValueError) as error:
+        # Only the kind of error is logged, as its text can hold the
+        # License Key.
+        LOGGER.error("Redeeming failed: %s", type(error).__name__)
+        return "Medium", None, "The cloud could not be reached."
+    if answer.status_code != 200:
+        return ("Medium", None,
+                f"The cloud answered HTTP {answer.status_code}.")
+    try:
+        result = answer.json()
+    except ValueError:
+        result = None
+    if not isinstance(result, dict):
+        return "Medium", None, "The cloud's answer is not JSON."
+    status = result.get("status")
+    level = result.get("humanConfidence")
+    if status != "success" or level not in LEVELS:
+        return ("Medium", None,
+                f"Not redeemed, status {read(result, 'status')}.")
+    return level, read(result, "humanConfidenceSource"), None
+
+
+def act_on(level):
+
+    """!
+    Act on the redeemed level, and say what was done. This demo logs a Low
+    visitor. A site acts here before it sends anything.
+    """
+
+    if level == "Low":
+        LOGGER.warning("Low: %s %s", request.remote_addr,
+                       request.headers.get("User-Agent", ""))
+    return ACTIONS[level]
+
+
 def create_app(resource_key, license_key, api):
 
     """!
     Create the Flask application that serves the page, asks the cloud for
-    the passive level, and reads the active level through a pipeline,
-    whose Cloud Request Engine redeems the sealed result.
+    the passive level, and redeems the sealed value from the page with the
+    License Key.
     """
 
     # Serve the files in the static folder from the root, so the stylesheet
     # is at /css, as in the other web examples.
     app = Flask(__name__, static_url_path="")
 
-    # Issues each page its transaction and keeps it here, on the server.
-    transactions = HumanConfidenceTransactions()
+    # Keeps each page's transaction here, on the server.
+    transactions = Transactions()
 
-    # The pipeline, built on first use, so the page is served without
-    # asking the cloud anything.
-    built = []
-    building = threading.Lock()
-
-    def pipeline():
-        with building:
-            if not built:
-                settings = {
-                    "resource_key": resource_key,
-                    "cloud_endpoint": api,
-                    "timeout_seconds": TIMEOUT,
-                    "human_confidence_transactions": transactions}
-                if license_key:
-                    settings["license_key"] = license_key
-                built.append(PipelineBuilder({
-                    "add_javascript_builder": False,
-                    "use_setheader_properties": False,
-                    # A failed cloud request still gives the two
-                    # properties, so it is recorded rather than raised.
-                    "suppress_process_exceptions": True})
-                    .add(CloudRequestEngine(settings))
-                    .add(DerivedCloud())
-                    .build())
-        return built[0]
+    # Remembers each sealed value sent to the cloud, so none is sent again.
+    sent = SentValues()
 
     # The request headers the cloud reads, from its own list, fetched once.
     # Only these are passed on, so headers such as Authorization stay here.
@@ -255,11 +405,12 @@ def create_app(resource_key, license_key, api):
     def index():
 
         # A new transaction for each page. The page loads the client script
-        # from the address the package gives, and sends back the page id.
-        page = transactions.issue()
+        # with it, and sends back the page id.
+        page_id, transaction = transactions.issue()
         response = make_response(render_template(
-            "index.html", script_url=page.script_url(api, resource_key),
-            page_id=page.id))
+            "index.html",
+            script_url=script_url(api, resource_key, transaction),
+            page_id=page_id))
         # The page must never come from a cache, as each load runs the
         # tests.
         response.headers["Cache-Control"] = "no-store"
@@ -268,7 +419,7 @@ def create_app(resource_key, license_key, api):
     # Step 1: this server asks the cloud for the visitor, with the
     # visitor's headers and IP address and the Resource Key. With the
     # Resource Key alone the cloud seals HumanConfidence, so the answer
-    # holds a sealed result rather than a level.
+    # holds a sealed value rather than a level.
     @app.route("/passive")
     def passive():
 
@@ -276,14 +427,17 @@ def create_app(resource_key, license_key, api):
             names = cloud_headers()
             evidence = {}
             for name, value in request.headers.items():
-                if name.lower() in names:
-                    evidence[name.lower()] = value
+                name = name.lower()
+                if name in names and name not in DROPPED and \
+                        not name.startswith(("id.", "signature")):
+                    evidence[name] = value
             # Behind a load balancer or CDN, use the visitor's address it
             # passes on. Set last, so no header can replace it.
             if request.remote_addr:
                 evidence["client-ip"] = client_ip(request.remote_addr)
             answer = ask_cloud(
-                "POST", api + resource_key + ".json",
+                "POST",
+                api + urllib.parse.quote(resource_key, safe="") + ".json",
                 api + Constants.HIDDEN_VALUE + ".json", data=evidence)
             if answer.status_code >= 400:
                 return jsonify(
@@ -295,56 +449,26 @@ def create_app(resource_key, license_key, api):
         except (requests.RequestException, ValueError) as error:
             return jsonify(error=str(error))
 
-    # Active: the page sends the sealed result and its page id. They go
-    # into the evidence, and the two properties are read from the derived
-    # data. The package redeems the sealed result while processing.
+    # Active: the page sends the sealed value and its page id. The server
+    # redeems the value for the page's transaction, acts on the level, and
+    # only then tells the page.
     @app.route("/humanconfidence", methods=["POST"])
     def human_confidence():
 
-        try:
-            flowdata = pipeline().create_flowdata()
-        except Exception as error:
-            LOGGER.error("Building the pipeline failed: %s",
-                         hide(str(error), license_key))
-            return jsonify(error=BUILD_FAILED)
-        for name in ("humanconfidence", "humanconfidencepage"):
-            flowdata.evidence.add(
-                "query." + name, request.form.get(name, ""))
-        flowdata.process()
-        source, source_reason = property_of(
-            flowdata, "humanconfidencesource")
-        value, reason = property_of(flowdata, "humanconfidence")
-        return jsonify(source=source, humanConfidence=value,
-                       humanConfidenceNullReason=reason,
-                       humanConfidenceSourceNullReason=source_reason)
+        sealed = request.form.get("humanconfidence", "")
+        transaction = transactions.take(
+            request.form.get("humanconfidencepage", ""))
+        if transaction is not None and sealed.strip() \
+                and not sent.first_time(sealed):
+            level, source, reason = "Medium", None, ALREADY_SENT
+        else:
+            level, source, reason = redeem(
+                api, license_key, sealed, transaction)
+        action = act_on(level)
+        return jsonify(source=source, humanConfidence=level, reason=reason,
+                       action=action)
 
     return app
-
-
-def property_of(flowdata, name):
-
-    """!
-    A property of the derived data as its value and the reason it has none,
-    one of them None.
-    """
-
-    try:
-        value = flowdata.derived.get(name)
-    except Exception as error:
-        LOGGER.error("Reading %s failed: %s", name, error)
-        return None, READ_FAILED
-    if value.has_value():
-        return value.value(), None
-    return None, value.no_value_message()
-
-
-def hide(text, license_key):
-
-    """!
-    The text with the License Key left out, for the server's log.
-    """
-
-    return text.replace(license_key, "(hidden)") if license_key else text
 
 
 def client_ip(address):
@@ -388,7 +512,7 @@ def main(argv):
         print_find_out_more()
         return
 
-    license_key = ExampleUtils.get_license_key()
+    license_key = ExampleUtils.get_license_key().strip()
     api = api_base(ExampleUtils.get_cloud_endpoint())
 
     # Before the flow, ask the cloud whether the key carries
@@ -407,8 +531,8 @@ def main(argv):
 
     if not license_key.strip():
         print(f"No {ExampleUtils.LICENSE_KEY_ENV_VAR} set. The page still "
-              "shows Passive and Active, but the package redeems a sealed "
-              "result only with one, so the level after the browser tests "
+              "shows Passive and Active, but this server redeems a sealed "
+              "value only with one, so the level after the browser tests "
               "will be Medium.")
 
     app = create_app(resource_key, license_key, api)
