@@ -381,6 +381,46 @@ SHARED_WEIGHTED_VALUE = "\n".join([
 ])
 
 
+# Two threads set one weighted value while others put it into lists as
+# a Python list or tuple, which the lists copy item by item. It needs
+# no data file.
+LISTED_WEIGHTED_VALUE = "\n".join([
+    "import sys, threading, time",
+    "from fiftyone_ipintelligence_onpremise"
+    ".IpIntelligenceEngineModule import WeightedStringListSwig",
+    "value = WeightedStringListSwig(1)[0]",
+    "stop = time.time() + %d" % SECONDS,
+    "errors = []",
+    "def change(seed):",
+    "    i = seed",
+    "    try:",
+    "        while time.time() < stop:",
+    "            value.setValue('value %d ' % i * (1 + i % 400))",
+    "            i += 1",
+    "    except Exception as error:",
+    "        errors.append(error)",
+    "def put():",
+    "    mine = WeightedStringListSwig(3)",
+    "    try:",
+    "        while time.time() < stop:",
+    "            WeightedStringListSwig([value, value, value])",
+    "            mine[0:3] = [value, value, value]",
+    "            mine.__setslice__(0, 3, (value, value, value))",
+    "    except Exception as error:",
+    "        errors.append(error)",
+    "threads = [threading.Thread(target=change, args=(seed,))",
+    "           for seed in range(2)]",
+    "threads += [threading.Thread(target=put) for _ in range(4)]",
+    "for thread in threads:",
+    "    thread.start()",
+    "for thread in threads:",
+    "    thread.join()",
+    "if errors:",
+    "    sys.exit(repr(errors))",
+    "print('done')",
+])
+
+
 @unittest.skipUnless(FREE_THREADED, "Python is not a free-threaded build")
 class ThreadsShareNativeObjectsTests(unittest.TestCase):
 
@@ -433,6 +473,9 @@ class ThreadsIterateNativeEvidenceTests(unittest.TestCase):
 
     def test_threads_share_a_weighted_value(self):
         self.run_on_this_build(SHARED_WEIGHTED_VALUE)
+
+    def test_threads_list_a_weighted_value(self):
+        self.run_on_this_build(LISTED_WEIGHTED_VALUE)
 
 
 if __name__ == "__main__":
