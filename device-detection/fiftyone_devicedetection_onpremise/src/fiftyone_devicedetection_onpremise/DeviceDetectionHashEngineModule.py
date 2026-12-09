@@ -1184,22 +1184,64 @@ class ConfigHashSwig(ConfigDeviceDetectionSwig):
 
 
     def getStrings(self):
-        return _DeviceDetectionHashEngineModule.ConfigHashSwig_getStrings(self)
+        val = _DeviceDetectionHashEngineModule.ConfigHashSwig_getStrings(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getProperties(self):
-        return _DeviceDetectionHashEngineModule.ConfigHashSwig_getProperties(self)
+        val = _DeviceDetectionHashEngineModule.ConfigHashSwig_getProperties(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getValues(self):
-        return _DeviceDetectionHashEngineModule.ConfigHashSwig_getValues(self)
+        val = _DeviceDetectionHashEngineModule.ConfigHashSwig_getValues(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getProfiles(self):
-        return _DeviceDetectionHashEngineModule.ConfigHashSwig_getProfiles(self)
+        val = _DeviceDetectionHashEngineModule.ConfigHashSwig_getProfiles(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getNodes(self):
-        return _DeviceDetectionHashEngineModule.ConfigHashSwig_getNodes(self)
+        val = _DeviceDetectionHashEngineModule.ConfigHashSwig_getNodes(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getProfileOffsets(self):
-        return _DeviceDetectionHashEngineModule.ConfigHashSwig_getProfileOffsets(self)
+        val = _DeviceDetectionHashEngineModule.ConfigHashSwig_getProfileOffsets(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getDrift(self):
         return _DeviceDetectionHashEngineModule.ConfigHashSwig_getDrift(self)

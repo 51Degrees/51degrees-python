@@ -566,6 +566,34 @@ FIFTYONE_LOCKED(ResultsHashSerializer::allValuesJson, swig_obj[0])
  * locks the configuration, as its setters and getters do. */
 FIFTYONE_LOCKED(EngineHash::EngineHash, swig_obj[1])
 
+/* A hash configuration's collection settings point into the
+ * configuration, so each keeps the Python object of the configuration
+ * it came from, which then outlives it. */
+%pythonappend ConfigHash::getStrings %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+%pythonappend ConfigHash::getProperties %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+%pythonappend ConfigHash::getValues %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+%pythonappend ConfigHash::getProfiles %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+%pythonappend ConfigHash::getNodes %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+%pythonappend ConfigHash::getProfileOffsets %{
+        if val is not None:
+            val._fiftyone_owner = self
+%}
+
 /* getMetaData returns an object that belongs to the engine, and keeps
  * the Python object of the engine it came from, so the engine outlives
  * it. getKeys returns a copy of the engine's key list, which the caller
