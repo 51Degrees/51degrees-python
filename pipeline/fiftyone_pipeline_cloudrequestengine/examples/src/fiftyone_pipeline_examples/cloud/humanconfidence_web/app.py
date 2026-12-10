@@ -135,6 +135,10 @@ ACTIONS = {
 
 LOGGER = logging.getLogger(__name__)
 
+# Where to ask about a paid Resource Key, for a key that does not include
+# HumanConfidence.
+CONTACT_US = "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-humanconfidence_web-app.py&utm_term=paid-resource-key"
+
 # Where to go next. The page ends with these links, and the example prints
 # them when it stops before the page is served.
 FIND_OUT_MORE = [
@@ -523,9 +527,11 @@ def main(argv):
         print(error)
         print_find_out_more()
         sys.exit(1)
-    if not carried:
-        print("Contact us: "
-              "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-humanconfidence_web-app.py&utm_term=human-confidence-required")
+    if carried == False:
+        # A key's properties are fixed when it is created, so the person
+        # must create a new key.
+        print(f"The Resource Key does not include {PROPERTY}.")
+        print(ExampleUtils.get_paid_key_note([PROPERTY], CONTACT_US))
         print_find_out_more()
         sys.exit(1)
 
