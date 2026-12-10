@@ -48,8 +48,17 @@ THREADS = 4
 
 # The lookups on 4 threads must be at least this many times those on one.
 # Below what 4 threads on one NUMA node give with the GIL off, so a slower
-# runner still passes.
-MINIMUM_SPEED_UP = 1.8
+# runner still passes. Python 3.13t scales less than 3.14t on the same
+# native code, as its interpreter does more work on objects the threads
+# share. On the 4 processors of ubuntu-latest, 3.13t gave 1.61 to 1.66
+# times for Device Detection and 1.45 to 1.67 for IP Intelligence in runs
+# 48313124582, 48326393515 and 48536897554, where 3.14t passed 1.8 in each.
+# With the GIL on it was 0.44 to 0.45, so 1.3 still finds threads that
+# wait for each other.
+if sys.version_info >= (3, 14):
+    MINIMUM_SPEED_UP = 1.8
+else:
+    MINIMUM_SPEED_UP = 1.3
 
 # The seconds each measurement runs for.
 SECONDS = 2.0
