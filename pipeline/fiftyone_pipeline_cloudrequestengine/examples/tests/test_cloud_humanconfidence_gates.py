@@ -243,17 +243,17 @@ def test_step1_redirects(set_up, answer, location):
         location == "/automated-access")
 
 
-def test_step1_lets_the_visitor_through_once_when_the_cloud_is_slow(set_up):
+def test_step1_counts_a_slow_cloud_as_medium(set_up):
     _, example = set_up(STEP1, lambda call: None)
     browser = Browser(example.url)
     browser.visit("/products/1")
     started = time.monotonic()
     browser.post(SEALED)
     assert time.monotonic() - started < 4
-    assert browser.visit("/products/1").text == "Product page with prices"
-    assert "One moment" in browser.visit("/products/1").text
-    _, err = example.stop()
-    assert "the cloud could not be reached" in err
+    page = browser.visit("/products/1")
+    assert page.status_code == 302
+    assert page.headers["Location"] == "/challenge"
+    assert browser.visit("/api/prices/1").status_code == 403
 
 
 @pytest.mark.parametrize("sealed", ["", "x" * 16385],
@@ -374,12 +374,14 @@ def test_ja4_redirects(set_up, answer, location):
         location == "/automated-access")
 
 
-def test_ja4_lets_the_visitor_through_when_the_cloud_is_slow(set_up):
+def test_ja4_counts_a_slow_cloud_as_medium(set_up):
     _, example = set_up(JA4, lambda call: None, JA4_ENV)
     browser = Browser(example.url, MEASURED)
     started = time.monotonic()
-    assert browser.visit("/products/1").text == "Product page with prices"
+    page = browser.visit("/products/1")
     assert time.monotonic() - started < 4
+    assert page.status_code == 302
+    assert page.headers["Location"] == "/challenge"
     assert browser.visit("/api/prices/1").status_code == 403
 
 

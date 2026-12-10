@@ -123,7 +123,7 @@ def visitor(handler):
 def human_check(handler):
     """
     Asks the cloud for the visitor's Human Confidence. Returns the answer
-    to keep in the session, or None when the cloud can't be reached or
+    to keep in the session. Medium when the cloud can't be reached or
     doesn't answer in time.
     """
     ip, ja4, h2 = visitor(handler)
@@ -158,9 +158,10 @@ def human_check(handler):
             if isinstance(derived, dict):
                 answer = derived.get("humanconfidence") or "Medium"
     except requests.RequestException as error:
+        # The cloud couldn't be reached in time, so the value is Medium.
         print("51Degrees:", type(error).__name__, file=sys.stderr,
               flush=True)
-        return None
+        answer = "Medium"
     if answer == "Low":
         print("Low:", ip, handler.headers.get("User-Agent"), flush=True)
     return {"answer": answer, "until": time.time() + KEEP_SECONDS,
@@ -244,10 +245,6 @@ class Gate(BaseHTTPRequestHandler):
             human = checked(session, self)
             if not human:
                 human = human_check(self)
-                # The cloud could not answer. Let the visitor through for
-                # this page, and ask again on the next request.
-                if not human:
-                    return send(self, 200, "Product page with prices")
                 session["human"] = human
             if human["answer"] == "High":
                 return send(self, 200, "Product page with prices")

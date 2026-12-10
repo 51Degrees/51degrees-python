@@ -35,7 +35,6 @@
 import os
 import re
 import secrets
-import sys
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -58,7 +57,7 @@ def redeem(sealed, transaction):
     Redeems a sealed value with the cloud, for the session's transaction.
 
     sealed is the sealed value the page sent, and transaction the session's
-    transaction value or None. Returns High, Medium or Low, or None when
+    transaction value or None. Returns High, Medium or Low. Medium when
     the cloud can't be reached or doesn't answer in 2 seconds.
     """
     # An empty or oversized value is never sent, and counts as Medium. So is
@@ -75,7 +74,8 @@ def redeem(sealed, transaction):
             data={"sealedResult": sealed, "transaction": transaction},
             timeout=TIMEOUT_SECONDS)
     except requests.RequestException:
-        return None
+        # The cloud couldn't be reached in time, so the value is Medium.
+        return "Medium"
     # An error status counts as Medium.
     if not 200 <= response.status_code < 300:
         return "Medium"
@@ -228,25 +228,16 @@ class Gate(BaseHTTPRequestHandler):
             # once.
             transaction = session.pop("transaction", None)
             answer = redeem(sealed, transaction)
-            if answer is None:
-                # The cloud could not answer. Let the visitor through for
-                # the next page, and check again after that.
-                print("51Degrees: the cloud could not be reached.",
-                      file=sys.stderr, flush=True)
-                session["pass"] = True
-            else:
-                if answer == "Low":
-                    print("Low:", ip_of(self),
-                          self.headers.get("User-Agent"), flush=True)
-                session["human"] = {"answer": answer,
-                                    "until": time.time() + KEEP_SECONDS,
-                                    "ip": ip_of(self)}
+            if answer == "Low":
+                print("Low:", ip_of(self), self.headers.get("User-Agent"),
+                      flush=True)
+            session["human"] = {"answer": answer,
+                                "until": time.time() + KEEP_SECONDS,
+                                "ip": ip_of(self)}
             return send(self, 204, "")
 
         # Pages for people. Unchecked sessions get the holding page first.
         if self.command == "GET" and re.fullmatch(r"/products/[^/]+", path):
-            if session.pop("pass", False):
-                return send(self, 200, "Product page with prices")
             human = checked(session, self)
             if not human:
                 # A random value ties the sealed value the page gets to this
