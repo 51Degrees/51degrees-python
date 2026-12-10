@@ -69,7 +69,7 @@ _NO_ELEMENT_DATA = object()
 # can't redeem one, so on such a request HumanConfidence is Medium, never a
 # value worked out from other properties, and HumanConfidenceSource has no
 # value, with a message that says why. See
-# https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
+# https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
 _SEALED_RESULT_EVIDENCE = "query.humanconfidence"
 _HUMAN_CONFIDENCE = "HumanConfidence"
 _HUMAN_CONFIDENCE_SOURCE = "HumanConfidenceSource"
