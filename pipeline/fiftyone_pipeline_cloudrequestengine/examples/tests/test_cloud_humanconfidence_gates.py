@@ -75,6 +75,7 @@ class StandIn:
                 call = {"method": self.command, "path": self.path,
                         "headers": {k.lower(): v
                                     for k, v in self.headers.items()},
+                        "body": body,
                         "form": urllib.parse.parse_qsl(
                             body, keep_blank_values=True)}
                 stand_in.calls.append(call)
@@ -171,6 +172,12 @@ def set_up():
     def start(module, answer, env=None):
         cloud = StandIn(answer)
         running.append(cloud.close)
+        if env is GA4_ENV:
+            env = {
+                "_51DEGREES_GA4_MEASUREMENT_ID": "G-TEST123",
+                "_51DEGREES_GA4_API_SECRET": GA4_SECRET,
+                "_51DEGREES_GA4_ENDPOINT": cloud.base.replace(
+                    "/api/v4/", "/mp/collect")}
         example = Example(module, cloud.base, env)
         running.append(example.stop)
         return cloud, example
@@ -180,8 +187,17 @@ def set_up():
         running.pop()()
 
 
+GA4_SECRET = "NotARealGa4ApiSecret"
+GA4_ENV = {"use_the_stand_in_for_ga4": True}
+
+
 def redeemed(status, level):
     return lambda call: (200, {"status": status, "humanConfidence": level})
+
+
+def to_ga4(cloud):
+    return [call for call in cloud.calls
+            if call["path"].startswith("/mp/collect")]
 
 
 # The step 1 gate.
@@ -265,6 +281,58 @@ def test_step1_never_sends_and_counts_as_medium(set_up, sealed):
     browser.post(sealed)
     assert cloud.calls == []
     assert browser.visit("/products/1").headers["Location"] == "/challenge"
+
+
+@pytest.mark.parametrize("level, answer", [
+    ("High", redeemed("success", "High")),
+    ("Medium", lambda call: None),
+], ids=["High", "Medium when the cloud does not answer"])
+def test_step1_sends_the_level_to_ga4_as_the_page_event_with_its_ids(
+        set_up, level, answer):
+    cloud, example = set_up(STEP1, lambda call: (204, "") if call[
+        "path"].startswith("/mp/collect") else answer(call), GA4_ENV)
+    browser = Browser(example.url)
+    html = browser.visit("/products/1").text
+    assert "googletagmanager.com/gtag/js?id=G-TEST123" in html
+    assert "send_page_view: false" in html
+    assert GA4_SECRET not in html
+    browser.visit(
+        "/human-check", "POST",
+        {"Content-Type": "application/x-www-form-urlencoded"},
+        "humanconfidence=" + SEALED +
+        "&ga_client_id=1234567890.1765380000&ga_session_id=1765380000")
+    sent = to_ga4(cloud)
+    assert len(sent) == 1
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(sent[0]["path"]).query)
+    assert query["measurement_id"] == ["G-TEST123"]
+    assert query["api_secret"] == [GA4_SECRET]
+    assert sent[0]["headers"]["content-type"] == "application/json"
+    assert sent[0]["body"] == (
+        '{"client_id":"1234567890.1765380000","events":[{"name":"fod",'
+        '"params":{"derived_humanconfidence":"' + level +
+        '","session_id":1765380000}}]}')
+
+
+@pytest.mark.parametrize("env, extra", [
+    ({}, "&ga_client_id=1.2"),
+    (None, ""),
+    (None, "&ga_client_id=" + urllib.parse.quote('x"><script>', safe="")),
+], ids=["without the GA4 settings", "without a client ID",
+        "with a client ID that is not one"])
+def test_step1_sends_nothing_to_ga4(set_up, env, extra):
+    cloud, example = set_up(STEP1, lambda call: (204, "") if call[
+        "path"].startswith("/mp/collect") else redeemed("success", "High")(
+            call), GA4_ENV if env is None else env)
+    browser = Browser(example.url)
+    html = browser.visit("/products/1").text
+    if env is not None:
+        assert "googletagmanager" not in html
+    browser.visit(
+        "/human-check", "POST",
+        {"Content-Type": "application/x-www-form-urlencoded"},
+        "humanconfidence=" + SEALED + extra)
+    assert to_ga4(cloud) == []
+    assert browser.visit("/products/1").status_code == 200
 
 
 def test_step1_never_sends_a_value_from_a_session_with_no_transaction(

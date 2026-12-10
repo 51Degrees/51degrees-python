@@ -32,9 +32,16 @@
 #   _51DEGREES_LICENSE_KEY         stays on the server, and redeems
 #   _51DEGREES_CLOUD_ENDPOINT      the API base, ending /api/v4/
 #   _51DEGREES_EXAMPLE_HTTP_PORTS  the port, 5151 unless set
+#   _51DEGREES_GA4_MEASUREMENT_ID  your GA4 measurement ID, G-..., to send
+#                                  Human Confidence to Google Analytics
+#   _51DEGREES_GA4_API_SECRET      a Measurement Protocol API secret for
+#                                  that stream, which stays on the server
+#   _51DEGREES_GA4_ENDPOINT        GA4's collect address, unless set
+import json
 import os
 import re
 import secrets
+import sys
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -50,6 +57,12 @@ PORT = int(
 KEEP_SECONDS = 30 * 60  # check again after 30 minutes
 TIMEOUT_SECONDS = 2  # a slow cloud can't hold up the website longer
 MAX_SEALED = 16384  # larger than any sealed value, never sent
+GA4_ID = os.environ.get("_51DEGREES_GA4_MEASUREMENT_ID", "")
+GA4_SECRET = os.environ.get("_51DEGREES_GA4_API_SECRET", "")  # server only
+# Google's validation server, /debug/mp/collect, answers with what is wrong
+# with an event and collects nothing.
+GA4_ENDPOINT = (os.environ.get("_51DEGREES_GA4_ENDPOINT") or
+                "https://www.google-analytics.com/mp/collect")
 
 
 def redeem(sealed, transaction):
@@ -91,28 +104,99 @@ def redeem(sealed, transaction):
     return "Medium"
 
 
+def send_to_ga4(answer, client_id, session_id):
+    """
+    Sends the level to GA4 as the page's own event, fod, through the
+    Measurement Protocol, so it joins the visitor's visit. It sends only
+    when both GA4 settings are set and the page sent its GA4 client ID.
+
+    answer is High, Medium or Low, and client_id and session_id the page's
+    GA4 client ID and session ID, or None.
+    """
+    if (not GA4_ID or not GA4_SECRET or
+            not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", client_id or "")):
+        return
+    params = {"derived_humanconfidence": answer}
+    # The session ID joins the event to the visit the page's tag started.
+    if re.fullmatch(r"[0-9]{1,15}", session_id or ""):
+        params["session_id"] = int(session_id)
+    try:
+        response = requests.post(
+            GA4_ENDPOINT +
+            "?measurement_id=" + urllib.parse.quote(GA4_ID, safe="") +
+            "&api_secret=" + urllib.parse.quote(GA4_SECRET, safe=""),
+            headers={"Content-Type": "application/json"},
+            data=json.dumps({
+                "client_id": client_id,
+                "events": [{"name": "fod", "params": params}]
+            }, separators=(",", ":")),
+            timeout=TIMEOUT_SECONDS)
+    except requests.RequestException as error:
+        # The error's text holds the URL, and so the API secret, so only
+        # its kind is logged.
+        print("GA4:", type(error).__name__, file=sys.stderr, flush=True)
+        return
+    # GA4 answers with no body. Its validation server answers with what is
+    # wrong with the event, if anything.
+    if not 200 <= response.status_code < 300 or response.text:
+        print("GA4:", response.status_code, response.text, flush=True)
+
+
 def holding_page(transaction):
     """
     The page an unchecked session gets. It loads the 51Degrees script with
     the Resource Key and the session's transaction value, posts the sealed
-    value to /human-check, and reloads.
+    value to /human-check, with the page's GA4 client ID and session ID when
+    GA4 is set up, and reloads.
     """
+    # Your Google tag, with no page view for this holding page.
+    tag = """<script async src="GTAG"></script>
+<script>
+window.dataLayer = window.dataLayer || [];
+function gtag() { dataLayer.push(arguments); }
+gtag('js', new Date());
+gtag('config', GA4_ID, { send_page_view: false });
+</script>
+""".replace("GA4_ID", json.dumps(GA4_ID), 1).replace(
+        "GTAG", "https://www.googletagmanager.com/gtag/js?id=" +
+        urllib.parse.quote(GA4_ID, safe=""), 1) if GA4_ID else ""
     script = (CLOUD + urllib.parse.quote(RESOURCE, safe="") +
               ".js?transaction=" + urllib.parse.quote(transaction, safe=""))
     return """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>One moment</title></head>
 <body><p>One moment, please.</p>
-<script src="SCRIPT"></script>
+""" + tag + """<script src="SCRIPT"></script>
 <script>
+var GA4 = GA4_ID;
 var sent = false;
 function send(value) {
   if (sent) return;
   sent = true;
-  fetch('/human-check', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: 'humanconfidence=' + encodeURIComponent(value || '')
-  }).finally(function () { location.reload(); });
+  var body = 'humanconfidence=' + encodeURIComponent(value || '');
+  var posted = false;
+  function post() {
+    if (posted) return;
+    posted = true;
+    fetch('/human-check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body
+    }).finally(function () { location.reload(); });
+  }
+  if (!GA4 || typeof gtag === 'undefined') return post();
+  // The GA4 client ID and session ID go with the sealed value, so the
+  // server's event joins this visit. A blocked tag never answers, so the
+  // page posts without them after a second.
+  var asked = 0;
+  function got(name) {
+    return function (id) {
+      if (id) body += '&' + name + '=' + encodeURIComponent(id);
+      if (++asked === 2) post();
+    };
+  }
+  gtag('get', GA4, 'client_id', got('ga_client_id'));
+  gtag('get', GA4, 'session_id', got('ga_session_id'));
+  setTimeout(post, 1000);
 }
 // If the script hasn't completed after 10 seconds, carry on without it.
 setTimeout(function () { send(''); }, 10000);
@@ -121,7 +205,8 @@ if (typeof fod !== 'undefined') {
     send(data.derived && data.derived.humanconfidence);
   });
 }
-</script></body></html>""".replace("SCRIPT", script, 1)
+</script></body></html>""".replace("GA4_ID", json.dumps(GA4_ID), 1).replace(
+        "SCRIPT", script, 1)
 
 
 # Each session is kept on the server, under a random id in its cookie.
@@ -234,6 +319,8 @@ class Gate(BaseHTTPRequestHandler):
             session["human"] = {"answer": answer,
                                 "until": time.time() + KEEP_SECONDS,
                                 "ip": ip_of(self)}
+            send_to_ga4(answer, form.get("ga_client_id", [None])[0],
+                        form.get("ga_session_id", [None])[0])
             return send(self, 204, "")
 
         # Pages for people. Unchecked sessions get the holding page first.
