@@ -125,7 +125,12 @@ can be copied out and run on its own. Both listen on port 5151, or the port
 - `humanconfidence_gate.py` sends an unchecked visitor a holding page that
   runs the 51Degrees script with the Resource Key, then redeems the sealed
   value the page posts back with the License Key. Set
-  `_51DEGREES_RESOURCE_KEY` and `_51DEGREES_LICENSE_KEY`.
+  `_51DEGREES_RESOURCE_KEY` and `_51DEGREES_LICENSE_KEY`. With
+  `_51DEGREES_GA4_MEASUREMENT_ID` and `_51DEGREES_GA4_API_SECRET` set, the
+  holding page sends its GA4 client ID and session ID with the sealed value,
+  and the server sends the level to GA4 as `derived_humanconfidence` on the
+  page's `fod` event, through the Measurement Protocol.
+  `_51DEGREES_GA4_ENDPOINT` replaces GA4's collect address.
 - `humanconfidence_ja4_gate.py` has no holding page. It sends the visitor's
   headers, IP address, and the JA4 and HTTP/2 settings your TLS terminator
   reports to the cloud with the License Key. Set `_51DEGREES_LICENSE_KEY`,
