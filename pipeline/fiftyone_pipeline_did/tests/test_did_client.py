@@ -2532,7 +2532,7 @@ class ErrorsHoldNoKeyTests(unittest.TestCase):
     the transaction it was sent back in an error answer. No part of any of
     them is in the error the client raises, its body included, or in any log
     record or warning, as the specification asks of every message:
-    https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
+    https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
     """
 
     LICENCE_KEY = "LK7q9ZxW2mVb4Rt8"

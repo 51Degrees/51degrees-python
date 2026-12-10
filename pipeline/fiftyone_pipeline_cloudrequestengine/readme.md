@@ -186,7 +186,7 @@ browser tests to run. Otherwise HumanConfidenceSource stays `Passive`.
 | `worker-src` | `blob:` |
 
 The rules are on the
-[Human Confidence page of the pipeline specification](https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md).
+[Human Confidence page of the pipeline specification](https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md).
 
 ## Pointing the engine at another host
 

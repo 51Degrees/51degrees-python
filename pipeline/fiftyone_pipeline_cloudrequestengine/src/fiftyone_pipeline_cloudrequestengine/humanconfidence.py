@@ -33,7 +33,7 @@ HumanConfidence and HumanConfidenceSource. A consumer never redeems a sealed
 result itself.
 
 See the Human Confidence page of the pipeline specification:
-https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md
+https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md
 """
 
 import json
@@ -92,7 +92,7 @@ NOT_REDEEMED_VALUE = "Medium"
 # Why HumanConfidenceSource has no value where the sealed result was not
 # redeemed, for each case, worded as the specification gives them. Where
 # more than one case is true, the first in this order applies. See
-# https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
+# https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
 # This Cloud Request Engine has no recovery period, so where it made no
 # request, nothing in the pipeline redeemed the sealed result.
 NOT_REDEEMED_NOTHING_REDEEMS = (

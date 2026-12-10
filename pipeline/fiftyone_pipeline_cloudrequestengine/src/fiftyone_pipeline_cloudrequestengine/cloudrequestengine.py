@@ -817,7 +817,7 @@ class CloudRequestEngine(Engine):
         result and the transaction too. No part of any of them is kept, as
         the Human Confidence page of the specification asks for every
         message the engine builds:
-        https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
+        https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
 
         The longest value goes first, so a short one that is part of a
         longer one can't break it up before it's found. Any other key a
@@ -937,7 +937,7 @@ class CloudRequestEngine(Engine):
         # call, with the transaction kept for its page, and only with a
         # licence key. Otherwise the sealed result is not sent, and
         # DerivedCloud gives Medium with the reason kept here. See
-        # https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#redeeming-through-the-json-call
+        # https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#redeeming-through-the-json-call
         sealed = humanconfidence.sealed_result_of(flowdata.evidence)
         transaction = None
         not_sent = None
