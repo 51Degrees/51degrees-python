@@ -29,7 +29,7 @@ sealed creator context result, and gives a typed
 Redemption outcome the way the 51Did client does, with the same
 :class:`~fiftyone_pipeline_did.RedeemStatus`, the same errors and the same
 transport. See
-https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#the-human-confidence-class-library
+https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#the-human-confidence-class-library
 
 A server that uses a Pipeline doesn't need this, as the Cloud Request
 Engine redeems a sealed result in its own call.

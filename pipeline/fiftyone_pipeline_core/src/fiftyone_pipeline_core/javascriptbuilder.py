@@ -55,7 +55,7 @@ from .callback_url import callback_url, is_scheme
 # out too. The specification says a package must never put the sealed result
 # into the JavaScript Builder's output, and the page id only names the page
 # the sealed result came from, so it has no use in the script. See
-# https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
+# https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
 EXCLUDED_PARAMETERS = [
     "query.session-id", "query.sequence", "query.humanconfidence",
     "query.humanconfidencepage"]

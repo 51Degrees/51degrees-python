@@ -486,7 +486,7 @@ def _hidden(text: str, values: Tuple[Optional[str], ...]) -> str:
     Request Engine does for its own messages. Used for every message and
     body the client puts into an error, so no licence key, sealed result or
     transaction reaches one, as the specification asks:
-    https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
+    https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
 
     The longest value goes first, so a short one that is part of a longer
     one can't break it up before it's found. A JSON body can hold a value
