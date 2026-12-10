@@ -13,13 +13,13 @@
 # downloads every data file with _51DEGREES_LICENSE_KEY, which is the data
 # license and not a cloud license. No key reaches a script as an option.
 #
-# Two names only CI uses have no _51DEGREES_ prefix. CLOUD_STAGING_ENDPOINT,
-# an organization variable, names the staging cloud, and
-# RESOURCE_KEY_BESPOKE_STAGING, an organization secret, is a Bespoke key it
-# knows. Only the Cloud Human Confidence workflow sets them, for the tests
-# marked staging, which check what the production cloud does not serve yet.
-# The Cloud 51Did workflow gives CLOUD_STAGING_ENDPOINT as
-# _51DEGREES_CLOUD_ENDPOINT, as its tests check what the staging cloud does.
+# The Cloud Human Confidence workflow gives its tests the same names as the
+# other cloud tests, as the production cloud serves what they check.
+#
+# CLOUD_STAGING_ENDPOINT, an organization variable, names the staging cloud,
+# and has no _51DEGREES_ prefix because only CI uses it. The Cloud 51Did
+# workflow alone gives it, as _51DEGREES_CLOUD_ENDPOINT, as its tests check
+# what the staging cloud does.
 
 BeforeDiscovery {
     $script:DiscoveryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -110,7 +110,7 @@ foreach ($asset in $Assets) { Set-Content -LiteralPath "assets/$asset" '' }
     # and folder, with the names given set and no others, and python replaced
     # by a function that writes $Report as the junit report and exits with
     # $PytestExitCode. Gives the step's exit code and the output.
-    function Invoke-StagingStep([hashtable]$Names, [string]$Report,
+    function Invoke-HumanConfidenceStep([hashtable]$Names, [string]$Report,
             [int]$PytestExitCode = 0) {
         $folder = Join-Path $TestDrive ([Guid]::NewGuid().ToString())
         $null = New-Item -ItemType Directory $folder
@@ -123,10 +123,10 @@ foreach ($asset in $Assets) { Set-Content -LiteralPath "assets/$asset" '' }
             "    `$global:LASTEXITCODE = $PytestExitCode"
             '}'
         )
-        @($python + @(Get-StepScript 'cloud-human-confidence.yml' 'Human Confidence tests against the staging cloud')) |
+        @($python + @(Get-StepScript 'cloud-human-confidence.yml' 'Human Confidence tests against the cloud')) |
             Set-Content $stepFile
-        $all = 'CLOUD_STAGING_ENDPOINT', 'RESOURCE_KEY_BESPOKE_STAGING',
-            '_51DEGREES_RESOURCE_KEY_BASIC', '_51DEGREES_LICENSE_KEY'
+        $all = '_51DEGREES_RESOURCE_KEY_BESPOKE',
+            '_51DEGREES_RESOURCE_KEY_BASIC', '_51DEGREES_LICENSE_KEY_BESPOKE'
         $saved = @{}
         foreach ($name in $all) {
             $saved[$name] = [Environment]::GetEnvironmentVariable($name)
@@ -144,19 +144,18 @@ foreach ($asset in $Assets) { Set-Content -LiteralPath "assets/$asset" '' }
         }
     }
 
-    # Every name the staging step needs, set to a stand-in.
-    $script:StagingNames = @{
-        CLOUD_STAGING_ENDPOINT = 'https://cloud.example.test/api/v4/'
-        RESOURCE_KEY_BESPOKE_STAGING = 'staging-bespoke-key'
+    # Every name the Human Confidence step needs, set to a stand-in.
+    $script:HumanConfidenceNames = @{
+        _51DEGREES_RESOURCE_KEY_BESPOKE = 'bespoke-key'
         _51DEGREES_RESOURCE_KEY_BASIC = 'basic-key'
-        _51DEGREES_LICENSE_KEY = 'bespoke-license-key'
+        _51DEGREES_LICENSE_KEY_BESPOKE = 'bespoke-license-key'
     }
 
-    # A junit report of the two staging tests, as pytest writes it.
+    # A junit report of the Human Confidence tests, as pytest writes it.
     function New-JunitReport([int]$Tests, [int]$Skipped) {
         $cases = for ($i = 0; $i -lt $Tests; $i++) {
             if ($i -lt $Skipped) {
-                "<testcase classname=`"t`" name=`"test_$i`"><skipped type=`"pytest.skip`" message=`"CLOUD_STAGING_ENDPOINT is not set.`" /></testcase>"
+                "<testcase classname=`"t`" name=`"test_$i`"><skipped type=`"pytest.skip`" message=`"_51DEGREES_RESOURCE_KEY_BASIC is not set.`" /></testcase>"
             } else {
                 "<testcase classname=`"t`" name=`"test_$i`" />"
             }
@@ -445,6 +444,16 @@ Describe 'Keys under their _51DEGREES_ names' {
             $text | Should -Not -Match 'get_license_key|LICENSE_KEY_ENV_VAR'
         }
 
+        # The name is written once, in helpers.py, which the test above
+        # checks, so the Human Confidence live test must take it from there.
+        It 'reads the cloud license under the name helpers.py gives in the Human Confidence live test' {
+            $path = 'pipeline/fiftyone_pipeline_cloudrequestengine/examples/tests/test_cloud_humanconfidence_web.py'
+            $text = Get-Content -Raw (Join-Path $script:Root $path)
+            $text | Should -Match '(?m)^from helpers import .*\bLICENSE_KEY_NAME\b'
+            $text | Should -Not -Match '"_51DEGREES_LICENSE_KEY"'
+            $text | Should -Not -Match 'get_license_key|LICENSE_KEY_ENV_VAR'
+        }
+
         It 'reads the 51Did keys from _51DEGREES_RESOURCE_KEY_51DID and _51DEGREES_LICENSE_KEY_51DID in the 51Did live test' {
             $text = Get-Content -Raw (Join-Path $script:Root 'pipeline/fiftyone_pipeline_did/tests/test_did_client_live.py')
             $text | Should -Match '"_51DEGREES_RESOURCE_KEY_51DID"'
@@ -532,69 +541,59 @@ Describe 'Keys under their _51DEGREES_ names' {
             $output | Should -Not -Match 'tox ran'
         }
 
-        # Only the workflow that runs the tests marked staging sets the
-        # staging key, so no other workflow's tests use it.
-        It 'are given <Variable> from the organization <Kind> of the same name by the Cloud Human Confidence workflow alone' -ForEach @(
-            @{ Variable = 'RESOURCE_KEY_BESPOKE_STAGING'; Kind = 'secret'; Context = 'secrets' }
-        ) {
-            $lines = @(Get-ChildItem (Join-Path $script:Root '.github/workflows') -Include *.yml, *.yaml -Recurse |
-                Select-String -Pattern "\b$Variable\b" |
-                Where-Object { $_.Line.Trim() -notmatch '^#' } |
-                ForEach-Object { "$($_.Filename):$($_.LineNumber): $($_.Line.Trim())" })
-            $lines | Where-Object { $_ -notmatch '^cloud-human-confidence\.yml:' } |
-                Should -BeNullOrEmpty
-            $given = @($lines | Where-Object { $_ -match ":\s*$Variable\s*:" })
-            $given.Count | Should -Be 1
-            $given[0] | Should -Match ":\s*$Variable\s*:\s*\$\{\{\s*$Context\.$Variable\s*\}\}\s*$"
-        }
-
-        # The Cloud Human Confidence workflow gives the staging cloud under
-        # its own name, and the Cloud 51Did workflow gives it as
+        # The Cloud 51Did workflow gives the staging cloud as
         # _51DEGREES_CLOUD_ENDPOINT, the name the 51Did client reads. No
         # other workflow's tests call the staging cloud.
-        It 'are given CLOUD_STAGING_ENDPOINT from the organization variable by the Cloud Human Confidence and Cloud 51Did workflows alone' {
+        It 'are given CLOUD_STAGING_ENDPOINT from the organization variable by the Cloud 51Did workflow alone' {
             $lines = @(Get-ChildItem (Join-Path $script:Root '.github/workflows') -Include *.yml, *.yaml -Recurse |
                 Select-String -Pattern '\bCLOUD_STAGING_ENDPOINT\b' |
                 Where-Object { $_.Line.Trim() -notmatch '^#' } |
                 ForEach-Object { "$($_.Filename):$($_.LineNumber): $($_.Line.Trim())" })
-            $lines | Where-Object {
-                $_ -notmatch '^(cloud-human-confidence|cloud-51did)\.yml:'
-            } | Should -BeNullOrEmpty
-            $given = @($lines | Where-Object { $_ -match ':\s*CLOUD_STAGING_ENDPOINT\s*:' })
-            $given.Count | Should -Be 1
-            $given[0] | Should -Match '^cloud-human-confidence\.yml:.*:\s*CLOUD_STAGING_ENDPOINT\s*:\s*\$\{\{\s*vars\.CLOUD_STAGING_ENDPOINT\s*\}\}\s*$'
-            $endpoint = @($lines | Where-Object {
-                $_ -match '^cloud-51did\.yml:' -and $_ -match '\$\{\{' })
+            $lines | Where-Object { $_ -notmatch '^cloud-51did\.yml:' } |
+                Should -BeNullOrEmpty
+            $endpoint = @($lines | Where-Object { $_ -match '\$\{\{' })
             $endpoint.Count | Should -BeGreaterThan 0
             $endpoint | Where-Object {
                 $_ -notmatch ':\s*_51DEGREES_CLOUD_ENDPOINT\s*:\s*\$\{\{\s*vars\.CLOUD_STAGING_ENDPOINT\s*\}\}\s*$'
             } | Should -BeNullOrEmpty
         }
 
-        It 'read the staging cloud and its key from CLOUD_STAGING_ENDPOINT and RESOURCE_KEY_BESPOKE_STAGING in the Human Confidence live test' {
-            $text = Get-Content -Raw (Join-Path $script:Root 'pipeline/fiftyone_pipeline_cloudrequestengine/examples/tests/test_cloud_humanconfidence_web.py')
-            $text | Should -Match '"CLOUD_STAGING_ENDPOINT"'
-            $text | Should -Match '"RESOURCE_KEY_BESPOKE_STAGING"'
-            $text | Should -Match '@pytest\.mark\.staging'
+        # The production cloud seals a Resource Key call and serves
+        # hc/redeem, so the Human Confidence tests no longer need a staging
+        # cloud or key of their own, and run in the integration tests too.
+        It 'read no staging name in any workflow or test but the Cloud 51Did workflow' {
+            $folders = '.github/workflows', 'pipeline/fiftyone_pipeline_cloudrequestengine/examples/tests'
+            @($folders | ForEach-Object {
+                    Get-ChildItem (Join-Path $script:Root $_) -File -Include *.yml, *.yaml, *.py -Recurse } |
+                Where-Object { $_.Name -ne 'cloud-51did.yml' } |
+                Select-String -Pattern '\b(CLOUD_STAGING_ENDPOINT|RESOURCE_KEY_BESPOKE_STAGING)\b' |
+                ForEach-Object { "$($_.Path):$($_.LineNumber): $($_.Line.Trim())" }) |
+                Should -BeNullOrEmpty
+        }
+
+        It 'run the Human Confidence live tests unmarked, against the cloud _51DEGREES_CLOUD_ENDPOINT names' {
+            $path = 'pipeline/fiftyone_pipeline_cloudrequestengine/examples/tests/test_cloud_humanconfidence_web.py'
+            $text = Get-Content -Raw (Join-Path $script:Root $path)
+            $text | Should -Not -Match '@pytest\.mark\.staging'
+            $text | Should -Match 'get_cloud_endpoint\(\)'
         }
 
         It 'fail the Cloud Human Confidence step, naming <Missing>, when it is empty, before any test runs' -ForEach @(
-            @{ Missing = 'CLOUD_STAGING_ENDPOINT' }
-            @{ Missing = 'RESOURCE_KEY_BESPOKE_STAGING' }
+            @{ Missing = '_51DEGREES_RESOURCE_KEY_BESPOKE' }
             @{ Missing = '_51DEGREES_RESOURCE_KEY_BASIC' }
-            @{ Missing = '_51DEGREES_LICENSE_KEY' }
+            @{ Missing = '_51DEGREES_LICENSE_KEY_BESPOKE' }
         ) {
-            $names = $script:StagingNames.Clone()
+            $names = $script:HumanConfidenceNames.Clone()
             $names[$Missing] = $null
-            $result = Invoke-StagingStep $names (New-JunitReport 2 0)
+            $result = Invoke-HumanConfidenceStep $names (New-JunitReport 2 0)
 
             $result.ExitCode | Should -Not -Be 0
             $result.Output | Should -Match "$Missing is empty or missing"
             $result.Output | Should -Not -Match 'pytest ran'
         }
 
-        It 'fail the Cloud Human Confidence step when a staging test skipped' {
-            $result = Invoke-StagingStep $script:StagingNames (New-JunitReport 2 1)
+        It 'fail the Cloud Human Confidence step when a test skipped' {
+            $result = Invoke-HumanConfidenceStep $script:HumanConfidenceNames (New-JunitReport 2 1)
 
             $result.ExitCode | Should -Not -Be 0
             $result.Output | Should -Match 'pytest ran'
@@ -602,23 +601,23 @@ Describe 'Keys under their _51DEGREES_ names' {
         }
 
         # pytest exits 5 when it selects no test, and still writes the report.
-        It 'fail the Cloud Human Confidence step when no staging test ran' {
-            $result = Invoke-StagingStep $script:StagingNames (New-JunitReport 0 0) 5
+        It 'fail the Cloud Human Confidence step when no test ran' {
+            $result = Invoke-HumanConfidenceStep $script:HumanConfidenceNames (New-JunitReport 0 0) 5
 
             $result.ExitCode | Should -Not -Be 0
             $result.Output | Should -Match 'pytest ran'
-            $result.Output | Should -Match 'No staging test ran'
+            $result.Output | Should -Match 'No Human Confidence test ran'
         }
 
-        It 'fail the Cloud Human Confidence step with pytest''s exit code when a staging test failed' {
-            $result = Invoke-StagingStep $script:StagingNames (New-JunitReport 2 0) 1
+        It 'fail the Cloud Human Confidence step with pytest''s exit code when a test failed' {
+            $result = Invoke-HumanConfidenceStep $script:HumanConfidenceNames (New-JunitReport 2 0) 1
 
             $result.ExitCode | Should -Be 1
-            $result.Output | Should -Not -Match 'No staging test ran'
+            $result.Output | Should -Not -Match 'No Human Confidence test ran'
         }
 
-        It 'pass the Cloud Human Confidence step when every staging test ran' {
-            $result = Invoke-StagingStep $script:StagingNames (New-JunitReport 2 0)
+        It 'pass the Cloud Human Confidence step when every test ran' {
+            $result = Invoke-HumanConfidenceStep $script:HumanConfidenceNames (New-JunitReport 2 0)
 
             $result.ExitCode | Should -Be 0
             $result.Output | Should -Match 'pytest ran'

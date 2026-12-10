@@ -33,16 +33,15 @@ tests have run. The Basic product does not offer HumanConfidenceSource, so
 a Basic key gets no source.
 
 A server's call presents a License Key valid for Human Confidence, read
-from _51DEGREES_LICENSE_KEY, requests HumanConfidence and supplies the
-visitor's ja4, h2 and client-ip, and gets High, Medium or Low itself.
+from _51DEGREES_LICENSE_KEY_BESPOKE, requests HumanConfidence and supplies
+the visitor's ja4, h2 and client-ip, and gets High, Medium or Low itself.
 Without those three it gets no value and the reason.
 
-The production cloud does not seal a Resource Key call yet, so these tests
-are marked staging and call the staging cloud that CLOUD_STAGING_ENDPOINT
-names, with the Bespoke key in RESOURCE_KEY_BESPOKE_STAGING and the Basic
-key in _51DEGREES_RESOURCE_KEY_BASIC. Only the Cloud Human Confidence
-workflow sets the two staging names, and without them these tests skip.
-The other tests call the cloud _51DEGREES_CLOUD_ENDPOINT names.
+The tests call the cloud _51DEGREES_CLOUD_ENDPOINT names, or the public
+one, with the Bespoke key in _51DEGREES_RESOURCE_KEY_BESPOKE and the Basic
+key in _51DEGREES_RESOURCE_KEY_BASIC, as the other cloud tests do. So they
+run in the integration tests too. The cloud seals a Resource Key call and
+serves hc/redeem from version 4.4.57.
 
 Only the passive step is run here in full. The active step needs the
 browser tests, which only a browser runs. The redeem call is checked with a
@@ -59,6 +58,7 @@ from fiftyone_pipeline_examples.cloud.humanconfidence_web import (
     app as example)
 from fiftyone_pipeline_examples.example_utils import ExampleUtils
 
+from helpers import LICENSE_KEY_NAME
 from live_cloud import (
     RESOURCE_KEY_NAMES, find_resource_key, read_environment)
 
@@ -83,14 +83,6 @@ VISITOR = {
 
 # The variable holding a resource key of the Basic product.
 BASIC_KEY_NAME = "_51DEGREES_RESOURCE_KEY_BASIC"
-
-# The variable holding the staging cloud's API base, ending /api/v4/. Only
-# CI sets it, and there is no default, so a staging test never calls the
-# production cloud.
-STAGING_ENDPOINT_NAME = "CLOUD_STAGING_ENDPOINT"
-
-# The variable holding a Bespoke resource key the staging cloud knows.
-STAGING_KEY_NAME = "RESOURCE_KEY_BESPOKE_STAGING"
 
 # The properties the passive tests name in their request, so the answer
 # carries both whatever the key's own list of properties holds.
@@ -142,34 +134,10 @@ def client(key, api):
         pytest.skip(
             "The resource key does not carry HumanConfidence, so the Human "
             "Confidence cloud tests cannot run with it.")
+    # The cloud License Key, not _51DEGREES_LICENSE_KEY, which holds the
+    # data license in the integration tests.
     return example.create_app(
-        key, ExampleUtils.get_license_key(), api).test_client()
-
-
-@pytest.fixture(scope="module")
-def staging_api():
-    endpoint = read_environment(STAGING_ENDPOINT_NAME)
-    if not endpoint:
-        pytest.skip(
-            f"{STAGING_ENDPOINT_NAME} is not set. Set it to the staging "
-            "cloud's API base to run the tests the production cloud cannot "
-            "answer yet.")
-    return example.api_base(endpoint)
-
-
-@pytest.fixture(scope="module")
-def staging_client(staging_api):
-    staging_key = read_environment(STAGING_KEY_NAME)
-    if not staging_key:
-        pytest.skip(
-            f"{STAGING_KEY_NAME} is not set. Set it to a Bespoke resource "
-            "key the staging cloud knows.")
-    if not example.carries_human_confidence(staging_api, staging_key):
-        pytest.skip(
-            f"The key in {STAGING_KEY_NAME} does not carry HumanConfidence "
-            "on the staging cloud.")
-    # The passive step never uses the License Key.
-    return example.create_app(staging_key, None, staging_api).test_client()
+        key, read_environment(LICENSE_KEY_NAME), api).test_client()
 
 
 def test_page_is_served_and_never_kept(client, key):
@@ -185,13 +153,12 @@ def is_sealed(value):
         and value not in LEVELS
 
 
-@pytest.mark.staging
 def test_passive_call_with_the_resource_key_gets_a_sealed_result(
-        staging_client, naming_the_properties):
+        client, naming_the_properties):
     """The example's passive call presents the Resource Key, which is the
     browser's route, so the cloud seals HumanConfidence whatever the
     source."""
-    answer = staging_client.get("/passive", headers=HEADERS).get_json()
+    answer = client.get("/passive", headers=HEADERS).get_json()
     assert "error" not in answer, answer
     assert is_sealed(answer["humanConfidence"]), answer
     assert answer["source"] in (None, "Passive"), answer
@@ -199,17 +166,17 @@ def test_passive_call_with_the_resource_key_gets_a_sealed_result(
 
 @pytest.fixture(scope="module")
 def license_key():
-    value = ExampleUtils.get_license_key()
+    value = read_environment(LICENSE_KEY_NAME)
     if not value:
         pytest.skip(
-            f"{ExampleUtils.LICENSE_KEY_ENV_VAR} is not set. Set it to a "
+            f"{LICENSE_KEY_NAME} is not set. Set it to a "
             "License Key valid for Human Confidence to check a server's "
             "call.")
     return value
 
 
-def servers_call(staging_api, license_key, visitor):
-    """The derived member of the staging cloud's answer to a server's call,
+def servers_call(api, license_key, visitor):
+    """The derived member of the cloud's answer to a server's call,
     which presents the License Key alone, in the body and never the URL,
     and requests HumanConfidence. visitor holds the visitor's values the
     call supplies."""
@@ -220,7 +187,7 @@ def servers_call(staging_api, license_key, visitor):
     failure = None
     try:
         answer = requests.request(
-            "POST", staging_api + "json",
+            "POST", api + "json",
             data=dict(visitor, **{
                 "license": license_key, "values": PROPERTIES,
                 "user-agent": DESKTOP_CHROME}),
@@ -237,30 +204,27 @@ def servers_call(staging_api, license_key, visitor):
     return derived
 
 
-@pytest.mark.staging
 def test_a_servers_call_with_the_visitors_values_gets_a_level(
-        staging_api, license_key):
+        api, license_key):
     """A server's call with a License Key valid for Human Confidence and the
     visitor's ja4, h2 and client-ip gets the level itself, with the source
     Passive."""
-    derived = servers_call(staging_api, license_key, VISITOR)
+    derived = servers_call(api, license_key, VISITOR)
     assert derived.get("humanconfidence") in LEVELS, derived
     assert derived.get("humanconfidencesource") == "Passive", derived
 
 
-@pytest.mark.staging
 def test_a_servers_call_without_the_visitors_values_gets_no_value(
-        staging_api, license_key):
+        api, license_key):
     """The same call without the visitor's ja4, h2 and client-ip gets no
     value, and the reason."""
-    derived = servers_call(staging_api, license_key, {})
+    derived = servers_call(api, license_key, {})
     assert derived.get("humanconfidence") is None, derived
     reason = derived.get("humanconfidencenullreason")
     assert isinstance(reason, str) and reason.strip(), derived
 
 
-@pytest.mark.staging
-def test_a_basic_key_gets_no_source(staging_api, naming_the_properties):
+def test_a_basic_key_gets_no_source(api, naming_the_properties):
     """The Basic product does not offer HumanConfidenceSource, so the cloud
     answers the property with no value and the reason, and the example
     gives no source."""
@@ -270,7 +234,7 @@ def test_a_basic_key_gets_no_source(staging_api, naming_the_properties):
             f"{BASIC_KEY_NAME} is not set. The Basic product does not offer "
             "HumanConfidenceSource. Set the variable to a Basic resource "
             "key to check that such a key gets no source.")
-    client = example.create_app(basic, None, staging_api).test_client()
+    client = example.create_app(basic, None, api).test_client()
     answer = client.get("/passive", headers=HEADERS).get_json()
     assert "error" not in answer, "The cloud refused the request."
     assert answer["source"] is None, answer
@@ -291,10 +255,10 @@ def test_a_basic_key_gets_no_source(staging_api, naming_the_properties):
 
 
 def test_licence_key_never_reaches_the_browser(client):
-    licence_key = ExampleUtils.get_license_key()
+    licence_key = read_environment(LICENSE_KEY_NAME)
     if not licence_key:
         pytest.skip(
-            f"{ExampleUtils.LICENSE_KEY_ENV_VAR} is not set, so there is no "
+            f"{LICENSE_KEY_NAME} is not set, so there is no "
             "licence key to look for.")
     for response in (client.get("/", headers=HEADERS),
                      client.get("/passive", headers=HEADERS)):
