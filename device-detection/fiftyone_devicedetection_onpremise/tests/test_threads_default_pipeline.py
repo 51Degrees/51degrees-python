@@ -54,8 +54,7 @@ THREADS = 8
 RECORDS = 500
 
 CHECK = "\n".join([
-    "import http.server, json, os, sys, threading, time",
-    "os.environ['NO_PROXY'] = os.environ['no_proxy'] = '127.0.0.1'",
+    "import http.server, json, sys, threading, time",
     "from fiftyone_devicedetection_onpremise"
     ".devicedetection_onpremise_pipelinebuilder import \\",
     "    DeviceDetectionOnPremisePipelineBuilder",
