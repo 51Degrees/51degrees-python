@@ -1,9 +1,9 @@
 # Examples
 
 Examples of the 51Degrees Pipeline API for Python that use the cloud request
-engine, which is the package this folder sits in. The mixed examples call
-the 51Degrees cloud service, and the cloud engine example calls a star sign
-service of its own.
+engine, which is the package this folder sits in. The mixed and Human
+Confidence examples call the 51Degrees cloud service, and the cloud engine
+example calls a star sign service of its own.
 
 ## Cloud, mixed
 
@@ -67,17 +67,24 @@ including the `api/v4/` path, to use that instead.
 ### Running the examples
 
 Clone the repository with its submodules, then from this folder create a
-virtual environment and install the requirements, which install the
-Pipeline packages from this checkout.
+virtual environment and install the examples, which brings the released
+Pipeline packages from PyPI.
 
 ```sh
 git clone --recurse-submodules https://github.com/51Degrees/51degrees-python.git
 cd 51degrees-python/pipeline/fiftyone_pipeline_cloudrequestengine/examples
 python -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -e ".[test]"
 ```
 
 On Windows the interpreter is `.venv\Scripts\python.exe`.
+
+To run the examples against the Pipeline packages in this checkout instead,
+install [requirements.txt](requirements.txt). First each package needs the
+`version.txt` that [ci/write-package-versions.ps1](../../../ci/write-package-versions.ps1)
+writes, which only CI runs. Without it a package installed from the
+checkout is 0.0.0, below the versions the packages require of each other,
+so pip refuses to install them.
 
 Run the console example with
 
@@ -114,6 +121,32 @@ marked `live`, says so, and runs the rest. No licence key is passed to the
 pipeline, so the licence-key tests skip themselves there. That uses the [tox.ini](tox.ini) in this folder,
 which can also be run by hand with `python -m tox -e py` from here.
 
+## Cloud, Human Confidence
+
+`src/fiftyone_pipeline_examples/cloud/humanconfidence_web` is a Flask web
+application that shows Human Confidence, how likely it is that a person is
+looking at the page. The browser only ever gets it as a sealed value, and
+the server redeems that value with its licence key and acts on the answer.
+The header comment of
+[app.py](src/fiftyone_pipeline_examples/cloud/humanconfidence_web/app.py)
+explains each step.
+
+It needs a resource key that carries the HumanConfidence property, in
+`_51DEGREES_RESOURCE_KEY`, and a licence key of the same account, in
+`_51DEGREES_LICENSE_KEY`, to redeem the sealed value. Without the licence
+key the page still runs and shows the value as sealed.
+
+Run it, once the examples are installed as above, with
+
+```sh
+.venv/bin/python -m fiftyone_pipeline_examples.cloud.humanconfidence_web
+```
+
+then open <http://localhost:5151>. Set `_51DEGREES_EXAMPLE_HTTP_PORTS` to
+listen on another port. The
+[Human Confidence quick start](https://51degrees.com/documentation/_human_confidence__quickstart.html?utm_source=github&utm_medium=readme&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-readme.md&utm_term=human-confidence-quickstart)
+explains the flow the example follows.
+
 ## Cloud, Human Confidence gates
 
 Two examples in `src/fiftyone_pipeline_examples/cloud` put a Human
@@ -137,7 +170,7 @@ can be copied out and run on its own. Both listen on port 5151, or the port
   and `_51DEGREES_JA4_HEADER` and `_51DEGREES_H2_HEADER` to the request
   headers holding those values.
 
-Run either, once the requirements are installed as above, with
+Run either, once the examples are installed as above, with
 
 ```sh
 .venv/bin/python -m fiftyone_pipeline_examples.cloud.humanconfidence_gate
@@ -162,7 +195,7 @@ sign service of its own on this machine, which answers in the shapes the
 51Degrees cloud service uses. It reads none of the environment variables
 under Keys.
 
-Run it, once the requirements are installed as above, with
+Run it, once the examples are installed as above, with
 
 ```sh
 .venv/bin/python -m fiftyone_pipeline_examples.cloud.simple_cloud_engine
