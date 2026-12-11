@@ -986,15 +986,25 @@ def test_without_a_key_says_how_to_get_one_and_ends(start, capsys):
     assert_ends_with_find_out_more(printed)
 
 
-def test_key_without_human_confidence_is_given_a_contact_link(
+def test_key_without_human_confidence_is_told_to_create_a_new_key(
         cloud, start, capsys):
+    # The example printed only a contact link for such a key. It did not
+    # say the key lacks HumanConfidence, or that a new key is needed
+    # because a key's properties are fixed when it is created, as the
+    # other cloud examples say.
     stub = cloud(properties=("IsMobile",))
 
     with pytest.raises(SystemExit):
         start(**{ExampleUtils.RESOURCE_KEY_ENV_VAR: RESOURCE_KEY})
 
     printed = capsys.readouterr().out
-    assert "https://51degrees.com/contact-us" + TAGS in printed
+    assert "The Resource Key does not include HumanConfidence." in printed
+    note = ExampleUtils.get_paid_key_note(
+        ["HumanConfidence"], example.CONTACT_US)
+    assert printed.count(note) == 1, printed
+    assert ExampleUtils.CONFIGURE in printed
+    assert example.CONTACT_US.startswith(
+        "https://51degrees.com/contact-us" + TAGS + "paid-resource-key")
     assert_ends_with_find_out_more(printed)
     # Nothing was asked of the cloud beyond what the key carries.
     assert len(stub.requests) == 1
