@@ -114,6 +114,42 @@ marked `live`, says so, and runs the rest. No licence key is passed to the
 pipeline, so the licence-key tests skip themselves there. That uses the [tox.ini](tox.ini) in this folder,
 which can also be run by hand with `python -m tox -e py` from here.
 
+## Cloud, Human Confidence gates
+
+Two examples in `src/fiftyone_pipeline_examples/cloud` put a Human
+Confidence gate in front of a retailer's product pages and price API. Each
+is one file that uses only Python's standard library and `requests`, so it
+can be copied out and run on its own. Both listen on port 5151, or the port
+`_51DEGREES_EXAMPLE_HTTP_PORTS` names, and keep each session on the server.
+
+- `humanconfidence_gate.py` sends an unchecked visitor a holding page that
+  runs the 51Degrees script with the Resource Key, then redeems the sealed
+  value the page posts back with the License Key. Set
+  `_51DEGREES_RESOURCE_KEY` and `_51DEGREES_LICENSE_KEY`. With
+  `_51DEGREES_GA4_MEASUREMENT_ID` and `_51DEGREES_GA4_API_SECRET` set, the
+  holding page sends its GA4 client ID and session ID with the sealed value,
+  and the server sends the level to GA4 as `derived_humanconfidence` on the
+  page's `fod` event, through the Measurement Protocol.
+  `_51DEGREES_GA4_ENDPOINT` replaces GA4's collect address.
+- `humanconfidence_ja4_gate.py` has no holding page. It sends the visitor's
+  headers, IP address, and the JA4 and HTTP/2 settings your TLS terminator
+  reports to the cloud with the License Key. Set `_51DEGREES_LICENSE_KEY`,
+  and `_51DEGREES_JA4_HEADER` and `_51DEGREES_H2_HEADER` to the request
+  headers holding those values.
+
+Run either, once the requirements are installed as above, with
+
+```sh
+.venv/bin/python -m fiftyone_pipeline_examples.cloud.humanconfidence_gate
+.venv/bin/python -m fiftyone_pipeline_examples.cloud.humanconfidence_ja4_gate
+```
+
+then open <http://localhost:5151/products/1>. A visitor with High
+Human Confidence sees the page, one with Low is sent to `/automated-access`,
+and any other to `/challenge`. Their test,
+`tests/test_cloud_humanconfidence_gates.py`, starts each against a stand-in
+for the cloud and needs no key.
+
 ## Cloud engine
 
 `src/fiftyone_pipeline_examples/cloud/simple_cloud_engine.py` shows how to

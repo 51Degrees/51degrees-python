@@ -85,6 +85,13 @@ class PropertyTests(unittest.TestCase):
 
         """!
         Tests whether the all the properties present in the engine when initialised with a resource key are accessible.
+
+        The properties the cloud returns for a resource key are the ones its
+        accessibleproperties answer lists, as the Pipeline specification
+        says, and the engine takes that list as its own. So each property
+        the engine lists must be in the results, with a value or the reason
+        it has none. A property the key does not include is not listed, so
+        it is not expected, as in Java's ValueTests.availableProperties.
         """
 
         flowData = self.pipeline.create_flowdata()
@@ -95,15 +102,20 @@ class PropertyTests(unittest.TestCase):
         # Get dictionary of elementdata properties
         dd_property_dict = elementData.as_dictionary()
 
-        #RUn test checks on all the properties available in header file
-        for property in self.properties_list:
+        # The properties the engine lists for this key. The results are
+        # keyed by lower-case name, so each name is lowered to find it.
+        engine_properties = list(self.engine.get_properties())
+        self.assertGreater(len(engine_properties), 0,
+            "The engine lists no properties for the resource key.")
+
+        for property in engine_properties:
             property = property.lower()
             if(property not in exclude_properties):
                 if(property in dd_property_dict):
                     dd_property_value = dd_property_dict[property]
                     if(dd_property_value.has_value()):
-                        self.assertNotEqual(property + ".value should not be null", dd_property_value.value(), "noValue")
-                        self.assertIsNotNone(property + ".value should not be null", dd_property_value.value())
+                        self.assertIsNotNone(dd_property_value.value(),
+                            property + ".value should not be null")
                     else:
                         self.assertIsNotNone(dd_property_value.no_value_message())
                 else:

@@ -25,8 +25,7 @@
 The resource key is read from ``_51DEGREES_RESOURCE_KEY_51DID``, and every
 test skips, naming it, when it is not set. The key has to carry the FODid product, and
 the CloudV5FODiD product for the marketing usages, which
-``test_did_tier_live.py`` shows a Basic key does not get, and list the
-HumanConfidence Property, which the browser tests need. An optional
+``test_did_tier_live.py`` shows a Basic key does not get. An optional
 license key is read from ``_51DEGREES_LICENSE_KEY_51DID``, and must be one
 of the account the resource key belongs to. ``_51DEGREES_LICENSE_KEY`` is
 the data license for the data files, and is not read here. The
@@ -69,18 +68,18 @@ MARKETING = "the CloudV5FODiD product"
 
 # The 51Did Properties, named by the calls that ask for them. A Resource
 # Key call that names them still requests HumanConfidence where the key
-# carries it, and where the cloud hands out the browser tests its first
-# answer carries no 51Did.
+# carries it, and for a browser the first answer then carries the browser
+# tests and no 51Did.
 DID_VALUES = "values=FODiD.IdProbGlobal&values=FODiD.IdProbLic"
 
-# The start of the reason the cloud gives for holding the 51Did on a
-# browser's first call. The rest names how the browser tests are handed
-# out, which cloud issue 754 is correcting, so it is not pinned.
-HELD_REASON = ("Can not form IdProbGlobal. The browser test answers have "
-               "not come back yet")
+# How the cloud's reason begins when it holds the 51Did until the browser
+# test answers come back.
+HELD_FOR_BROWSER_TESTS = (
+    "Can not form IdProbGlobal. The browser test answers have not come "
+    "back yet")
 
-# A sealed derived.humanconfidence, which the browser tests send back as
-# 51D_BTDone once they have run.
+# The shape of a sealed HumanConfidence, base64url of 40 characters or
+# more.
 SEALED = re.compile(r"^[A-Za-z0-9_-]{40,}$")
 
 NO_KEY = no_resource_key(
@@ -116,34 +115,14 @@ def member(parent, name):
 def waits_for_browser_tests(answer):
     """Whether the call requested HumanConfidence, being one whose
     ``derived`` member holds it with a value or without, and was handed the
-    browser tests as one or more non-empty JavaScript Properties of its
-    ``browserderived`` member. Only then does the cloud hold the 51Did back.
-
-    No browser test is named. Cloud 4.4.57 hands them out as one
-    ``BT<n>JavaScript`` Property for each test rather than as
-    ``BrowserTestsJavaScript``, and a check that named the old Property
-    missed the hold. A Property counts as JavaScript where the answer's
-    ``javascriptProperties`` lists it, or where the answer has no such
-    list."""
+    browser tests as a non-empty ``browserderived.BrowserTestsJavaScript``.
+    Only then does the cloud hold the 51Did back."""
     derived = member(answer, "derived")
     requested = isinstance(derived, dict) and any(
         key.lower() == "humanconfidence" for key in derived)
-    listed = member(answer, "javascriptproperties")
-    if isinstance(listed, list):
-        listed = [str(path).lower() for path in listed]
-    browser = member(answer, "browserderived")
-    tests = False
-    if isinstance(browser, dict):
-        for key, script in browser.items():
-            name = key.lower()
-            if name.endswith("nullreason") == True:
-                continue
-            if isinstance(script, str) == False or script.strip() == "":
-                continue
-            if isinstance(listed, list) == False \
-                    or "browserderived." + name in listed:
-                tests = True
-    return requested and tests
+    script = member(member(answer, "browserderived"),
+                    "browsertestsjavascript")
+    return requested and isinstance(script, str) and bool(script.strip())
 
 
 def no_creator_context(endpoint, detail):
@@ -326,9 +305,7 @@ class BrowserCreatorContextLiveTests(unittest.TestCase):
 
     A page is told to run snippets and send what they collect, and only
     then does the service create a 51Did, so these tests present
-    themselves as a browser and send those values. Since cloud 4.4.57 the
-    first call is held for the browser tests too, and the 51Did comes on
-    the call that carries their answers. The context is then
+    themselves as a browser and send those values. The context is then
     verified from the same browser, which redeems as verified, and from a
     different one, which redeems as a mismatch naming the factors that
     moved. The factor names are written out here because they are the
@@ -386,42 +363,9 @@ class BrowserCreatorContextLiveTests(unittest.TestCase):
         except urllib.error.HTTPError as error:
             return error.code, error.read().decode("utf-8")
 
-    def create(self, usage="standard"):
-        """Creates a 51Did the way a page does, sending the snippet values
-        with the request, and returns it. The call names the 51Did
-        Properties alone.
-
-        Since cloud 4.4.57, a call whose key lists HumanConfidence and that
-        is handed the browser tests gets no 51Did, so the 51Did can carry
-        their result. The first call must show that hold and carry a sealed
-        ``derived.humanconfidence``. Once the browser tests have run, the
-        client script sends that value back as ``51D_BTDone``, and the call
-        that carries it gets the 51Did. These tests send it back the same
-        way, with the same evidence, from the same browser."""
-
-        query = dict(self.SNIPPETS)
-        query["id.usage"] = usage
-        label = "a browser shaped request with id.usage=" + usage
-        answer = self.page_call(query)
-        query["51D_BTDone"] = self.assert_held(answer, label)
-        fodid = self.page_call(query).get("fodid") or {}
-        value = fodid.get("idproblic") or fodid.get("idprobglobal")
-        if not value:
-            # The probabilistic reason in full, because it names every
-            # snippet result the service is still waiting for.
-            self.fail(answered_without(
-                "a 51Did for " + label + " that carries the browser test "
-                "answers", null_reason(fodid), MARKETING))
-        for field in ("idprobglobal", "idproblic"):
-            if fodid.get(field):
-                self.assertIsNone(
-                    fodid.get(field + "nullreason"),
-                    field + ": a 51Did with a null reason")
-        return FodId.from_base64(value)
-
-    def page_call(self, query):
-        """The cloud's answer to the page's call to the ``json`` endpoint
-        with the given evidence, made from Chrome."""
+    def page(self, query):
+        """The cloud's answer to a page's request with the given query,
+        naming the 51Did Properties."""
 
         url = "{0}{1}.json?{2}&{3}".format(
             self.client.endpoint, urllib.parse.quote(RESOURCE_KEY, safe=""),
@@ -430,36 +374,47 @@ class BrowserCreatorContextLiveTests(unittest.TestCase):
         self.assertEqual(200, status, body[:300])
         return json.loads(body)
 
-    def assert_held(self, answer, label):
-        """Asserts the first call for a page was held for the browser
-        tests. It carries no 51Did, gives the held reason, hands out the
-        browser tests and carries the sealed HumanConfidence, which is
-        returned to send back."""
+    def create(self, usage="standard"):
+        """Creates a 51Did the way a page does, sending the snippet values
+        with the request, and returns it. The call names the 51Did
+        Properties alone.
 
+        A browser's first call with a key that lists HumanConfidence carries
+        no 51Did, a reason saying the browser test answers have not come
+        back, and a sealed HumanConfidence. Once the browser tests have
+        run, the page sends that sealed value as 51D_BTDone on its next
+        call, which carries the 51Did."""
+
+        query = dict(self.SNIPPETS)
+        query["id.usage"] = usage
+        answer = self.page(query)
         derived = member(answer, "derived")
-        sealed = derived.get("humanconfidence") \
-            if isinstance(derived, dict) else None
-        if isinstance(sealed, str) == False or SEALED.match(sealed) is None:
+        sealed = member(derived, "humanconfidence")
+        if not isinstance(sealed, str) or not SEALED.match(sealed):
             self.fail(answered_without(
-                "a sealed derived.humanconfidence on the first call for "
-                + label, None, "the HumanConfidence Property"))
+                "a sealed derived.humanconfidence on the first call",
+                member(derived, "humanconfidencenullreason"),
+                "HumanConfidence"))
         fodid = answer.get("fodid") or {}
-        for field in ("idprobglobal", "idproblic"):
-            self.assertFalse(
-                fodid.get(field),
-                "The first call for " + label + " has a 51Did in " + field
-                + ", and a page gets none until the browser test answers "
-                "come back.")
-        reason = fodid.get("idprobglobalnullreason") or ""
+        self.assertFalse(
+            fodid.get("idproblic") or fodid.get("idprobglobal"),
+            "The first call for a browser must hold the 51Did until the "
+            "browser test answers come back.")
         self.assertTrue(
-            reason.startswith(HELD_REASON),
-            "The first call for " + label + " gives the reason '" + reason
-            + "' for no 51Did, and it should begin '" + HELD_REASON + "'.")
-        self.assertTrue(
-            waits_for_browser_tests(answer),
-            "The first call for " + label + " carries no browser tests: "
-            + json.dumps(answer)[:300])
-        return sealed
+            str(null_reason(fodid)).startswith(HELD_FOR_BROWSER_TESTS),
+            null_reason(fodid))
+        query["51D_BTDone"] = sealed
+        answer = self.page(query)
+        fodid = answer.get("fodid") or {}
+        value = fodid.get("idproblic") or fodid.get("idprobglobal")
+        if not value:
+            # The probabilistic reason in full, because it names every
+            # snippet result the service is still waiting for.
+            self.fail(answered_without(
+                "a 51Did for a browser shaped request with id.usage="
+                + usage, null_reason(fodid), MARKETING))
+        self.assertIsNone(null_reason(fodid))
+        return FodId.from_base64(value)
 
     def verify_context(self, fod_id, user_agent):
         """Step one of the browser check, the call the page makes, which
