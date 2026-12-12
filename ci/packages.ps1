@@ -127,20 +127,24 @@ function Get-AffectedProducts([string]$RepoPath, [string]$Branch = 'main') {
     return Resolve-AffectedProducts $packages $changed
 }
 
-# What a build of HEAD makes: the release plan, or, when nothing changed since
-# the last release, every published package at its released version. Nothing
-# is published then, because package-update-required.ps1 finds the release
-# plan empty, but the publish's tests still have the packages to install.
+# What a build of HEAD makes: the release plan, and every other published
+# package at its released version. The integration tests install every
+# package from the build, whichever product they test, so a package left out
+# would leave its own tests nothing to import. When the release plan is empty
+# nothing is published, because package-update-required.ps1 finds it empty,
+# and when it isn't, publish-package.ps1 uploads only the packages it plans.
 function Get-BuildPlan([string]$RepoPath, $Packages = $null) {
     if ($null -eq $Packages) {
         $Packages = Get-Packages $RepoPath
     }
     $plan = @(Get-ReleasePlan $RepoPath $Packages)
-    if ($plan.Count -gt 0) {
-        return $plan
-    }
     $published = @($Packages | Where-Object { $_.Publish -eq $true })
     foreach ($name in (Sort-ByDependency $published @($published.Name))) {
+        $release = $plan | Where-Object { $_.Name -eq $name }
+        if ($null -ne $release) {
+            $release
+            continue
+        }
         $package = $published | Where-Object { $_.Name -eq $name }
         $last = @(Get-ReleasedVersions $RepoPath $name)[-1]
         [pscustomobject]@{
@@ -150,5 +154,22 @@ function Get-BuildPlan([string]$RepoPath, $Packages = $null) {
             Previous = $last
             Reason = 'already released, built for the tests'
         }
+    }
+}
+
+# The files in $PackageDir that aren't a distribution of a package in $Plan
+# at its planned version. The build makes every package, so that the tests
+# have them all, and these are the ones not to upload. A distribution's file
+# name starts with the package name, with - . and _ written as _, then a -
+# and the version.
+function Get-UnplannedDistributions([string]$PackageDir, $Plan) {
+    $planned = @($Plan | ForEach-Object {
+        (($_.Name -replace '[-_.]+', '_').ToLowerInvariant()) + '-' + $_.Version
+    })
+    Get-ChildItem -Path $PackageDir -File | Where-Object {
+        $file = $_.Name.ToLowerInvariant()
+        -not ($planned | Where-Object {
+            $file.StartsWith("$_.") -or $file.StartsWith("$_-")
+        })
     }
 }

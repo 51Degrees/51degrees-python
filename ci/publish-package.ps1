@@ -11,6 +11,16 @@ $PSNativeCommandUseErrorActionPreference = $true
 # change what the plan would say.
 $plan = @(Get-ReleasePlan $RepoName)
 
+# The build makes every package, at its released version where it isn't
+# planned, so that the tests have them all. Only the planned ones go up. With
+# no plan, which happens only if another run released HEAD first, every file
+# is a released version, which --skip-existing skips, as before.
+$unplanned = $plan.Count -gt 0 ? @(Get-UnplannedDistributions 'package' $plan) : @()
+foreach ($file in $unplanned) {
+    Write-Output "Not uploading $($file.Name), built only for the tests"
+    Remove-Item $file.FullName
+}
+
 ./python/publish-package-pypi.ps1 -DryRun $DryRun
 
 # One tag and one GitHub release per package, '<package>/<version>', in place
