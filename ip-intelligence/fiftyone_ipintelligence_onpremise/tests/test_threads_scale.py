@@ -52,11 +52,14 @@ THREADS = 4
 # native code, as its interpreter does more work on objects the threads
 # share. On the 4 processors of ubuntu-latest, 3.13t gave 1.61 to 1.66
 # times for Device Detection and 1.45 to 1.67 for IP Intelligence in runs
-# 48313124582, 48326393515 and 48536897554, where 3.14t passed 1.8 in each.
-# With the GIL on it was 0.44 to 0.45, so 1.3 still finds threads that
+# 48313124582, 48326393515 and 48536897554. 3.14t gave 1.74 and 1.77 for
+# Device Detection in runs 48567559275 and 49447014755, where the rates
+# of the two runs were within 3% of each other, and at least 1.8 in the
+# other 26 runs of the two packages from 48313124582 to 49447014755. With
+# the GIL on it was 0.44 to 0.45, so 1.3 and 1.5 still find threads that
 # wait for each other.
 if sys.version_info >= (3, 14):
-    MINIMUM_SPEED_UP = 1.8
+    MINIMUM_SPEED_UP = 1.5
 else:
     MINIMUM_SPEED_UP = 1.3
 
