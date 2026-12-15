@@ -28,6 +28,7 @@ at the same time. The check runs in a new interpreter, so a crash fails the
 test rather than ending the test run.
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -41,8 +42,20 @@ EVIDENCE_FILE = os.path.join(
     os.path.dirname(__file__), "..", "..", "..", "cxx", "data",
     "ip-intelligence", "evidence.yml")
 
-# The seconds the threads look up and refresh for.
+# The seconds the threads look up and refresh for at least.
 SECONDS = 5
+
+# The refreshes that must finish while the threads look up. The threads go
+# on after SECONDS until this many have finished, so a runner where a
+# refresh takes longer still checks the same number of them.
+REFRESHES = 5
+
+# The seconds after which the refresh thread starts no more refreshes, and
+# the test fails if fewer than REFRESHES have finished. On a Linux host,
+# with the threads on 128 processors or on 1, a refresh finished every 0.05
+# to 1.03 seconds under the lookups, so this allows a refresh to take 60
+# seconds, about 58 times the slowest of those.
+LIMIT_SECONDS = 300
 
 # The threads that look up.
 THREADS = 16
@@ -54,7 +67,7 @@ ADDRESSES = 2000
 REFRESH_INTERVAL_MS = 50
 
 CHECK = "\n".join([
-    "import sys, threading, time",
+    "import json, sys, threading, time",
     "from fiftyone_ipintelligence_onpremise"
     ".ipintelligence_onpremise_pipelinebuilder import \\",
     "    IpIntelligenceOnPremisePipelineBuilder",
@@ -77,11 +90,14 @@ CHECK = "\n".join([
     "            repr(device[name].value()) if device[name].has_value()",
     "            else None for name in PROPERTIES)",
     "expected = [lookup(address) for address in addresses]",
-    "stop = time.time() + %d" % SECONDS,
+    "began = time.time()",
+    "least = began + %d" % SECONDS,
+    "limit = began + %d" % LIMIT_SECONDS,
     "lookups, wrong, refreshes, errors = [0], [0], [0], []",
+    "done = threading.Event()",
     "def work(start):",
     "    index = start",
-    "    while time.time() < stop:",
+    "    while not done.is_set():",
     "        i = index % len(addresses)",
     "        try:",
     "            if lookup(addresses[i]) != expected[i]:",
@@ -93,12 +109,15 @@ CHECK = "\n".join([
     "def refresh():",
     "    engine = pipeline.get_element('ip').engine",
     "    try:",
-    "        while time.time() < stop:",
+    "        while time.time() < limit and (",
+    "                refreshes[0] < %d or time.time() < least):" % REFRESHES,
     "            engine.refreshData()",
     "            refreshes[0] += 1",
     "            time.sleep(%f)" % (REFRESH_INTERVAL_MS / 1000),
     "    except Exception as error:",
     "        errors.append(repr(error))",
+    "    finally:",
+    "        done.set()",
     "threads = [threading.Thread(target=work, args=(start,))",
     "           for start in range(%d)]" % THREADS,
     "threads.append(threading.Thread(target=refresh))",
@@ -106,7 +125,9 @@ CHECK = "\n".join([
     "    thread.start()",
     "for thread in threads:",
     "    thread.join()",
-    "print(lookups[0] > 0, refreshes[0] > 1, wrong[0], errors[:3])",
+    "print(json.dumps({'lookups': lookups[0], 'refreshes': refreshes[0],",
+    "    'wrong': wrong[0], 'errors': errors[:3],",
+    "    'seconds': round(time.time() - began, 1)}))",
 ])
 
 
@@ -120,7 +141,14 @@ class ThreadsLookupsAndRefreshesTests(unittest.TestCase):
             [sys.executable, "-c", CHECK, DATA_FILE, EVIDENCE_FILE],
             capture_output=True, text=True, timeout=600)
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
-        self.assertEqual("True True 0 []", result.stdout.strip())
+        counts = json.loads(result.stdout)
+        self.assertEqual([], counts["errors"])
+        self.assertEqual(0, counts["wrong"], counts)
+        self.assertGreater(counts["lookups"], 0, counts)
+        self.assertGreaterEqual(
+            counts["refreshes"], REFRESHES,
+            "%d refreshes had not finished by the %d second limit: %s" % (
+                REFRESHES, LIMIT_SECONDS, counts))
 
 
 if __name__ == "__main__":
