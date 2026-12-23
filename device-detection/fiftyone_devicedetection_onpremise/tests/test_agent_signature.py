@@ -352,18 +352,24 @@ def test_the_engine_refuses_a_cache(engine):
         engine.set_cache(BasicDictionaryCache())
 
 
-def test_a_cache_assigned_to_the_engine_is_not_used(pipelines):
+def test_a_cache_assigned_to_the_engine_refuses_the_pipeline(pipelines):
     engine = DeviceDetectionOnPremise(
         data_file_path=DATA_FILE, licence_keys="", auto_update=False)
     try:
         engine.cache = BasicDictionaryCache()
-        pipeline = pipelines(engine, element())
-        alone = read(pipeline, unsigned(), is_crawler)
-        assert read(pipeline, signed(), is_crawler) == [True]
-        assert read(pipeline, unsigned(), is_crawler) == alone
-        assert engine.cache.cache == {}
+        with pytest.raises(ValueError, match="DeviceDetectionOnPremise"):
+            pipelines(engine, element())
     finally:
         engine.close()
+
+
+def test_a_cache_assigned_once_the_pipeline_is_built_is_refused(
+        engine, pipelines):
+    pipeline = pipelines(engine, element())
+    with pytest.raises(ValueError, match="AgentSignatureElement"):
+        engine.cache = BasicDictionaryCache()
+    assert not hasattr(engine, "cache")
+    assert read(pipeline, signed(), is_crawler) == [True]
 
 
 # Human Confidence, from the derived property element after both.

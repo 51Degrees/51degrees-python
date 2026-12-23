@@ -20,17 +20,16 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
-from fiftyone_pipeline_core.flowelement import FlowElement
+from fiftyone_pipeline_core.flowelement import FlowElement, cache_reuses_data
+from fiftyone_pipeline_core.pipeline import (
+    check_shared_data_writer, shared_data_lock)
 from fiftyone_pipeline_engines.datafile_update_service import DataFileUpdateService
 
 import json
 
-# Logged once when an engine is given a cache that it does not use. This
-# takes the engine's data key as a format argument.
-CACHE_NOT_USED = (
-    "The cache of the engine with data key '{}' is not used, because "
-    "another element in the pipeline writes the engine's data, and the "
-    "pipeline specification says such an engine uses no cache.")
+# What an engine holds as its cache before any pipeline has made it hold
+# one.
+_NOT_HELD = object()
 
 
 class Engine(FlowElement):
@@ -41,6 +40,12 @@ class Engine(FlowElement):
     extra functionality
 
     """
+
+    # An engine refuses a cache given once it is in a Pipeline where another
+    # element writes its data, as set_cache says. A Pipeline with such an
+    # element is not built around an engine that takes a cache without
+    # saying this.
+    refuses_later_cache = True
 
     
     def __init__(self, data_file = None):
@@ -57,15 +62,121 @@ class Engine(FlowElement):
     def set_cache(self, cache):
 
         """!
-        Add a cache to an engine. The cache is not used where another
-        element in the engine's pipeline names the engine's data key in its
-        shared_data_keys, because that element writes the engine's data.
-        @type cashe: Cache
-        @param cache: Cache with get and set methods
+        Add a cache to an engine, as assigning the cache attribute does.
+        Where another element writes the engine's data, by naming its data
+        key in shared_data_keys, the engine takes only a cache that gives
+        each request a copy of its own, one whose gives_copies is true. A
+        pipeline with such an element is not built while the engine has
+        another cache, and the engine refuses another cache once it is in
+        such a pipeline, leaving the cache it had. None removes the cache.
+        @type cache: DataKeyedCache
+        @param cache: Cache with get and set methods, or None for no cache
+        @raise ValueError: if the engine is in a pipeline where another
+        element writes its data and the cache does not give copies
 
         """
-        
+
         self.cache = cache
+
+    def __setattr__(self, name, value):
+
+        # The cache is checked here, rather than in a property, so that a
+        # subclass that defines cache at class level is checked too. The
+        # check and the store hold the lock a build holds, and an engine in
+        # a pipeline holds the cache given.
+        if name != "cache":
+            super(Engine, self).__setattr__(name, value)
+            return
+        with shared_data_lock:
+            if self._cache_reuses_data(value):
+                for pipeline in getattr(self, "pipelines", ()):
+                    check_shared_data_writer(
+                        self, pipeline.flow_elements,
+                        pipeline.keys_written_by,
+                        pipeline.data_keys_held_by)
+            super(Engine, self).__setattr__(name, value)
+            if self.__dict__.get("_held_cache", _NOT_HELD) is not _NOT_HELD:
+                super(Engine, self).__setattr__("_held_cache", value)
+
+    def __delattr__(self, name):
+
+        # Removing the cache of an engine a pipeline has made hold one
+        # leaves it with no cache, whatever a class holds.
+        with shared_data_lock:
+            held = self.__dict__.get("_held_cache", _NOT_HELD)
+            if name != "cache" or held is _NOT_HELD:
+                super(Engine, self).__delattr__(name)
+                return
+            self.__dict__.pop("cache", None)
+            super(Engine, self).__setattr__("_held_cache", None)
+
+    def hold_cache(self):
+
+        """!
+        Hold the cache the engine has now, being the one it was given or
+        one a class of it holds, so that it reads no other. A pipeline calls
+        this before its last check of its elements, which then reads the
+        cache held. A cache given to the engine afterwards is checked and
+        held, and one given to a class is not read.
+
+        @rtype: bool
+        @return: True if the engine held no cache before
+
+        """
+
+        if self.__dict__.get("_held_cache", _NOT_HELD) is not _NOT_HELD:
+            return False
+        super(Engine, self).__setattr__("_held_cache", self.cache_in_use())
+        return True
+
+    def release_cache(self):
+
+        """!
+        Let go the cache hold_cache held, for a pipeline that is not made,
+        so the engine reads its cache as before.
+
+        """
+
+        self.__dict__.pop("_held_cache", None)
+
+    def cache_in_use(self):
+
+        """!
+        The cache the engine reads as it processes. Once a pipeline has
+        made the engine hold its cache, that is the one held. Before, it is
+        the one the engine was given or one a class of it holds.
+
+        @rtype: DataKeyedCache
+        @return: The cache, or None for no cache
+
+        """
+
+        held = self.__dict__.get("_held_cache", _NOT_HELD)
+        if held is not _NOT_HELD:
+            return held
+        return getattr(self, "cache", None)
+
+    def reuses_element_data(self):
+
+        """!
+        Whether the engine's cache can give one instance of its data to
+        more than one FlowData, being true where it has a cache that does
+        not give copies.
+
+        @rtype: bool
+        @return: True if one instance of the data can reach several
+        FlowData
+
+        """
+
+        return self._cache_reuses_data(self.cache_in_use())
+
+    def _cache_reuses_data(self, cache):
+
+        # Whether processing with this cache would give one instance of the
+        # engine's data to more than one FlowData. An engine whose process
+        # never reads its cache overrides this.
+        return cache_reuses_data(cache)
 
 
     def set_restricted_properties(self, properties_list):
@@ -144,7 +255,7 @@ class Engine(FlowElement):
 
         cacheKey = self._cache_key(flowdata)
 
-        cached = self.cache.get_cache_value(cacheKey)
+        cached = self.cache_in_use().get_cache_value(cacheKey)
 
         if cached is not None and self.is_cacheable(cached):
             flowdata.set_element_data(cached)
@@ -177,43 +288,21 @@ class Engine(FlowElement):
         
         """
 
-        if hasattr(self, "cache") and not self._is_written_by_others():
+        cache = self.cache_in_use()
+        if cache is not None:
 
             if self.in_cache(flowdata):
                 return True
             else:
                 self.process_internal(flowdata)
-                data = flowdata.get(self.datakey)
+                data = flowdata.get(flowdata.data_key_of(self))
                 if self.is_cacheable(data):
                     cacheKey = self._cache_key(flowdata)
-                    self.cache.set_cache_value(cacheKey, data)
+                    cache.set_cache_value(cacheKey, data)
 
         else:
 
             self.process_internal(flowdata)
-
-    def _is_written_by_others(self):
-
-        """!
-        Whether another element in a pipeline of this engine shares the
-        engine's data, as its shared_data_keys say, logging once that the
-        cache is then not used.
-        """
-
-        key = str(self.datakey).lower()
-        for pipeline in self.pipelines:
-            for element in pipeline.flow_elements:
-                shared = getattr(element, "shared_data_keys", ()) or ()
-                if isinstance(shared, str):
-                    shared = (shared,)
-                if element is not self and \
-                        key in (str(k).lower() for k in shared):
-                    if not getattr(self, "_cache_not_used_logged", False):
-                        self._cache_not_used_logged = True
-                        self._log("warning", CACHE_NOT_USED.format(
-                            self.datakey))
-                    return True
-        return False
 
     def on_registration(self, pipeline):
 

@@ -303,10 +303,14 @@ class FlowData:
             flow_error = FlowError("global", e, traceback.format_exc())
             self.set_error(flow_error)
 
+        # A Pipeline holds the keys each element shares as they were when it
+        # was built.
+        keys_written_by = getattr(
+            self.pipeline, "keys_written_by", _keys_written_by)
         self._writing = _NO_ELEMENT
         for flow_element in self.pipeline.flow_elements:
             if self.stopped is not True:
-                keys = _keys_written_by(flow_element)
+                keys = keys_written_by(flow_element)
                 # A FlowElement that shares data another added may write it
                 # again while it processes.
                 for key in keys:
@@ -322,6 +326,12 @@ class FlowData:
                     flow_error = FlowError(flow_element.datakey, sys.exc_info()[1], traceback.format_exc())
                     self.set_error(flow_error)
                 finally:
+                    # The data the element added is finished, whatever key
+                    # it is under, and so is the data it shares.
+                    node = self._head
+                    while node is not None and node is not self._first_added:
+                        _set_finished(node.element_data, True)
+                        node = node.next
                     self._writing = _NO_ELEMENT
                     self._writing_keys = ()
                     self._first_added = None
@@ -464,10 +474,28 @@ class FlowData:
         """
 
         try:
-            return self.get(flow_element.datakey)
+            return self.get(self.data_key_of(flow_element))
 
         except Exception:
             return None
+
+    def data_key_of(self, flow_element):
+
+        """!
+        The data key, in lower case, a FlowElement's ElementData is kept
+        under in this FlowData, being the one it had when its Pipeline was
+        built.
+
+        @type flow_element: FlowElement
+        @param flow_element: A FlowElement of the Pipeline
+        @rtype: str
+        @return: The data key, in lower case
+        """
+
+        data_key_of = getattr(self.pipeline, "data_key_of", None)
+        if data_key_of is not None:
+            return data_key_of(flow_element)
+        return str(flow_element.datakey).lower()
 
 
     def get(self, flow_element_key):
@@ -544,8 +572,9 @@ class FlowData:
         if self.processed:
             raise Exception(Messages.FLOW_DATA_FINISHED.format("ElementData"))
 
-        # Kept under the data key in lower case, which is how get reads it.
-        self._add(element_data.flow_element.datakey.lower(), element_data)
+        # Kept under the data key in lower case, which is how get reads it,
+        # being the one the element had when its Pipeline was built.
+        self._add(self.data_key_of(element_data.flow_element), element_data)
 
     def _add(self, key, element_data):
 

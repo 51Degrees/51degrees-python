@@ -80,10 +80,20 @@ Detection the element sets nothing there and adds no error. Where Device
 Detection comes after the element, building the pipeline logs a warning,
 because Device Detection's value would then replace the element's.
 
-The engine that gives the `device` data must not use a cache, as the
-pipeline specification says of an engine whose data another element writes.
-An engine whose data another element in the pipeline writes does not use a
-cache it is given, and logs a warning that says so.
+The engine that gives the `device` data must not give one instance of that
+data to more than one request, because the element writes it. The caching
+page of the pipeline specification says so of any engine whose data another
+element writes. So a pipeline with the element is not built while the
+`device` engine has a results cache, and that engine refuses a cache given
+to it once the pipeline is built. Each raises a `ValueError` that names the
+engine and the element. A cache that stores a copy of each result and gives
+each request a copy of its own, one whose `gives_copies` is `True`, is
+accepted. An engine that takes a cache with `set_cache` and cannot refuse
+one given later, as one from a `fiftyone_pipeline_engines` release before
+4.6.3, is refused at build too, and this package requires 4.6.3 or later.
+The on-premise Device Detection engine refuses a cache in `set_cache`, and
+the cloud Device Detection engine ignores one, so a pipeline of either with
+the element builds as before.
 
 The settings are those of `AgentSignatureConfiguration`, given either as a
 configuration or by name. The names are matched without regard to case or

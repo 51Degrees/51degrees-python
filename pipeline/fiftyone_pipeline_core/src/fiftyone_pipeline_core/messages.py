@@ -82,3 +82,24 @@ class Messages():
         "The usage sharing element must be the last Flow Element and "
         "outside any parallel group. {} is Flow Element {} of {} in this "
         "Pipeline.")
+
+    # A Flow Element writes the data of one that gives an instance of its
+    # data to more than one request, as an engine with a results cache
+    # does. This takes the class name and data key of each, the one with
+    # the cache first, as format arguments.
+    SHARED_DATA_REUSED = (
+        "{} with data key '{}' cannot have a cache that gives one instance "
+        "of its data to more than one request, because {} with data key "
+        "'{}' writes that data in the same Pipeline. Remove the cache, or "
+        "use one that gives each request a copy of its own.")
+
+    # A Flow Element writes the data of one that takes a cache through
+    # set_cache and does not say it refuses one given once the Pipeline is
+    # built. This takes the class name and data key of each, the one taking
+    # the cache first, as format arguments.
+    SHARED_DATA_CACHE_NOT_REFUSED = (
+        "{} with data key '{}' cannot be in a Pipeline where {} with data "
+        "key '{}' writes its data, because it takes a cache with set_cache "
+        "and does not say it refuses a cache given once the Pipeline is "
+        "built. Use an engine that refuses such a cache, as an Engine of "
+        "fiftyone_pipeline_engines 4.6.3 or later does.")

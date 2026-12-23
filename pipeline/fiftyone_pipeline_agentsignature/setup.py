@@ -50,7 +50,11 @@ setuptools.setup(
     long_description=read("readme.md"),
     long_description_content_type='text/markdown',
     python_requires=">=3.10",
-    install_requires=["cryptography>=41", "fiftyone_pipeline_core"],
+    # The element writes Device Detection's data, so it needs a core that
+    # lets it and refuses a pipeline whose engine has a cache, and engines
+    # that refuse a cache given once the pipeline is built.
+    install_requires=["cryptography>=41", "fiftyone_pipeline_core>=4.6.3",
+                      "fiftyone_pipeline_engines>=4.6.3"],
     packages=["fiftyone_pipeline_agentsignature"],
     package_dir={"": "src"},
     license="EUPL-1.2",

@@ -54,8 +54,9 @@ setuptools.setup(
     packages=["fiftyone_pipeline_cloudrequestengine"],
     package_dir={"": "src"},
     install_requires=[
-          # The release this package is built and tested with.
-          'fiftyone_pipeline_engines>=4.5.44',
+          # The first version that checks each key the engine holds its
+          # data under before it uses a cache.
+          'fiftyone_pipeline_engines>=4.6.3',
           'requests',
     ],
     license="EUPL-1.2",

@@ -201,6 +201,23 @@ def test_the_element_shares_device_detections_data():
     assert "device" in element().shared_data_keys
 
 
+class CachedDeviceDetection(StandIn):
+    """Device Detection with a results cache that gives one instance of its
+    data to more than one request."""
+
+    def reuses_element_data(self):
+        return True
+
+
+def test_a_device_detection_that_reuses_its_data_refuses_the_pipeline():
+    cached = CachedDeviceDetection("device", {"IsCrawler": False})
+    with pytest.raises(ValueError) as raised:
+        build(cached, element())
+    message = str(raised.value)
+    assert "CachedDeviceDetection" in message
+    assert "AgentSignatureElement" in message
+
+
 def test_each_property_has_its_name_and_type():
     properties = element().get_properties()
     assert [p["name"] for p in properties.values()] == PROPERTY_NAMES
