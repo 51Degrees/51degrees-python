@@ -20,6 +20,8 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
+import datetime
+
 from .basiclist_evidence_keyfilter import BasicListEvidenceKeyFilter
 from .flowelement import FlowElement
 from .elementdata_dictionary import ElementDataDictionary
@@ -28,6 +30,29 @@ from .elementdata_pool import ElementDataPool
 # The property types that hold a shape in well-known text. The JSON holds such
 # a value as an object with one member, value, holding the text.
 WKT_TYPES = ("wkt", "wktstring", "wkb", "wkbr")
+
+
+def json_value(value):
+
+    """!
+    A value as JSON can hold it. A point in time, which JSON has no type
+    for, is ISO 8601 text, as the other Pipeline languages write it, with no
+    trailing zeros in a fraction of a second. Lists and dicts are converted
+    item by item, and anything else is returned as it is.
+    """
+
+    if isinstance(value, (datetime.datetime, datetime.date, datetime.time)):
+        text = value.isoformat()
+        if getattr(value, "microsecond", 0):
+            whole, _, rest = text.partition(".")
+            fraction = rest[:6].rstrip("0")
+            text = whole + "." + fraction + rest[6:]
+        return text
+    if isinstance(value, (list, tuple)):
+        return [json_value(item) for item in value]
+    if isinstance(value, dict):
+        return {key: json_value(item) for key, item in value.items()}
+    return value
 
 class JSONBundlerElement(FlowElement):
 
@@ -88,13 +113,13 @@ class JSONBundlerElement(FlowElement):
 
             if hasattr(value, "has_value"):
                 if value.has_value():
-                    written[key] = value.value()
+                    written[key] = json_value(value.value())
                 else:
                     written[key] = None
                     written[key + "nullreason"] = (
                         value.no_value_message() or "Unknown")
             elif value is not None:
-                written[key] = value
+                written[key] = json_value(value)
 
         return written
 
@@ -247,6 +272,8 @@ class JSONBundlerElement(FlowElement):
                     # Catching missing property exceptions and other errors
 
                     continue
+
+                value = json_value(value)
 
                 if (isinstance(value, str)
                         and str(propertymeta.get("type", "")).lower() in WKT_TYPES):
