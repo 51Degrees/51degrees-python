@@ -25,11 +25,13 @@ The signature base of RFC 9421 section 2.5, the keys a directory holds, and
 the check of a signature against a key.
 """
 
+import base64
 import json
 import os
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ed25519, padding, rsa
 
 from fiftyone_pipeline_agentsignature.constants import (
     MAX_SIGNATURE_BASE_BYTES)
@@ -305,31 +307,30 @@ def test_key_validity_reads_nbf_and_exp_as_numbers_or_text():
     assert not key.is_valid_at(99)
 
 
-# The RSA keys are made here, at the largest size checked and one byte over
-# it, because a signature over a larger key must not be checked at all.
-@pytest.fixture(scope="module")
-def rsa_keys():
-    return {bits: rsa.generate_private_key(65537, bits)
-            for bits in (8192, 8256)}
-
-
-def _rsa_jwk(private):
-    numbers = private.public_key().public_numbers()
-
-    def encode(value):
-        return b64url_encode(
-            value.to_bytes((value.bit_length() + 7) // 8, "big"))
-
-    return {"kty": "RSA", "n": encode(numbers.n), "e": encode(numbers.e)}
+# An RSA key at the largest size checked and one 64 bits over it, each with
+# a signature that is good for it, because a signature over a larger key
+# must not be checked at all. fixtures/make_rsa_limit.py made them.
+with open(os.path.join(os.path.dirname(__file__), "fixtures",
+                       "rsa_limit.json"), encoding="utf-8") as _file:
+    RSA_LIMIT = json.load(_file)
 
 
 @pytest.mark.parametrize("bits,verified", [(8192, True), (8256, False)])
-def test_an_rsa_key_over_the_limit_is_not_checked(rsa_keys, bits, verified):
-    private = rsa_keys[bits]
-    key = JsonWebKey.parse(_rsa_jwk(private))
+def test_an_rsa_key_over_the_limit_is_not_checked(bits, verified):
+    held = RSA_LIMIT[str(bits)]
+    key = JsonWebKey.parse(held["jwk"])
     assert modulus_bits(b64url_decode(key.modulus)) == bits
-    signature = sign_bytes(private, b"base")
-    assert verify("rsa-pss-sha512", key, b"base", signature) is verified
+    signed = RSA_LIMIT["signed"].encode("ascii")
+    signature = base64.b64decode(held["signature"])
+    # The signature is good for the key, checked here without the limit.
+    rsa.RSAPublicNumbers(
+        int.from_bytes(b64url_decode(key.exponent), "big"),
+        int.from_bytes(b64url_decode(key.modulus), "big")).public_key() \
+        .verify(signature, signed,
+                padding.PSS(mgf=padding.MGF1(hashes.SHA512()),
+                            salt_length=64),
+                hashes.SHA512())
+    assert verify("rsa-pss-sha512", key, signed, signature) is verified
 
 
 def test_modulus_bits_ignore_leading_zero_bytes():

@@ -10,6 +10,13 @@ value here was unfolded by that rule, so the backslashes and the wrapping
 white space are gone and the line breaks that belong to a signature base are
 kept.
 
+rsa_limit.json holds two RSA public keys, of 8192 bits, the largest the
+package checks, and of 8256 bits, each with an RSA-PSS SHA-512 signature
+over the text it names. make_rsa_limit.py in this folder made it once, with
+keys it created, used to sign and threw away, so that no test spends time
+making keys this large. Running that script again writes new keys and
+signatures, which the tests read the same way.
+
 parity_agent_signature.json holds requests for the agent signature element
 and the answer the .NET element in 51degrees-dotnet gives for each, at commit
 5e10bc6e2 of that repository. The 13 cases whose ids start
