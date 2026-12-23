@@ -26,6 +26,7 @@ the IETF Web Bot Auth protocol.
 """
 
 from .directory import HttpResponse, UrllibHttpClient
+from .element import AgentSignatureElement, AgentSignatureEvidenceKeyFilter
 from .evaluator import (
     AgentSignatureConfiguration,
     AgentSignatureEvaluator,
@@ -35,7 +36,9 @@ from .messages import Messages
 
 __all__ = [
     "AgentSignatureConfiguration",
+    "AgentSignatureElement",
     "AgentSignatureEvaluator",
+    "AgentSignatureEvidenceKeyFilter",
     "AgentSignatureResult",
     "HttpResponse",
     "Messages",

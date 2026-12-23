@@ -50,7 +50,7 @@ setuptools.setup(
     long_description=read("readme.md"),
     long_description_content_type='text/markdown',
     python_requires=">=3.10",
-    install_requires=["cryptography>=41"],
+    install_requires=["cryptography>=41", "fiftyone_pipeline_core"],
     packages=["fiftyone_pipeline_agentsignature"],
     package_dir={"": "src"},
     license="EUPL-1.2",

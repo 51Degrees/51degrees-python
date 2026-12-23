@@ -27,9 +27,7 @@ reason and values, and whether the request carries a Web Bot Auth signature.
 
 import base64
 import json
-import os
 import threading
-import time
 from datetime import datetime, timezone
 
 import pytest
@@ -39,6 +37,7 @@ from fiftyone_pipeline_agentsignature import (
     AgentSignatureEvaluator,
 )
 from fiftyone_pipeline_agentsignature import constants as c
+from fiftyone_pipeline_agentsignature import evaluator as evaluator_module
 from fiftyone_pipeline_agentsignature.messages import Messages
 
 from .signing import (
@@ -55,10 +54,9 @@ from .signing import (
     public_part,
     sign,
 )
-from .stub_http import Clock, StubHttpClient
+from .parity import PARITY_CASES, PARITY_WAIT_SECONDS, parity_http_client
+from .stub_http import Clock, ManualTimer, StubHttpClient
 
-PARITY = os.path.join(
-    os.path.dirname(__file__), "fixtures", "parity_agent_signature.json")
 LONG_WAIT_SECONDS = 5
 SHORT_WAIT_SECONDS = 0.2
 PLAIN = {"header.host": "example.com", "header.protocol": "https"}
@@ -69,6 +67,7 @@ def _evaluator(http=None, now=NOW_SECONDS, **options):
         http = StubHttpClient().add_directory(
             AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY))
     options.setdefault("wait_budget_seconds", LONG_WAIT_SECONDS)
+    options.setdefault("timer", ManualTimer())
     return AgentSignatureEvaluator(AgentSignatureConfiguration(
         http_client=http, clock=Clock(now), **options))
 
@@ -190,8 +189,8 @@ def test_malformed_headers_read_malformed(signature, signature_input):
 # Whether a request carries a Web Bot Auth signature, for each case of the
 # specification's rule.
 
-def _held_http():
-    http = StubHttpClient().add_directory(
+def _held_http(timer=None):
+    http = StubHttpClient(timer).add_directory(
         AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY))
     http.hold()
     return http
@@ -201,9 +200,9 @@ def _held_http():
     c.STATUS_INVALID, c.STATUS_UNVERIFIED, c.STATUS_TIMEOUT,
     c.STATUS_VERIFIED])
 def test_every_outcome_of_a_tagged_signature_counts(outcome):
-    http = StubHttpClient().add_directory(
+    timer = ManualTimer()
+    http = StubHttpClient(timer).add_directory(
         AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY))
-    wait = LONG_WAIT_SECONDS
     signed = GOOD
     if outcome == c.STATUS_INVALID:
         signed = sign(expires=CREATED_SECONDS + 10)
@@ -211,10 +210,10 @@ def test_every_outcome_of_a_tagged_signature_counts(outcome):
         http.add_directory(AGENT_DIRECTORY_URL, "", status=500)
     elif outcome == c.STATUS_TIMEOUT:
         http.hold()
-        wait = SHORT_WAIT_SECONDS
     try:
-        result = _evaluator(http, wait_budget_seconds=wait).evaluate(
-            signed.evidence())
+        result = _evaluator(
+            http, timer=timer, wait_budget_seconds=SHORT_WAIT_SECONDS) \
+            .evaluate(signed.evidence())
     finally:
         http.release()
     assert result.status == outcome
@@ -445,19 +444,16 @@ def test_directory_that_cannot_be_had_is_directory_unavailable(status):
 
 
 def test_directory_still_being_fetched_is_timeout_and_found_later():
-    http = _held_http()
-    evaluator = _evaluator(http, wait_budget_seconds=SHORT_WAIT_SECONDS)
-    started = time.monotonic()
+    timer = ManualTimer()
+    http = _held_http(timer)
+    evaluator = _evaluator(http, wait_budget_seconds=SHORT_WAIT_SECONDS,
+                           timer=timer)
     result = evaluator.evaluate(GOOD.evidence())
-    assert time.monotonic() - started < LONG_WAIT_SECONDS
     assert _outcome(result) == (c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING)
+    # The request waited out its budget and no longer.
+    assert timer.now == SHORT_WAIT_SECONDS
     http.release()
-    deadline = time.monotonic() + LONG_WAIT_SECONDS
-    while time.monotonic() < deadline:
-        result = evaluator.evaluate(GOOD.evidence())
-        if result.status != c.STATUS_TIMEOUT:
-            break
-        time.sleep(0.01)
+    result = evaluator.evaluate(GOOD.evidence())
     assert _outcome(result) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
 
 
@@ -649,6 +645,26 @@ def test_evidence_is_read_without_regard_to_the_case_of_its_keys():
     assert _evaluator().evaluate(evidence).status == c.STATUS_VERIFIED
 
 
+def test_a_header_whose_members_are_covered_one_by_one_is_read_once(
+        monkeypatch):
+    labels = ["k%d" % i for i in range(50)]
+    signed = sign(agent=None, extra_components=[
+        ('"signature-agent";key="' + label + '"', '"https://x.test"')
+        for label in labels])
+    evidence = signed.evidence(extra={"header.signature-agent": ", ".join(
+        label + '="https://x.test"' for label in labels)})
+    read = []
+    original = evaluator_module.parse_dictionary
+
+    def counting(text):
+        read.append(text)
+        return original(text)
+
+    monkeypatch.setattr(evaluator_module, "parse_dictionary", counting)
+    _evaluator().evaluate(evidence)
+    assert read.count(evidence["header.signature-agent"]) == 1
+
+
 def test_evidence_can_be_read_through_a_function():
     evidence = GOOD.evidence()
     assert _evaluator().evaluate(evidence.get).status == c.STATUS_VERIFIED
@@ -656,39 +672,25 @@ def test_evidence_can_be_read_through_a_function():
 
 # The answers of the .NET element for the parity corpus and the extra cases.
 
-with open(PARITY, encoding="utf-8") as _file:
-    PARITY_CASES = json.load(_file)
-
-PARITY_DIRECTORY = (
-    '{"keys":[{"kty":"OKP","crv":"Ed25519","kid":"test-key-ed25519",'
-    '"x":"JrQLj5P_89iXES9-vFgrIy29clF9CC_oPPsw3c5D0bs"}],'
-    '"purpose":"parity"}')
-PARITY_WAIT_SECONDS = 2
-
-
 @pytest.fixture(scope="module")
-def parity_evaluator():
-    http = StubHttpClient()
-    http.add_directory(
-        "https://agent.parity.test/.well-known/"
-        "http-message-signatures-directory", PARITY_DIRECTORY)
+def parity_evaluators():
     # The slow agent's directory is held for as long as the tests run, as
-    # the .NET program's answers after ten seconds.
+    # the .NET program's answers after ten seconds. One evaluator reads the
+    # cases with no settings, and one each case with its own.
     slow = threading.Event()
-    original = http.get
+    made = {}
 
-    def get(url, headers, timeout_seconds):
-        if url.startswith("https://slow-agent.parity.test/"):
-            slow.wait(LONG_WAIT_SECONDS * 2)
-            return original(
-                "https://agent.parity.test/.well-known/"
-                "http-message-signatures-directory", headers,
-                timeout_seconds)
-        return original(url, headers, timeout_seconds)
+    def evaluator(settings):
+        key = json.dumps(settings, sort_keys=True)
+        if key not in made:
+            timer = ManualTimer()
+            made[key] = AgentSignatureEvaluator(AgentSignatureConfiguration(
+                http_client=parity_http_client(slow, timer),
+                wait_budget_seconds=PARITY_WAIT_SECONDS,
+                clock=Clock(NOW_SECONDS), timer=timer, **settings))
+        return made[key]
 
-    http.get = get
-    yield AgentSignatureEvaluator(AgentSignatureConfiguration(
-        http_client=http, wait_budget_seconds=PARITY_WAIT_SECONDS))
+    yield evaluator
     slow.set()
 
 
@@ -721,14 +723,19 @@ def _as_reference(result):
     }
 
 
-def test_the_parity_corpus_has_its_thirteen_cases():
-    ids = [case["id"] for case in PARITY_CASES
-           if case["id"].startswith("agent-signature-")]
-    assert len(ids) == 13
+def test_the_parity_cases_are_the_corpus_the_extras_and_the_trusted():
+    ids = [case["id"] for case in PARITY_CASES]
+    assert len(ids) == len(set(ids)) == 82
+    untrusted = [case for case in PARITY_CASES if "settings" not in case]
+    assert len(untrusted) == 78
+    assert len([i for i in ids if i.startswith("agent-signature-")]) == 13
+    assert [case["settings"] for case in PARITY_CASES
+            if "settings" in case] == [{"trust_forwarded_evidence": True}] * 4
 
 
 @pytest.mark.parametrize(
     "case", [pytest.param(case, id=case["id"]) for case in PARITY_CASES])
-def test_parity_with_the_reference_element(parity_evaluator, case):
-    result = parity_evaluator.evaluate(case["evidence"])
+def test_parity_with_the_reference_element(parity_evaluators, case):
+    evaluator = parity_evaluators(case.get("settings", {}))
+    result = evaluator.evaluate(case["evidence"])
     assert _as_reference(result) == case["expected"]

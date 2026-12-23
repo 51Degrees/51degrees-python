@@ -52,7 +52,7 @@
     "Product": "pipeline",
     "Path": "pipeline/fiftyone_pipeline_agentsignature",
     "Ignore": ["**/tox.ini"],
-    "DependsOn": [],
+    "DependsOn": ["fiftyone_pipeline_core"],
     "Publish": false
   },
   {

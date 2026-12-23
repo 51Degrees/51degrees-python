@@ -11,15 +11,28 @@ white space are gone and the line breaks that belong to a signature base are
 kept.
 
 parity_agent_signature.json holds requests for the agent signature element
-and the answer the .NET element in 51degrees-dotnet gives for each. The 13
-cases whose ids start "agent-signature-" are the agent signature cases of
-the parity corpus in 51degrees-rust, parity/corpus/evidence.json. The cases
-whose ids start "extra-" were made for these tests, signed with the Ed25519
-test key of RFC 9421 Appendix B.1.4 by tests/signing.py. Each expected answer
-was written by a program that runs the .NET element, with a wait budget of
-2 seconds and an HTTP client that serves the public part of that key as the
-key directory of agent.parity.test, with the purpose "parity", serves the
-same directory for slow-agent.parity.test only after 10 seconds, and answers
-404 to every other address, as the parity programs of 51degrees-rust do. A
-time is written as seconds since the epoch, and "iscrawler" says whether the
-.NET element set IsCrawler true in Device Detection's data.
+and the answer the .NET element in 51degrees-dotnet gives for each, at commit
+5e10bc6e2 of that repository. The 13 cases whose ids start
+"agent-signature-" are the agent signature cases of the parity corpus in
+51degrees-rust, parity/corpus/evidence.json. The cases whose ids start
+"extra-" or "trusted-" were made for these tests, signed with the Ed25519
+test key of RFC 9421 Appendix B.1.4 by tests/signing.py. A time is written
+as seconds since the epoch, and "iscrawler" says whether the .NET element set
+IsCrawler true in Device Detection's data.
+
+The 78 cases with no "settings" were answered with the .NET element's
+defaults. The 4 cases whose ids start "trusted-" carry the settings they were
+answered with, which trust forwarded evidence.
+
+To make the expected answers again, run a .NET program that builds a
+pipeline of two flow elements. The first adds element data under "device"
+holding IsCrawler as false. The second is the AgentSignatureElement of that
+commit, built with a wait budget of 2 seconds, with trust in forwarded
+evidence as a case's settings say, and with an HTTP client that serves the
+public part of the test key as the key directory of agent.parity.test, with
+the purpose "parity", serves the same directory for slow-agent.parity.test
+only after 10 seconds, and answers 404 to every other address, as the parity
+programs of 51degrees-rust do. Give each case's evidence to a new flow data,
+process it, and write the twelve agent signature values and IsCrawler in the
+form this file holds them, a value as {"value": ...} and a value missing as
+{"noValue": ...} with its message.

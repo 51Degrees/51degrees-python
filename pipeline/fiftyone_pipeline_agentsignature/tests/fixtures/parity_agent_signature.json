@@ -3572,5 +3572,466 @@
    },
    "iscrawler": true
   }
+ },
+ {
+  "id": "trusted-query",
+  "about": "The extra-verified request forwarded under the query. keys, read where forwarded evidence is trusted.",
+  "settings": {
+   "trust_forwarded_evidence": true
+  },
+  "evidence": {
+   "query.host": "example.com",
+   "query.protocol": "https",
+   "query.request-method": "GET",
+   "query.request-path": "/articles/rust",
+   "query.request-query": "",
+   "query.signature": "sig1=:bfPFNtEupr2EWop77Gg7Y5FlfN5E/D5kHZCvwwcz1jrzx8AaRLD7MHdtswRalkir9+2qo8582FWkC3HeO7kHCg==:",
+   "query.signature-input": "sig1=(\"@authority\" \"signature-agent\";key=\"agent1\");created=1735689600;expires=4889289600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";tag=\"web-bot-auth\"",
+   "query.signature-agent": "agent1=\"https://agent.parity.test\""
+  },
+  "expected": {
+   "status": "Verified",
+   "reason": "Verified",
+   "agent": {
+    "value": "https://agent.parity.test"
+   },
+   "keyid": {
+    "value": "poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U"
+   },
+   "algorithm": {
+    "value": "ed25519"
+   },
+   "created": {
+    "value": 1735689600
+   },
+   "expires": {
+    "value": 4889289600
+   },
+   "nonce": {
+    "noValue": "The signature did not carry this information"
+   },
+   "purpose": {
+    "value": "parity"
+   },
+   "name": {
+    "noValue": "No agent card available"
+   },
+   "producttoken": {
+    "noValue": "No agent card available"
+   },
+   "cardurl": {
+    "noValue": "No agent card available"
+   },
+   "iscrawler": true
+  }
+ },
+ {
+  "id": "trusted-unreadable-agent",
+  "about": "The extra-unreadable-agent request, read where forwarded evidence is trusted.",
+  "settings": {
+   "trust_forwarded_evidence": true
+  },
+  "evidence": {
+   "header.host": "example.com",
+   "header.protocol": "https",
+   "server.request-method": "GET",
+   "server.request-path": "/articles/rust",
+   "server.request-query": "",
+   "header.signature": "sig1=:bfPFNtEupr2EWop77Gg7Y5FlfN5E/D5kHZCvwwcz1jrzx8AaRLD7MHdtswRalkir9+2qo8582FWkC3HeO7kHCg==:",
+   "header.signature-input": "sig1=(\"@authority\" \"signature-agent\";key=\"agent1\");created=1735689600;expires=4889289600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";tag=\"web-bot-auth\"",
+   "header.signature-agent": "("
+  },
+  "expected": {
+   "status": "Invalid",
+   "reason": "Malformed",
+   "agent": {
+    "noValue": "The signature headers could not be read"
+   },
+   "keyid": {
+    "noValue": "The signature headers could not be read"
+   },
+   "algorithm": {
+    "noValue": "The signature headers could not be read"
+   },
+   "created": {
+    "noValue": "The signature headers could not be read"
+   },
+   "expires": {
+    "noValue": "The signature headers could not be read"
+   },
+   "nonce": {
+    "noValue": "The signature headers could not be read"
+   },
+   "purpose": {
+    "noValue": "The signature was not verified so the directory was not read"
+   },
+   "name": {
+    "noValue": "No agent card available"
+   },
+   "producttoken": {
+    "noValue": "No agent card available"
+   },
+   "cardurl": {
+    "noValue": "No agent card available"
+   },
+   "iscrawler": true
+  }
+ },
+ {
+  "id": "extra-mixed-case-tag",
+  "about": "The tag written Web-Bot-Auth.",
+  "evidence": {
+   "header.host": "example.com",
+   "header.protocol": "https",
+   "server.request-method": "GET",
+   "server.request-path": "/articles/rust",
+   "server.request-query": "",
+   "header.signature": "sig1=:lfZoiVEcvWyqNp0CTUyokUlGWJw+KuQNBDD0Z7qjE7tT6f1SFDb8cu/Wbeyjbr5awo0/9gqZASN9RMTe5ttHBQ==:",
+   "header.signature-input": "sig1=(\"@authority\" \"signature-agent\";key=\"agent1\");created=1735689600;expires=4889289600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";tag=\"Web-Bot-Auth\"",
+   "header.signature-agent": "agent1=\"https://agent.parity.test\""
+  },
+  "expected": {
+   "status": "Invalid",
+   "reason": "TagMismatch",
+   "agent": {
+    "value": "https://agent.parity.test"
+   },
+   "keyid": {
+    "noValue": "No signature in the request was made for automated agent traffic"
+   },
+   "algorithm": {
+    "noValue": "No signature in the request was made for automated agent traffic"
+   },
+   "created": {
+    "noValue": "No signature in the request was made for automated agent traffic"
+   },
+   "expires": {
+    "noValue": "No signature in the request was made for automated agent traffic"
+   },
+   "nonce": {
+    "noValue": "No signature in the request was made for automated agent traffic"
+   },
+   "purpose": {
+    "noValue": "The signature was not verified so the directory was not read"
+   },
+   "name": {
+    "noValue": "No agent card available"
+   },
+   "producttoken": {
+    "noValue": "No agent card available"
+   },
+   "cardurl": {
+    "noValue": "No agent card available"
+   },
+   "iscrawler": false
+  }
+ },
+ {
+  "id": "extra-duplicate-label",
+  "about": "Signature-Input naming sig1 twice, the second untagged, so the second takes the first's place.",
+  "evidence": {
+   "header.host": "example.com",
+   "header.protocol": "https",
+   "server.request-method": "GET",
+   "server.request-path": "/articles/rust",
+   "server.request-query": "",
+   "header.signature": "sig1=:bfPFNtEupr2EWop77Gg7Y5FlfN5E/D5kHZCvwwcz1jrzx8AaRLD7MHdtswRalkir9+2qo8582FWkC3HeO7kHCg==:",
+   "header.signature-input": "sig1=(\"@authority\" \"signature-agent\";key=\"agent1\");created=1735689600;expires=4889289600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";tag=\"web-bot-auth\", sig1=(\"@authority\" \"signature-agent\";key=\"agent1\");created=1735689600;expires=4889289600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\"",
+   "header.signature-agent": "agent1=\"https://agent.parity.test\""
+  },
+  "expected": {
+   "status": "Invalid",
+   "reason": "TagMismatch",
+   "agent": {
+    "value": "https://agent.parity.test"
+   },
+   "keyid": {
+    "noValue": "No signature in the request was made for automated agent traffic"
+   },
+   "algorithm": {
+    "noValue": "No signature in the request was made for automated agent traffic"
+   },
+   "created": {
+    "noValue": "No signature in the request was made for automated agent traffic"
+   },
+   "expires": {
+    "noValue": "No signature in the request was made for automated agent traffic"
+   },
+   "nonce": {
+    "noValue": "No signature in the request was made for automated agent traffic"
+   },
+   "purpose": {
+    "noValue": "The signature was not verified so the directory was not read"
+   },
+   "name": {
+    "noValue": "No agent card available"
+   },
+   "producttoken": {
+    "noValue": "No agent card available"
+   },
+   "cardurl": {
+    "noValue": "No agent card available"
+   },
+   "iscrawler": false
+  }
+ },
+ {
+  "id": "extra-duplicate-label-tagged-last",
+  "about": "Signature-Input naming sig1 twice, the second tagged.",
+  "evidence": {
+   "header.host": "example.com",
+   "header.protocol": "https",
+   "server.request-method": "GET",
+   "server.request-path": "/articles/rust",
+   "server.request-query": "",
+   "header.signature": "sig1=:bfPFNtEupr2EWop77Gg7Y5FlfN5E/D5kHZCvwwcz1jrzx8AaRLD7MHdtswRalkir9+2qo8582FWkC3HeO7kHCg==:",
+   "header.signature-input": "sig1=(\"@authority\" \"signature-agent\";key=\"agent1\");created=1735689600;expires=4889289600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\", sig1=(\"@authority\" \"signature-agent\";key=\"agent1\");created=1735689600;expires=4889289600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";tag=\"web-bot-auth\"",
+   "header.signature-agent": "agent1=\"https://agent.parity.test\""
+  },
+  "expected": {
+   "status": "Verified",
+   "reason": "Verified",
+   "agent": {
+    "value": "https://agent.parity.test"
+   },
+   "keyid": {
+    "value": "poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U"
+   },
+   "algorithm": {
+    "value": "ed25519"
+   },
+   "created": {
+    "value": 1735689600
+   },
+   "expires": {
+    "value": 4889289600
+   },
+   "nonce": {
+    "noValue": "The signature did not carry this information"
+   },
+   "purpose": {
+    "value": "parity"
+   },
+   "name": {
+    "noValue": "No agent card available"
+   },
+   "producttoken": {
+    "noValue": "No agent card available"
+   },
+   "cardurl": {
+    "noValue": "No agent card available"
+   },
+   "iscrawler": true
+  }
+ },
+ {
+  "id": "extra-empty-inner-list",
+  "about": "A tagged inner list that covers nothing.",
+  "evidence": {
+   "header.host": "example.com",
+   "header.protocol": "https",
+   "server.request-method": "GET",
+   "server.request-path": "/articles/rust",
+   "server.request-query": "",
+   "header.signature": "sig1=:bfPFNtEupr2EWop77Gg7Y5FlfN5E/D5kHZCvwwcz1jrzx8AaRLD7MHdtswRalkir9+2qo8582FWkC3HeO7kHCg==:",
+   "header.signature-input": "sig1=();created=1735689600;expires=4889289600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";tag=\"web-bot-auth\"",
+   "header.signature-agent": "agent1=\"https://agent.parity.test\""
+  },
+  "expected": {
+   "status": "Unverified",
+   "reason": "NoAgent",
+   "agent": {
+    "value": "https://agent.parity.test"
+   },
+   "keyid": {
+    "value": "poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U"
+   },
+   "algorithm": {
+    "noValue": "The signature named no agent, so there was nowhere to fetch a key from"
+   },
+   "created": {
+    "value": 1735689600
+   },
+   "expires": {
+    "value": 4889289600
+   },
+   "nonce": {
+    "noValue": "The signature named no agent, so there was nowhere to fetch a key from"
+   },
+   "purpose": {
+    "noValue": "The signature was not verified so the directory was not read"
+   },
+   "name": {
+    "noValue": "No agent card available"
+   },
+   "producttoken": {
+    "noValue": "No agent card available"
+   },
+   "cardurl": {
+    "noValue": "No agent card available"
+   },
+   "iscrawler": true
+  }
+ },
+ {
+  "id": "extra-empty-byte-sequence",
+  "about": "A Signature member of sig1=::.",
+  "evidence": {
+   "header.host": "example.com",
+   "header.protocol": "https",
+   "server.request-method": "GET",
+   "server.request-path": "/articles/rust",
+   "server.request-query": "",
+   "header.signature": "sig1=::",
+   "header.signature-input": "sig1=(\"@authority\" \"signature-agent\";key=\"agent1\");created=1735689600;expires=4889289600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";tag=\"web-bot-auth\"",
+   "header.signature-agent": "agent1=\"https://agent.parity.test\""
+  },
+  "expected": {
+   "status": "Invalid",
+   "reason": "SignatureMismatch",
+   "agent": {
+    "value": "https://agent.parity.test"
+   },
+   "keyid": {
+    "value": "poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U"
+   },
+   "algorithm": {
+    "value": "ed25519"
+   },
+   "created": {
+    "value": 1735689600
+   },
+   "expires": {
+    "value": 4889289600
+   },
+   "nonce": {
+    "noValue": "The signature did not carry this information"
+   },
+   "purpose": {
+    "value": "parity"
+   },
+   "name": {
+    "noValue": "No agent card available"
+   },
+   "producttoken": {
+    "noValue": "No agent card available"
+   },
+   "cardurl": {
+    "noValue": "No agent card available"
+   },
+   "iscrawler": true
+  }
+ },
+ {
+  "id": "trusted-header-and-query",
+  "about": "A changed signature under the header. keys and the extra-verified request under the query. keys, read where forwarded evidence is trusted.",
+  "settings": {
+   "trust_forwarded_evidence": true
+  },
+  "evidence": {
+   "header.host": "example.com",
+   "header.protocol": "https",
+   "server.request-method": "GET",
+   "server.request-path": "/articles/rust",
+   "server.request-query": "",
+   "header.signature": "sig1=:bPPFNtEupr2EWop77Gg7Y5FlfN5E/D5kHZCvwwcz1jrzx8AaRLD7MHdtswRalkir9+2qo8582FWkC3HeO7kHCg==:",
+   "header.signature-input": "sig1=(\"@authority\" \"signature-agent\";key=\"agent1\");created=1735689600;expires=4889289600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";tag=\"web-bot-auth\"",
+   "header.signature-agent": "agent1=\"https://agent.parity.test\"",
+   "query.host": "example.com",
+   "query.protocol": "https",
+   "query.request-method": "GET",
+   "query.request-path": "/articles/rust",
+   "query.request-query": "",
+   "query.signature": "sig1=:bfPFNtEupr2EWop77Gg7Y5FlfN5E/D5kHZCvwwcz1jrzx8AaRLD7MHdtswRalkir9+2qo8582FWkC3HeO7kHCg==:",
+   "query.signature-input": "sig1=(\"@authority\" \"signature-agent\";key=\"agent1\");created=1735689600;expires=4889289600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";tag=\"web-bot-auth\"",
+   "query.signature-agent": "agent1=\"https://agent.parity.test\""
+  },
+  "expected": {
+   "status": "Verified",
+   "reason": "Verified",
+   "agent": {
+    "value": "https://agent.parity.test"
+   },
+   "keyid": {
+    "value": "poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U"
+   },
+   "algorithm": {
+    "value": "ed25519"
+   },
+   "created": {
+    "value": 1735689600
+   },
+   "expires": {
+    "value": 4889289600
+   },
+   "nonce": {
+    "noValue": "The signature did not carry this information"
+   },
+   "purpose": {
+    "value": "parity"
+   },
+   "name": {
+    "noValue": "No agent card available"
+   },
+   "producttoken": {
+    "noValue": "No agent card available"
+   },
+   "cardurl": {
+    "noValue": "No agent card available"
+   },
+   "iscrawler": true
+  }
+ },
+ {
+  "id": "trusted-header-only",
+  "about": "The extra-verified request under the header. keys alone, read where forwarded evidence is trusted.",
+  "settings": {
+   "trust_forwarded_evidence": true
+  },
+  "evidence": {
+   "header.host": "example.com",
+   "header.protocol": "https",
+   "server.request-method": "GET",
+   "server.request-path": "/articles/rust",
+   "server.request-query": "",
+   "header.signature": "sig1=:bfPFNtEupr2EWop77Gg7Y5FlfN5E/D5kHZCvwwcz1jrzx8AaRLD7MHdtswRalkir9+2qo8582FWkC3HeO7kHCg==:",
+   "header.signature-input": "sig1=(\"@authority\" \"signature-agent\";key=\"agent1\");created=1735689600;expires=4889289600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";tag=\"web-bot-auth\"",
+   "header.signature-agent": "agent1=\"https://agent.parity.test\""
+  },
+  "expected": {
+   "status": "Verified",
+   "reason": "Verified",
+   "agent": {
+    "value": "https://agent.parity.test"
+   },
+   "keyid": {
+    "value": "poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U"
+   },
+   "algorithm": {
+    "value": "ed25519"
+   },
+   "created": {
+    "value": 1735689600
+   },
+   "expires": {
+    "value": 4889289600
+   },
+   "nonce": {
+    "noValue": "The signature did not carry this information"
+   },
+   "purpose": {
+    "value": "parity"
+   },
+   "name": {
+    "noValue": "No agent card available"
+   },
+   "producttoken": {
+    "noValue": "No agent card available"
+   },
+   "cardurl": {
+    "noValue": "No agent card available"
+   },
+   "iscrawler": true
+  }
  }
 ]
