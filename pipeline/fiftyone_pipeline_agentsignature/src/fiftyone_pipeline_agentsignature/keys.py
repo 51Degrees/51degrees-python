@@ -227,9 +227,7 @@ class JsonWebKey:
         if value is None:
             return None
         if value > MILLISECOND_THRESHOLD:
-            # Integer division truncates toward zero, as the reference does.
-            value = int(value / MILLISECONDS_PER_SECOND) \
-                if value < 0 else value // MILLISECONDS_PER_SECOND
+            value //= MILLISECONDS_PER_SECOND
             self.times_were_in_milliseconds = True
         if value < MIN_UNIX_SECONDS or value > MAX_UNIX_SECONDS:
             return None

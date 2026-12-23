@@ -1,0 +1,734 @@
+# *********************************************************************
+# This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+#
+# This Original Work is licensed under the European Union Public Licence
+# (EUPL) v.1.2 and is subject to its terms as set out below.
+#
+# If a copy of the EUPL was not distributed with this file, You can obtain
+# one at https://opensource.org/licenses/EUPL-1.2.
+#
+# The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+# amended by the European Commission) shall be deemed incompatible for
+# the purposes of the Work and the provisions of the compatibility
+# clause in Article 5 of the EUPL shall not apply.
+#
+# If using the Work as, or as part of, a network application, by
+# including the attribution notice(s) required under Article 5 of the EUPL
+# in the end user terms of the application under an appropriate heading,
+# such notice(s) shall fulfill the requirements of that article.
+# *********************************************************************
+
+"""
+What the element's processing works out for a request, being its status,
+reason and values, and whether the request carries a Web Bot Auth signature.
+"""
+
+import base64
+import json
+import os
+import threading
+import time
+from datetime import datetime, timezone
+
+import pytest
+
+from fiftyone_pipeline_agentsignature import (
+    AgentSignatureConfiguration,
+    AgentSignatureEvaluator,
+)
+from fiftyone_pipeline_agentsignature import constants as c
+from fiftyone_pipeline_agentsignature.messages import Messages
+
+from .signing import (
+    AGENT_DIRECTORY_URL,
+    AGENT_ORIGIN,
+    CREATED_SECONDS,
+    ED25519_TEST_KEY,
+    ED25519_THUMBPRINT,
+    EXPIRES_SECONDS,
+    NOW_SECONDS,
+    corrupt,
+    directory_json,
+    merge,
+    public_part,
+    sign,
+)
+from .stub_http import Clock, StubHttpClient
+
+PARITY = os.path.join(
+    os.path.dirname(__file__), "fixtures", "parity_agent_signature.json")
+LONG_WAIT_SECONDS = 5
+SHORT_WAIT_SECONDS = 0.2
+PLAIN = {"header.host": "example.com", "header.protocol": "https"}
+
+
+def _evaluator(http=None, now=NOW_SECONDS, **options):
+    if http is None:
+        http = StubHttpClient().add_directory(
+            AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY))
+    options.setdefault("wait_budget_seconds", LONG_WAIT_SECONDS)
+    return AgentSignatureEvaluator(AgentSignatureConfiguration(
+        http_client=http, clock=Clock(now), **options))
+
+
+def _outcome(result):
+    return result.status, result.reason
+
+
+# The configuration.
+
+def test_defaults_are_the_reference_defaults():
+    configuration = AgentSignatureConfiguration()
+    assert configuration.cache_size == 1000
+    assert configuration.cache_lifetime_seconds == 24 * 60 * 60
+    assert configuration.negative_cache_lifetime_seconds == 5 * 60
+    assert configuration.wait_budget_seconds == 0.35
+    assert configuration.fetch_timeout_seconds == 5
+    assert configuration.clock_skew_seconds == 60
+    assert configuration.max_lifetime_seconds == 0
+    assert configuration.allow_legacy_signature_agent is True
+    assert configuration.allow_inline_directory is False
+    assert configuration.trust_forwarded_evidence is False
+    assert configuration.max_response_bytes == 256 * 1024
+
+
+@pytest.mark.parametrize("name", [
+    "cache_lifetime_seconds",
+    "negative_cache_lifetime_seconds",
+    "wait_budget_seconds",
+    "fetch_timeout_seconds",
+    "clock_skew_seconds",
+    "max_lifetime_seconds",
+])
+@pytest.mark.parametrize("value", [-1, 365 * 24 * 60 * 60 + 1])
+def test_a_period_out_of_range_is_refused(name, value):
+    with pytest.raises(ValueError):
+        AgentSignatureConfiguration(**{name: value})
+
+
+@pytest.mark.parametrize(
+    "name", ["cache_size", "max_response_bytes", "concurrency"])
+def test_a_size_below_one_is_refused(name):
+    with pytest.raises(ValueError):
+        AgentSignatureConfiguration(**{name: 0})
+
+
+def test_evidence_keys_are_the_ones_the_element_reads():
+    assert AgentSignatureEvaluator(AgentSignatureConfiguration(
+        http_client=StubHttpClient())).evidence_keys == [
+        "header.signature", "header.signature-input",
+        "header.signature-agent", "header.host", "header.protocol",
+        "server.request-method", "server.request-path",
+        "server.request-query"]
+    trusted = AgentSignatureEvaluator(AgentSignatureConfiguration(
+        http_client=StubHttpClient(), trust_forwarded_evidence=True))
+    assert trusted.evidence_keys[8:] == [
+        "query.signature", "query.signature-input", "query.signature-agent",
+        "query.host", "query.protocol", "query.request-method",
+        "query.request-path", "query.request-query"]
+
+
+# A request with no signature.
+
+def test_request_with_no_signature_is_absent_and_says_why_for_each_value():
+    http = StubHttpClient()
+    result = _evaluator(http).evaluate(PLAIN)
+    assert _outcome(result) == (c.STATUS_ABSENT, c.REASON_NO_SIGNATURE)
+    assert result.web_bot_auth is False
+    values = result.properties()
+    assert len(values) == 12
+    for name in (c.PROPERTY_AGENT, c.PROPERTY_KEY_ID, c.PROPERTY_ALGORITHM,
+                 c.PROPERTY_CREATED, c.PROPERTY_EXPIRES, c.PROPERTY_NONCE):
+        assert values[name] == (False, Messages.NO_VALUE_DETAIL_ABSENT)
+    assert values[c.PROPERTY_PURPOSE] == (
+        False, Messages.NO_VALUE_PURPOSE_NOT_READ)
+    for name in (c.PROPERTY_NAME, c.PROPERTY_PRODUCT_TOKEN,
+                 c.PROPERTY_CARD_URL):
+        assert values[name] == (False, Messages.NO_VALUE_NO_CARD)
+    assert http.call_count == 0
+
+
+def test_requests_with_no_signature_share_one_answer():
+    evaluator = _evaluator()
+    assert evaluator.evaluate(PLAIN) is evaluator.evaluate({})
+
+
+# Malformed headers.
+
+GOOD = sign()
+
+
+@pytest.mark.parametrize("signature,signature_input", [
+    pytest.param(GOOD.signature,
+                 'sig1=("@authority");created=1735689600;keyid="unclosed',
+                 id="unbalanced quotes"),
+    pytest.param(GOOD.signature, 'sig1=("@authority"',
+                 id="missing closing parenthesis"),
+    pytest.param(GOOD.signature.replace(":", ""), GOOD.signature_input,
+                 id="signature without its colons"),
+    pytest.param(GOOD.signature + ", sig9=:AQID:", GOOD.signature_input,
+                 id="label only in Signature"),
+    pytest.param(GOOD.signature,
+                 GOOD.signature_input + ', sig9=("@authority")',
+                 id="label only in Signature-Input"),
+    pytest.param(GOOD.signature, None, id="Signature alone"),
+    pytest.param(None, GOOD.signature_input, id="Signature-Input alone"),
+    pytest.param("", "", id="both empty"),
+])
+def test_malformed_headers_read_malformed(signature, signature_input):
+    evidence = dict(PLAIN)
+    if signature is not None:
+        evidence["header.signature"] = signature
+    if signature_input is not None:
+        evidence["header.signature-input"] = signature_input
+    result = _evaluator().evaluate(evidence)
+    assert _outcome(result) == (c.STATUS_INVALID, c.REASON_MALFORMED)
+
+
+# Whether a request carries a Web Bot Auth signature, for each case of the
+# specification's rule.
+
+def _held_http():
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY))
+    http.hold()
+    return http
+
+
+@pytest.mark.parametrize("outcome", [
+    c.STATUS_INVALID, c.STATUS_UNVERIFIED, c.STATUS_TIMEOUT,
+    c.STATUS_VERIFIED])
+def test_every_outcome_of_a_tagged_signature_counts(outcome):
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY))
+    wait = LONG_WAIT_SECONDS
+    signed = GOOD
+    if outcome == c.STATUS_INVALID:
+        signed = sign(expires=CREATED_SECONDS + 10)
+    elif outcome == c.STATUS_UNVERIFIED:
+        http.add_directory(AGENT_DIRECTORY_URL, "", status=500)
+    elif outcome == c.STATUS_TIMEOUT:
+        http.hold()
+        wait = SHORT_WAIT_SECONDS
+    try:
+        result = _evaluator(http, wait_budget_seconds=wait).evaluate(
+            signed.evidence())
+    finally:
+        http.release()
+    assert result.status == outcome
+    assert result.web_bot_auth is True
+
+
+def _without(evidence, *keys):
+    return {k: v for k, v in evidence.items() if k not in keys}
+
+
+NOT_WEB_BOT_AUTH = {
+    "Signature alone": _without(
+        GOOD.evidence(), "header.signature-input", "header.signature-agent"),
+    "Signature-Input alone": _without(
+        GOOD.evidence(), "header.signature", "header.signature-agent"),
+    "Signature-Agent alone": _without(
+        GOOD.evidence(), "header.signature", "header.signature-input"),
+    "another tag": sign(tag="other").evidence(),
+    "no tag": sign(tag=None).evidence(),
+    "unreadable Signature-Input": GOOD.evidence(extra={
+        "header.signature-input": GOOD.signature_input + ",("}),
+    "tagged label not in Signature": GOOD.evidence(extra={
+        "header.signature": GOOD.signature.replace("sig1=", "sig2=")}),
+    "tagged bare item": GOOD.evidence(extra={
+        "header.signature-input": 'sig1=?1;tag="web-bot-auth"'}),
+    "untagged inner list": GOOD.evidence(extra={
+        "header.signature-input": 'sig1=("@authority");created=1'}),
+    "boolean Signature": GOOD.evidence(extra={
+        "header.signature": "sig1=?1"}),
+    "token Signature": GOOD.evidence(extra={
+        "header.signature": "sig1=abc"}),
+    "no headers": dict(PLAIN),
+}
+
+
+@pytest.mark.parametrize("name", list(NOT_WEB_BOT_AUTH))
+def test_a_request_without_a_tagged_signature_does_not_count(name):
+    result = _evaluator().evaluate(NOT_WEB_BOT_AUTH[name])
+    assert result.web_bot_auth is False
+
+
+@pytest.mark.parametrize("name,evidence,outcome", [
+    ("tagged inner list", GOOD.evidence(extra={
+        "header.signature-input":
+            'sig1=("@authority");created=1;tag="web-bot-auth"'}),
+     (c.STATUS_INVALID, c.REASON_MISSING_PARAMETER)),
+    ("unreadable Signature-Agent", GOOD.evidence(extra={
+        "header.signature-agent": "("}),
+     (c.STATUS_INVALID, c.REASON_MALFORMED)),
+    ("no Signature-Agent", _without(GOOD.evidence(), "header.signature-agent"),
+     (c.STATUS_UNVERIFIED, c.REASON_NO_AGENT)),
+    ("a tagged pair and a Signature member with no input", GOOD.evidence(
+        extra={"header.signature": GOOD.signature + ", sig9=:AQID:"}),
+     (c.STATUS_INVALID, c.REASON_MALFORMED)),
+    ("repeated component", sign(extra_components=[
+        ('"@authority"', "example.com")]).evidence(),
+     (c.STATUS_INVALID, c.REASON_MALFORMED)),
+])
+def test_a_tagged_signature_counts_whatever_else_is_wrong(
+        name, evidence, outcome):
+    result = _evaluator().evaluate(evidence)
+    assert _outcome(result) == outcome
+    assert result.web_bot_auth is True
+
+
+@pytest.mark.parametrize("components,outcome", [
+    (1000, (c.STATUS_VERIFIED, c.REASON_VERIFIED)),
+    (3000, (c.STATUS_UNVERIFIED, c.REASON_BASE_TOO_LARGE)),
+])
+def test_a_base_over_the_limit_is_not_checked_and_counts(
+        components, outcome):
+    signed = sign(extra_components=[
+        ('"host";x=' + str(i), "example.com") for i in range(components)])
+    result = _evaluator().evaluate(signed.evidence())
+    assert _outcome(result) == outcome
+    assert result.web_bot_auth is True
+
+
+def test_a_forwarded_signature_counts_when_forwarded_evidence_is_trusted():
+    evidence = {k.replace("header.", "query."): v
+                for k, v in GOOD.evidence().items()}
+    result = _evaluator(trust_forwarded_evidence=True).evaluate(evidence)
+    assert _outcome(result) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+    assert result.web_bot_auth is True
+    untrusted = _evaluator().evaluate(evidence)
+    assert _outcome(untrusted) == (c.STATUS_ABSENT, c.REASON_NO_SIGNATURE)
+    assert untrusted.web_bot_auth is False
+
+
+# Verification.
+
+def test_verified_signature_reports_its_values():
+    result = _evaluator().evaluate(sign(nonce="a-nonce").evidence())
+    assert _outcome(result) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+    assert result.agent == AGENT_ORIGIN
+    assert result.key_id == ED25519_THUMBPRINT
+    assert result.algorithm == "ed25519"
+    assert result.nonce == "a-nonce"
+    assert result.created == datetime.fromtimestamp(
+        CREATED_SECONDS, timezone.utc)
+    assert result.expires == datetime.fromtimestamp(
+        EXPIRES_SECONDS, timezone.utc)
+    values = result.properties()
+    assert values[c.PROPERTY_PURPOSE] == (
+        False, Messages.NO_VALUE_PURPOSE_NOT_STATED)
+    assert values[c.PROPERTY_STATUS] == (True, c.STATUS_VERIFIED)
+
+
+def test_purpose_comes_from_the_directory():
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY,
+                                            purpose="testing"))
+    result = _evaluator(http).evaluate(GOOD.evidence())
+    assert result.purpose == "testing"
+
+
+@pytest.mark.parametrize("signed,host,outcome", [
+    pytest.param(corrupt(GOOD), "example.com",
+                 (c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH),
+                 id="changed signature byte"),
+    pytest.param(GOOD, "examp1e.com",
+                 (c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH),
+                 id="changed host"),
+    pytest.param(sign(tag="some-other-purpose"), "example.com",
+                 (c.STATUS_INVALID, c.REASON_TAG_MISMATCH),
+                 id="other tag"),
+    pytest.param(sign(key_id=None), "example.com",
+                 (c.STATUS_INVALID, c.REASON_MISSING_PARAMETER),
+                 id="missing key id"),
+    pytest.param(sign(created=NOW_SECONDS + 600,
+                      expires=NOW_SECONDS + 4200), "example.com",
+                 (c.STATUS_INVALID, c.REASON_NOT_YET_VALID),
+                 id="created beyond the skew"),
+    pytest.param(sign(created=NOW_SECONDS + 59,
+                      expires=NOW_SECONDS + 3600), "example.com",
+                 (c.STATUS_VERIFIED, c.REASON_VERIFIED),
+                 id="created within the skew"),
+    pytest.param(sign(created=1700000000, expires=1700000600),
+                 "example.com", (c.STATUS_INVALID, c.REASON_EXPIRED),
+                 id="expired"),
+    pytest.param(sign(created="999999999999999"), "example.com",
+                 (c.STATUS_INVALID, c.REASON_MALFORMED),
+                 id="created no time holds"),
+    pytest.param(sign(created="-999999999999999"), "example.com",
+                 (c.STATUS_INVALID, c.REASON_MALFORMED),
+                 id="created before any time"),
+    pytest.param(sign(expires="999999999999999"), "example.com",
+                 (c.STATUS_INVALID, c.REASON_MALFORMED),
+                 id="expires no time holds"),
+    pytest.param(sign(cover_authority=False), "example.com",
+                 (c.STATUS_INVALID, c.REASON_UNBOUND_SIGNATURE),
+                 id="covers only the agent"),
+    pytest.param(sign(extra_components=[
+        ('"@target-uri"', "https://example.com/path/to/resource")]),
+        "example.com",
+        (c.STATUS_UNVERIFIED, c.REASON_COMPONENT_UNAVAILABLE),
+        id="target URI with no request line"),
+    pytest.param(sign(algorithm="rsa-pss-sha512"), "example.com",
+                 (c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM),
+                 id="algorithm the key does not have"),
+    pytest.param(sign(algorithm=None), "example.com",
+                 (c.STATUS_VERIFIED, c.REASON_VERIFIED),
+                 id="algorithm from the key"),
+    pytest.param(sign(key_id="test-key-ed25519"), "example.com",
+                 (c.STATUS_VERIFIED, c.REASON_VERIFIED),
+                 id="key id that is the kid"),
+])
+def test_outcome_of_a_signature(signed, host, outcome):
+    result = _evaluator().evaluate(signed.evidence(host=host))
+    assert _outcome(result) == outcome
+
+
+def test_maximum_lifetime_is_kept_to():
+    result = _evaluator(max_lifetime_seconds=3600).evaluate(GOOD.evidence())
+    assert _outcome(result) == (c.STATUS_INVALID, c.REASON_EXPIRED)
+    short = sign(expires=CREATED_SECONDS + 3600)
+    assert _outcome(_evaluator(max_lifetime_seconds=3600).evaluate(
+        short.evidence())) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+
+
+@pytest.mark.parametrize("key,outcome", [
+    ({"kty": "OKP", "crv": "Ed25519",
+      "x": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"},
+     (c.STATUS_INVALID, c.REASON_UNKNOWN_KEY)),
+    (dict(public_part(ED25519_TEST_KEY), exp=CREATED_SECONDS - 3600),
+     (c.STATUS_INVALID, c.REASON_KEY_EXPIRED)),
+    (dict(public_part(ED25519_TEST_KEY), nbf=CREATED_SECONDS + 1),
+     (c.STATUS_INVALID, c.REASON_KEY_EXPIRED)),
+    ({"kty": "oct", "kid": ED25519_THUMBPRINT, "k": "c2hhcmVkLXNlY3JldA"},
+     (c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM)),
+    (dict(public_part(ED25519_TEST_KEY), alg="HS256"),
+     (c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM)),
+])
+def test_outcome_of_the_key_the_directory_holds(key, outcome):
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, json.dumps({"keys": [key]}))
+    result = _evaluator(http).evaluate(sign(algorithm=None).evidence())
+    assert _outcome(result) == outcome
+    assert result.web_bot_auth is True
+
+
+def test_key_times_in_milliseconds_are_read_as_seconds():
+    now = 1767225600
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, json.dumps({"keys": [dict(
+            public_part(ED25519_TEST_KEY), nbf=1743465600000)]}))
+    result = _evaluator(http, now=now).evaluate(
+        sign(created=now - 10).evidence())
+    assert _outcome(result) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+
+
+def test_signature_naming_no_agent_is_unverified_without_a_fetch():
+    http = StubHttpClient()
+    result = _evaluator(http).evaluate(sign(agent=None).evidence())
+    assert _outcome(result) == (c.STATUS_UNVERIFIED, c.REASON_NO_AGENT)
+    assert result.properties()[c.PROPERTY_AGENT] == (
+        False, Messages.NO_VALUE_DETAIL_NO_AGENT)
+    assert http.call_count == 0
+
+
+@pytest.mark.parametrize("status", [203, 206, 500])
+def test_directory_that_cannot_be_had_is_directory_unavailable(status):
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY), status=status)
+    result = _evaluator(http).evaluate(GOOD.evidence())
+    assert _outcome(result) == (
+        c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)
+
+
+def test_directory_still_being_fetched_is_timeout_and_found_later():
+    http = _held_http()
+    evaluator = _evaluator(http, wait_budget_seconds=SHORT_WAIT_SECONDS)
+    started = time.monotonic()
+    result = evaluator.evaluate(GOOD.evidence())
+    assert time.monotonic() - started < LONG_WAIT_SECONDS
+    assert _outcome(result) == (c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING)
+    http.release()
+    deadline = time.monotonic() + LONG_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        result = evaluator.evaluate(GOOD.evidence())
+        if result.status != c.STATUS_TIMEOUT:
+            break
+        time.sleep(0.01)
+    assert _outcome(result) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+
+
+def test_abandoned_request_waits_for_no_fetch():
+    http = _held_http()
+    stop = threading.Event()
+    stop.set()
+    result = _evaluator(http).evaluate(GOOD.evidence(), stop)
+    http.release()
+    assert result.status == c.STATUS_TIMEOUT
+    assert http.call_count == 0
+
+
+# Trust in the agent's keys.
+
+INLINE_AGENT = (
+    'agent1="data:application/http-message-signatures-directory+json;'
+    'base64,' + base64.b64encode(
+        directory_json(ED25519_TEST_KEY).encode("utf-8")).decode("ascii") +
+    '"')
+
+
+def _inline_request():
+    signed = sign(agent=None, extra_components=[(
+        '"signature-agent";key="agent1"',
+        INLINE_AGENT[len("agent1="):])])
+    return signed.evidence(extra={"header.signature-agent": INLINE_AGENT})
+
+
+def test_inline_key_set_is_refused_by_default():
+    http = StubHttpClient()
+    result = _evaluator(http).evaluate(_inline_request())
+    assert _outcome(result) == (c.STATUS_UNVERIFIED,
+                                c.REASON_INLINE_DIRECTORY)
+    assert http.call_count == 0
+
+
+def test_inline_key_set_verifies_when_accepted():
+    result = _evaluator(allow_inline_directory=True).evaluate(
+        _inline_request())
+    assert _outcome(result) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+
+
+def test_agent_header_the_signature_does_not_cover_is_no_agent():
+    result = _evaluator().evaluate(sign(agent=None).evidence(extra={
+        "header.signature-agent": 'agent1="' + AGENT_ORIGIN + '"'}))
+    assert _outcome(result) == (c.STATUS_UNVERIFIED, c.REASON_NO_AGENT)
+
+
+def test_whole_agent_header_covered_with_two_members_is_no_agent():
+    result = _evaluator().evaluate(sign(agent_label=None).evidence(extra={
+        "header.signature-agent": 'agent1="' + AGENT_ORIGIN +
+        '", agent2="https://other.example.com"'}))
+    assert _outcome(result) == (c.STATUS_UNVERIFIED, c.REASON_NO_AGENT)
+
+
+def test_bare_quoted_agent_is_refused_when_not_allowed():
+    signed = sign(agent_label=None)
+    assert _outcome(_evaluator().evaluate(signed.evidence())) == (
+        c.STATUS_VERIFIED, c.REASON_VERIFIED)
+    assert _outcome(_evaluator(allow_legacy_signature_agent=False).evaluate(
+        signed.evidence())) == (c.STATUS_INVALID, c.REASON_MALFORMED)
+
+
+# Several signatures.
+
+def test_second_tagged_signature_verifies_when_the_first_does_not():
+    result = _evaluator().evaluate(
+        merge(corrupt(GOOD), sign(label="sig2")).evidence())
+    assert result.status == c.STATUS_VERIFIED
+
+
+def test_first_tagged_signatures_outcome_is_reported_when_none_verifies():
+    result = _evaluator().evaluate(merge(
+        corrupt(GOOD), sign(label="sig2", cover_authority=False)).evidence())
+    assert result.reason == c.REASON_SIGNATURE_MISMATCH
+    result = _evaluator().evaluate(merge(
+        sign(cover_authority=False), corrupt(sign(label="sig2"))).evidence())
+    assert result.reason == c.REASON_UNBOUND_SIGNATURE
+
+
+def test_signature_with_another_tag_does_not_stop_the_tagged_one():
+    result = _evaluator().evaluate(
+        merge(sign(tag="other"), sign(label="sig2")).evidence())
+    assert result.status == c.STATUS_VERIFIED
+
+
+def test_only_the_first_three_tagged_signatures_are_checked():
+    third = merge(corrupt(GOOD), corrupt(sign(label="sig2")),
+                  sign(label="sig3"))
+    assert _evaluator().evaluate(third.evidence()).status == \
+        c.STATUS_VERIFIED
+    fourth = merge(corrupt(GOOD), corrupt(sign(label="sig2")),
+                   corrupt(sign(label="sig3")), sign(label="sig4"))
+    assert _outcome(_evaluator().evaluate(fourth.evidence())) == (
+        c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH)
+
+
+# The request line and the components rebuilt from the evidence.
+
+REQUEST_LINE = {"server.request-method": "GET",
+                "server.request-path": "/path/to/resource",
+                "server.request-query": "a=1"}
+
+
+@pytest.mark.parametrize("components,extra,outcome", [
+    pytest.param([('"@method"', "GET"), ('"@path"', "/path/to/resource"),
+                  ('"@query"', "?a=1")], REQUEST_LINE,
+                 c.REASON_VERIFIED, id="request line"),
+    pytest.param([('"@target-uri"',
+                   "https://example.com/path/to/resource?a=1")],
+                 REQUEST_LINE, c.REASON_VERIFIED, id="target URI"),
+    pytest.param([('"@target-uri"', "https://example.com/path/to/resource"),
+                  ('"@query"', "?")],
+                 dict(REQUEST_LINE, **{"server.request-query": ""}),
+                 c.REASON_VERIFIED, id="no query"),
+    pytest.param([('"@method"', "get")],
+                 dict(REQUEST_LINE, **{"server.request-method": "get"}),
+                 c.REASON_VERIFIED, id="method keeps its case"),
+    pytest.param([('"@path"', "/path/to/resource")],
+                 dict(REQUEST_LINE, **{"server.request-path": "/other"}),
+                 c.REASON_SIGNATURE_MISMATCH, id="different path"),
+    pytest.param([('"@query"', "?a=1")],
+                 dict(REQUEST_LINE, **{"server.request-query": "a=2"}),
+                 c.REASON_SIGNATURE_MISMATCH, id="different query"),
+    pytest.param([('"@path"', "/path/to/resource")], {},
+                 c.REASON_COMPONENT_UNAVAILABLE, id="no request line"),
+    pytest.param([('"@scheme"', "https")], {"header.protocol": "HTTPS"},
+                 c.REASON_VERIFIED, id="scheme in lower case"),
+    pytest.param([('"@path"', "/")],
+                 dict(REQUEST_LINE, **{"server.request-path": ""}),
+                 c.REASON_VERIFIED, id="empty path"),
+    pytest.param([('"@status"', "200")], {},
+                 c.REASON_COMPONENT_UNAVAILABLE, id="response component"),
+    pytest.param([('"@method";req', "GET")], REQUEST_LINE,
+                 c.REASON_COMPONENT_UNAVAILABLE, id="related request"),
+    pytest.param([('"host";req', "example.com")], {},
+                 c.REASON_COMPONENT_UNAVAILABLE, id="related request header"),
+    pytest.param([('"user-agent"', "bot")], {"header.user-agent": "bot"},
+                 c.REASON_COMPONENT_UNAVAILABLE, id="header not read"),
+    pytest.param([('"host";sf', "example.com")], {},
+                 c.REASON_COMPONENT_UNAVAILABLE, id="strict form asked for"),
+    pytest.param([('"host";bs', "example.com")], {},
+                 c.REASON_COMPONENT_UNAVAILABLE, id="byte form asked for"),
+    pytest.param([('"Host"', "example.com")], {},
+                 c.REASON_VERIFIED, id="header name in any case"),
+])
+def test_components_are_rebuilt_from_the_evidence(components, extra, outcome):
+    signed = sign(extra_components=components)
+    result = _evaluator().evaluate(signed.evidence(extra=extra))
+    assert result.reason == outcome
+
+
+def test_legal_spacing_in_the_headers_still_verifies():
+    signed = sign(agent_header_parameters="; type=directory",
+                  agent_signed_parameters=";type=directory")
+    spaced = signed.signature_input.replace('" "', '"  "').replace(
+        ";created=", "; created=").replace(";keyid=", "; keyid=")
+    assert spaced != signed.signature_input
+    result = _evaluator().evaluate(signed.evidence(extra={
+        "header.signature-input": spaced}))
+    assert _outcome(result) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+
+
+def test_forwarded_request_uses_the_forwarded_host_and_request_line():
+    signed = sign(host="caller.example", extra_components=[
+        ('"@path"', "/forwarded")])
+    evidence = {k.replace("header.", "query."): v
+                for k, v in signed.evidence(host="caller.example").items()}
+    evidence.update({"header.host": "service.example",
+                     "server.request-path": "/service",
+                     "query.request-path": "/forwarded"})
+    result = _evaluator(trust_forwarded_evidence=True).evaluate(evidence)
+    assert _outcome(result) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+
+
+def test_partly_forwarded_request_is_not_blamed_on_the_agent():
+    evidence = {k.replace("header.", "query."): v
+                for k, v in sign(extra_components=[
+                    ('"@path"', "/forwarded")]).evidence().items()}
+    evidence["server.request-path"] = "/forwarded"
+    result = _evaluator(trust_forwarded_evidence=True).evaluate(evidence)
+    assert _outcome(result) == (
+        c.STATUS_UNVERIFIED, c.REASON_COMPONENT_UNAVAILABLE)
+
+
+def test_evidence_is_read_without_regard_to_the_case_of_its_keys():
+    evidence = {k.upper(): v for k, v in GOOD.evidence().items()}
+    assert _evaluator().evaluate(evidence).status == c.STATUS_VERIFIED
+
+
+def test_evidence_can_be_read_through_a_function():
+    evidence = GOOD.evidence()
+    assert _evaluator().evaluate(evidence.get).status == c.STATUS_VERIFIED
+
+
+# The answers of the .NET element for the parity corpus and the extra cases.
+
+with open(PARITY, encoding="utf-8") as _file:
+    PARITY_CASES = json.load(_file)
+
+PARITY_DIRECTORY = (
+    '{"keys":[{"kty":"OKP","crv":"Ed25519","kid":"test-key-ed25519",'
+    '"x":"JrQLj5P_89iXES9-vFgrIy29clF9CC_oPPsw3c5D0bs"}],'
+    '"purpose":"parity"}')
+PARITY_WAIT_SECONDS = 2
+
+
+@pytest.fixture(scope="module")
+def parity_evaluator():
+    http = StubHttpClient()
+    http.add_directory(
+        "https://agent.parity.test/.well-known/"
+        "http-message-signatures-directory", PARITY_DIRECTORY)
+    # The slow agent's directory is held for as long as the tests run, as
+    # the .NET program's answers after ten seconds.
+    slow = threading.Event()
+    original = http.get
+
+    def get(url, headers, timeout_seconds):
+        if url.startswith("https://slow-agent.parity.test/"):
+            slow.wait(LONG_WAIT_SECONDS * 2)
+            return original(
+                "https://agent.parity.test/.well-known/"
+                "http-message-signatures-directory", headers,
+                timeout_seconds)
+        return original(url, headers, timeout_seconds)
+
+    http.get = get
+    yield AgentSignatureEvaluator(AgentSignatureConfiguration(
+        http_client=http, wait_budget_seconds=PARITY_WAIT_SECONDS))
+    slow.set()
+
+
+def _as_reference(result):
+    values = result.properties()
+
+    def text(name):
+        has_value, value = values[name]
+        return {"value": value} if has_value else {"noValue": value}
+
+    def when(name):
+        has_value, value = values[name]
+        return {"value": int(value.timestamp())} if has_value \
+            else {"noValue": value}
+
+    return {
+        "status": result.status,
+        "reason": result.reason,
+        "agent": text(c.PROPERTY_AGENT),
+        "keyid": text(c.PROPERTY_KEY_ID),
+        "algorithm": text(c.PROPERTY_ALGORITHM),
+        "created": when(c.PROPERTY_CREATED),
+        "expires": when(c.PROPERTY_EXPIRES),
+        "nonce": text(c.PROPERTY_NONCE),
+        "purpose": text(c.PROPERTY_PURPOSE),
+        "name": text(c.PROPERTY_NAME),
+        "producttoken": text(c.PROPERTY_PRODUCT_TOKEN),
+        "cardurl": text(c.PROPERTY_CARD_URL),
+        "iscrawler": result.web_bot_auth,
+    }
+
+
+def test_the_parity_corpus_has_its_thirteen_cases():
+    ids = [case["id"] for case in PARITY_CASES
+           if case["id"].startswith("agent-signature-")]
+    assert len(ids) == 13
+
+
+@pytest.mark.parametrize(
+    "case", [pytest.param(case, id=case["id"]) for case in PARITY_CASES])
+def test_parity_with_the_reference_element(parity_evaluator, case):
+    result = parity_evaluator.evaluate(case["evidence"])
+    assert _as_reference(result) == case["expected"]

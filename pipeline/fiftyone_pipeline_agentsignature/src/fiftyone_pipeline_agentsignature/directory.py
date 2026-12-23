@@ -48,7 +48,6 @@ from concurrent.futures import Future
 
 from .constants import (
     AGENT_TYPE_CIMD,
-    AGENT_TYPE_DIRECTORY,
     AGENT_TYPE_JWKS_URI,
     DEFAULT_CONCURRENCY,
     DIRECTORY_MEDIA_TYPE,

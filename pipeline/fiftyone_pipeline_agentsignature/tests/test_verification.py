@@ -25,7 +25,6 @@ The signature base of RFC 9421 section 2.5, the keys a directory holds, and
 the check of a signature against a key.
 """
 
-import base64
 import json
 import os
 

@@ -9,3 +9,17 @@ the leading white space of that next line is not part of the value. Every
 value here was unfolded by that rule, so the backslashes and the wrapping
 white space are gone and the line breaks that belong to a signature base are
 kept.
+
+parity_agent_signature.json holds requests for the agent signature element
+and the answer the .NET element in 51degrees-dotnet gives for each. The 13
+cases whose ids start "agent-signature-" are the agent signature cases of
+the parity corpus in 51degrees-rust, parity/corpus/evidence.json. The cases
+whose ids start "extra-" were made for these tests, signed with the Ed25519
+test key of RFC 9421 Appendix B.1.4 by tests/signing.py. Each expected answer
+was written by a program that runs the .NET element, with a wait budget of
+2 seconds and an HTTP client that serves the public part of that key as the
+key directory of agent.parity.test, with the purpose "parity", serves the
+same directory for slow-agent.parity.test only after 10 seconds, and answers
+404 to every other address, as the parity programs of 51degrees-rust do. A
+time is written as seconds since the epoch, and "iscrawler" says whether the
+.NET element set IsCrawler true in Device Detection's data.

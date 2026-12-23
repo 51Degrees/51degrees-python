@@ -19,3 +19,25 @@
 # in the end user terms of the application under an appropriate heading,
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
+
+"""
+Reads and checks the HTTP Message Signature an automated agent sends under
+the IETF Web Bot Auth protocol.
+"""
+
+from .directory import HttpResponse, UrllibHttpClient
+from .evaluator import (
+    AgentSignatureConfiguration,
+    AgentSignatureEvaluator,
+    AgentSignatureResult,
+)
+from .messages import Messages
+
+__all__ = [
+    "AgentSignatureConfiguration",
+    "AgentSignatureEvaluator",
+    "AgentSignatureResult",
+    "HttpResponse",
+    "Messages",
+    "UrllibHttpClient",
+]
