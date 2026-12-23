@@ -47,8 +47,8 @@
 # builds, they take turns and more threads do not give more detections a
 # second.
 #
-# Please review [performance options](/documentation/4.5/_device_detection__features__performance_options.html)
-# and [hash dataset options](/documentation/4.5/_device_detection__hash.html#DeviceDetection_Hash_DataSetProduction_Performance)
+# Please review [performance options](/documentation/_device_detection__features__performance_options.html)
+# and [hash dataset options](/documentation/_device_detection__hash.html#DeviceDetection_Hash_DataSetProduction_Performance)
 # for more information about adjusting performance.
 #
 # This example is available in full on [GitHub](https://github.com/51Degrees/51degrees-python/blob/main/device-detection/fiftyone_devicedetection_examples/src/fiftyone_devicedetection_examples/onpremise/performance.py).
