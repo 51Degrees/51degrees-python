@@ -1,0 +1,1221 @@
+# *********************************************************************
+# This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+#
+# This Original Work is licensed under the European Union Public Licence
+# (EUPL) v.1.2 and is subject to its terms as set out below.
+#
+# If a copy of the EUPL was not distributed with this file, You can obtain
+# one at https://opensource.org/licenses/EUPL-1.2.
+#
+# The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+# amended by the European Commission) shall be deemed incompatible for
+# the purposes of the Work and the provisions of the compatibility
+# clause in Article 5 of the EUPL shall not apply.
+#
+# If using the Work as, or as part of, a network application, by
+# including the attribution notice(s) required under Article 5 of the EUPL
+# in the end user terms of the application under an appropriate heading,
+# such notice(s) shall fulfill the requirements of that article.
+# *********************************************************************
+
+"""
+Fetching key directories and agent cards, and the cache that holds them
+between requests.
+"""
+
+import base64
+import errno
+import hashlib
+import json
+import os
+import selectors
+import socket
+import sys
+import threading
+import warnings
+
+import pytest
+
+from fiftyone_pipeline_agentsignature.constants import (
+    AGENT_TYPE_CIMD,
+    AGENT_TYPE_DIRECTORY,
+    AGENT_TYPE_JWKS_URI,
+    DEFAULT_MAX_RESPONSE_BYTES,
+    JSON_MEDIA_TYPE,
+)
+from fiftyone_pipeline_agentsignature.directory import (
+    TIMED_OUT,
+    DirectoryCache,
+    DirectoryFetcher,
+    HttpResponse,
+    UrllibHttpClient,
+    is_safe_url,
+)
+from fiftyone_pipeline_agentsignature import directory
+from fiftyone_pipeline_agentsignature.signature_agent import (
+    SignatureAgentEntry, parse_signature_agent)
+from fiftyone_pipeline_agentsignature.timer import SystemTimer
+
+from .signing import (
+    AGENT_DIRECTORY_URL,
+    ED25519_TEST_KEY,
+    ED25519_THUMBPRINT,
+    NOW_SECONDS,
+    directory_json,
+    sign_bytes,
+)
+from .stub_http import (
+    HOLD_LIMIT_SECONDS, Clock, ManualTimer, Route, StubHttpClient,
+    wait_until)
+
+FETCH_TIMEOUT_SECONDS = 5
+LIFETIME_SECONDS = 3600
+NEGATIVE_LIFETIME_SECONDS = 300
+WAIT_SECONDS = 5
+SHORT_WAIT_SECONDS = 0.2
+# A wait a binary fraction holds exactly, so the time limit is met to the
+# last bit of the time.
+TRICKLE_WAIT_SECONDS = 0.25
+# The time limit given to the default client, which only the test's timer
+# reaches.
+CLIENT_TIMEOUT_SECONDS = 3600
+OTHER_KEY_X = "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"
+
+
+def _fetcher(http, clock=None, limit=DEFAULT_MAX_RESPONSE_BYTES,
+             timer=None):
+    return DirectoryFetcher(http, clock or Clock(NOW_SECONDS), limit,
+                            timer=timer or ManualTimer())
+
+
+def _fetch(http, url=AGENT_DIRECTORY_URL, agent_type=AGENT_TYPE_DIRECTORY,
+           **options):
+    return _fetcher(http, **options).fetch(
+        url, agent_type, FETCH_TIMEOUT_SECONDS)
+
+
+def test_directory_is_fetched_and_read():
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY,
+                                            purpose="testing"))
+    entry = _fetch(http)
+    assert entry.success
+    assert entry.directory.purpose == "testing"
+    assert entry.directory.find_key(ED25519_THUMBPRINT) is not None
+    assert http.accept_headers == [
+        "application/http-message-signatures-directory+json"]
+
+
+@pytest.mark.parametrize("status", [203, 206, 301, 404, 500])
+def test_directory_whose_status_is_not_200_is_not_read(status):
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY), status=status)
+    assert not _fetch(http).success
+
+
+@pytest.mark.parametrize("agent_type,media_type,read", [
+    (AGENT_TYPE_DIRECTORY, JSON_MEDIA_TYPE, False),
+    (AGENT_TYPE_DIRECTORY,
+     "Application/HTTP-Message-Signatures-Directory+JSON; charset=utf-8",
+     True),
+    (AGENT_TYPE_DIRECTORY, None, False),
+    (AGENT_TYPE_JWKS_URI, JSON_MEDIA_TYPE, True),
+    (AGENT_TYPE_JWKS_URI, "text/plain", False),
+])
+def test_the_media_type_decides_whether_a_directory_is_read(
+        agent_type, media_type, read):
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY),
+        media_type=media_type)
+    assert _fetch(http, agent_type=agent_type).success is read
+
+
+def test_redirected_directory_is_thrown_away():
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY),
+        final_url="https://elsewhere.test/keys")
+    assert not _fetch(http).success
+
+
+def test_directory_stating_a_length_over_the_limit_is_not_read():
+    body = directory_json(ED25519_TEST_KEY, padding="x" * 1000)
+    http = StubHttpClient().add_directory(AGENT_DIRECTORY_URL, body)
+    assert not _fetch(http, limit=len(body) - 1).success
+    assert http.bytes_pulled == 0
+
+
+def test_directory_stating_no_length_over_the_limit_is_not_read():
+    body = directory_json(ED25519_TEST_KEY, padding="x" * 100000)
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, body, declare_length=False)
+    assert not _fetch(http, limit=20000).success
+    # No more than the limit and one chunk is pulled from the network.
+    assert http.bytes_pulled <= 20000 + 8192
+
+
+@pytest.mark.parametrize("declare_length", [True, False])
+def test_directory_as_long_as_the_limit_allows_is_read(declare_length):
+    body = directory_json(ED25519_TEST_KEY, padding="x" * 30000)
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, body, declare_length=declare_length)
+    assert _fetch(http, limit=len(body)).success
+
+
+@pytest.mark.parametrize("url,safe", [
+    ("https://agent.example/keys", True),
+    ("https://8.8.8.8/keys", True),
+    ("https://[2001:4860:4860::8888]/keys", True),
+    ("http://agent.example/keys", False),
+    ("ftp://agent.example/keys", False),
+    ("https://user@agent.example/keys", False),
+    ("https://127.0.0.1/keys", False),
+    ("https://127.1/keys", False),
+    ("https://2130706433/keys", False),
+    ("https://0.0.0.0/keys", False),
+    ("https://10.1.2.3/keys", False),
+    ("https://172.16.0.1/keys", False),
+    ("https://172.31.255.255/keys", False),
+    ("https://172.32.0.1/keys", True),
+    ("https://192.168.1.1/keys", False),
+    ("https://169.254.169.254/keys", False),
+    ("https://100.64.0.1/keys", False),
+    ("https://100.128.0.1/keys", True),
+    ("https://[::1]/keys", False),
+    ("https://[::]/keys", False),
+    ("https://[fe80::1]/keys", False),
+    ("https://[fec0::1]/keys", False),
+    ("https://[fd00::1]/keys", False),
+    ("https://[::ffff:127.0.0.1]/keys", False),
+    ("https://[::ffff:8.8.8.8]/keys", True),
+    ("not a url", False),
+    (None, False),
+])
+def test_address_is_fetched_only_when_public_and_over_https(url, safe):
+    assert is_safe_url(url) is safe
+    http = StubHttpClient()
+    if url is not None:
+        http.add_directory(url, directory_json(ED25519_TEST_KEY),
+                           media_type=JSON_MEDIA_TYPE)
+        entry = _fetch(http, url=url, agent_type=AGENT_TYPE_JWKS_URI)
+        assert entry.success is safe
+        assert (http.call_count == 1) is safe
+
+
+def test_max_age_is_read_from_cache_control():
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY),
+        headers={"Cache-Control": "public, max-age=600"})
+    assert _fetch(http).max_age == 600
+
+
+def test_network_failure_is_a_failed_entry():
+    http = StubHttpClient().add(
+        AGENT_DIRECTORY_URL, Route(error=OSError("connection refused")))
+    entry = _fetch(http)
+    assert not entry.success
+    assert "connection refused" in entry.failure_reason
+
+
+def _signed_directory_route(body, tag="http-message-signatures-directory",
+                            digest_body=None, drop_signature=False):
+    digest = base64.b64encode(hashlib.sha256(
+        (digest_body or body).encode("utf-8")).digest()).decode()
+    content_digest = "sha-256=:" + digest + ":"
+    params = ('("@authority";req "content-digest");created=1735689600'
+              ';keyid="' + ED25519_THUMBPRINT + '";alg="ed25519"'
+              ';tag="' + tag + '"')
+    base = ('"@authority";req: signature-agent.test\n'
+            '"content-digest": ' + content_digest + "\n"
+            '"@signature-params": ' + params)
+    signature = base64.b64encode(
+        sign_bytes(ED25519_TEST_KEY, base.encode("ascii"))).decode()
+    headers = {"Content-Digest": content_digest,
+               "Signature-Input": "sig1=" + params}
+    if not drop_signature:
+        headers["Signature"] = "sig1=:" + signature + ":"
+    return Route(body, headers=headers)
+
+
+def test_signed_directory_response_is_accepted():
+    body = directory_json(ED25519_TEST_KEY)
+    http = StubHttpClient().add(
+        AGENT_DIRECTORY_URL, _signed_directory_route(body))
+    assert _fetch(http).success
+
+
+def test_directory_body_that_does_not_match_its_digest_is_refused():
+    body = directory_json(ED25519_TEST_KEY)
+    http = StubHttpClient().add(
+        AGENT_DIRECTORY_URL,
+        _signed_directory_route(body.replace('{"keys"', '{ "keys"'),
+                                digest_body=body))
+    assert not _fetch(http).success
+
+
+def test_directory_response_signature_that_does_not_check_out_is_refused():
+    body = directory_json(ED25519_TEST_KEY)
+    route = _signed_directory_route(body)
+    route.headers["Signature"] = "sig1=:" + base64.b64encode(
+        bytes(64)).decode() + ":"
+    http = StubHttpClient().add(AGENT_DIRECTORY_URL, route)
+    assert not _fetch(http).success
+
+
+def test_directory_response_with_half_its_signature_is_refused():
+    body = directory_json(ED25519_TEST_KEY)
+    http = StubHttpClient().add(
+        AGENT_DIRECTORY_URL,
+        _signed_directory_route(body, drop_signature=True))
+    assert not _fetch(http).success
+
+
+def test_directory_response_signed_for_another_purpose_is_read():
+    body = directory_json(ED25519_TEST_KEY)
+    route = _signed_directory_route(body, tag="other")
+    route.headers["Signature"] = "sig1=:" + base64.b64encode(
+        bytes(64)).decode() + ":"
+    http = StubHttpClient().add(AGENT_DIRECTORY_URL, route)
+    assert _fetch(http).success
+
+
+CARD_URL = "https://signature-agent.test/card"
+JWKS_URL = "https://signature-agent.test/jwks.json"
+
+
+def _card(**members):
+    card = {"client_id": CARD_URL, "client_name": "Test Agent",
+            "web_bot_auth": {"rfc9309-product-token": "TestBot",
+                             "purpose": "testing"}}
+    card.update(members)
+    return json.dumps(card)
+
+
+def test_card_carrying_its_keys_is_read():
+    http = StubHttpClient().add_directory(
+        CARD_URL,
+        _card(jwks=json.loads(directory_json(ED25519_TEST_KEY))),
+        media_type=JSON_MEDIA_TYPE)
+    entry = _fetch(http, url=CARD_URL, agent_type=AGENT_TYPE_CIMD)
+    assert entry.success
+    assert entry.card.client_name == "Test Agent"
+    assert entry.card.product_token == "TestBot"
+    assert entry.card.purpose == "testing"
+    assert entry.directory.find_key(ED25519_THUMBPRINT) is not None
+
+
+def test_card_naming_its_keys_is_followed():
+    http = StubHttpClient()
+    http.add_directory(CARD_URL, _card(jwks_uri=JWKS_URL),
+                       media_type=JSON_MEDIA_TYPE)
+    http.add_directory(JWKS_URL, directory_json(ED25519_TEST_KEY),
+                       media_type=JSON_MEDIA_TYPE)
+    entry = _fetch(http, url=CARD_URL, agent_type=AGENT_TYPE_CIMD)
+    assert entry.success
+    assert entry.card.client_id == CARD_URL
+    assert http.requested == [CARD_URL, JWKS_URL]
+
+
+@pytest.mark.parametrize("card", [
+    _card(client_id="https://other.test/card", jwks_uri=JWKS_URL),
+    _card(jwks_uri=JWKS_URL,
+          jwks=json.loads(directory_json(ED25519_TEST_KEY))),
+    _card(jwks_uri="https://127.0.0.1/jwks.json"),
+    _card(),
+    "[]",
+])
+def test_card_that_cannot_be_used_gives_a_failed_entry(card):
+    http = StubHttpClient()
+    http.add_directory(CARD_URL, card, media_type=JSON_MEDIA_TYPE)
+    http.add_directory(JWKS_URL, directory_json(ED25519_TEST_KEY),
+                       media_type=JSON_MEDIA_TYPE)
+    http.add_directory("https://127.0.0.1/jwks.json",
+                       directory_json(ED25519_TEST_KEY),
+                       media_type=JSON_MEDIA_TYPE)
+    assert not _fetch(http, url=CARD_URL, agent_type=AGENT_TYPE_CIMD).success
+
+
+def test_inline_directory_is_read_without_a_fetch():
+    entries = parse_signature_agent(
+        'a="data:application/http-message-signatures-directory+json;base64,'
+        + base64.b64encode(directory_json(ED25519_TEST_KEY).encode()).decode()
+        + '"', False)
+    http = StubHttpClient()
+    entry = _fetcher(http).read_inline(entries[0].value,
+                                       entries[0].inline_directory)
+    assert entry.success
+    assert http.call_count == 0
+    assert not _fetcher(http).read_inline("x", b"\xff{").success
+
+
+# The cache.
+
+AGENT = parse_signature_agent('a="https://signature-agent.test"', False)[0]
+
+
+def _cache(http, clock, wait=WAIT_SECONDS, size=10, concurrency=4,
+           timer=None):
+    timer = timer or ManualTimer()
+    return DirectoryCache(
+        _fetcher(http, clock, timer=timer), clock, size, LIFETIME_SECONDS,
+        NEGATIVE_LIFETIME_SECONDS, wait, FETCH_TIMEOUT_SECONDS, concurrency,
+        timer)
+
+
+def _directory_http(*keys, timer=None):
+    return StubHttpClient(timer).add_directory(
+        AGENT_DIRECTORY_URL, directory_json(*(keys or (ED25519_TEST_KEY,))))
+
+
+def _agent(name):
+    return parse_signature_agent('a="https://' + name + '.test"', False)[0]
+
+
+def _url(name):
+    return "https://" + name + ".test/.well-known/" \
+        "http-message-signatures-directory"
+
+
+def test_held_fetch_reads_timeout_after_the_budget_and_is_finished_later():
+    timer = ManualTimer()
+    http = _directory_http(timer=timer)
+    http.hold()
+    cache = _cache(http, Clock(NOW_SECONDS), wait=SHORT_WAIT_SECONDS,
+                   timer=timer)
+    pending, entry = cache.lookup(AGENT)
+    assert pending and entry is None
+    # The request waited out its budget and no longer.
+    assert timer.now == SHORT_WAIT_SECONDS
+    http.release()
+    pending, entry = cache.lookup(AGENT)
+    assert not pending and entry.success
+    assert cache.fetch_count == 1
+
+
+def test_many_requests_at_once_for_one_origin_cause_one_fetch():
+    http = _directory_http()
+    http.hold()
+    timer = ManualTimer()
+    cache = _cache(http, Clock(NOW_SECONDS), timer=timer)
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(
+        cache.lookup(AGENT))) for _ in range(20)]
+    for thread in threads:
+        thread.start()
+    assert wait_until(lambda: timer.waiting == 20)
+    http.release()
+    for thread in threads:
+        thread.join()
+    assert all(entry.success for _, entry in results)
+    assert cache.fetch_count == 1
+    assert http.call_count == 1
+
+
+def test_failed_fetch_is_remembered_for_the_negative_lifetime():
+    clock = Clock(NOW_SECONDS)
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, "", status=500)
+    cache = _cache(http, clock)
+    assert not cache.lookup(AGENT)[1].success
+    clock.now += NEGATIVE_LIFETIME_SECONDS - 1
+    assert not cache.lookup(AGENT)[1].success
+    assert http.call_count == 1
+    http.add_directory(AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY))
+    clock.now += 2
+    assert cache.lookup(AGENT)[1].success
+    assert http.call_count == 2
+
+
+def test_stale_directory_is_refreshed_and_answered_from_the_copy_held():
+    clock = Clock(NOW_SECONDS)
+    http = _directory_http()
+    cache = _cache(http, clock)
+    first = cache.lookup(AGENT)[1]
+    clock.now += LIFETIME_SECONDS + 1
+    http.hold()
+    pending, entry = cache.lookup(AGENT)
+    assert not pending and entry is first
+    assert cache.fetch_count == 2
+    http.release()
+    assert wait_until(lambda: cache.lookup(AGENT)[1] is not first)
+    assert cache.lookup(AGENT)[1].success
+
+
+def test_refresh_that_fails_keeps_the_keys_already_held():
+    clock = Clock(NOW_SECONDS)
+    http = _directory_http()
+    cache = _cache(http, clock)
+    first = cache.lookup(AGENT)[1]
+    http.add_directory(AGENT_DIRECTORY_URL, "", status=500)
+    clock.now += LIFETIME_SECONDS + 1
+    http.hold()
+    assert cache.lookup(AGENT)[1] is first
+    http.release()
+    # The failed refresh has landed once a lookup starts no other fetch.
+    assert wait_until(lambda: cache.lookup(AGENT)[1] is first and
+                      http.call_count == 2 and http.running == 0)
+    assert cache.lookup(AGENT)[1] is first
+    assert http.call_count == 2
+    # Twice the lifetime after it was fetched, the copy held is too old.
+    clock.now = NOW_SECONDS + 2 * LIFETIME_SECONDS + 1
+    entry = cache.lookup(AGENT)[1]
+    assert entry is not first
+
+
+def test_refresh_that_drops_the_key_is_what_is_answered():
+    clock = Clock(NOW_SECONDS)
+    http = _directory_http()
+    cache = _cache(http, clock)
+    cache.lookup(AGENT)
+    http.add_directory(AGENT_DIRECTORY_URL, json.dumps({"keys": [
+        {"kty": "OKP", "crv": "Ed25519", "x": OTHER_KEY_X}]}))
+    clock.now += LIFETIME_SECONDS + 1
+    cache.lookup(AGENT)
+    assert wait_until(lambda: cache.lookup(AGENT)[1].directory.find_key(
+        ED25519_THUMBPRINT) is None)
+
+
+def test_max_age_shorter_than_the_lifetime_is_kept_to():
+    clock = Clock(NOW_SECONDS)
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY),
+        headers={"Cache-Control": "max-age=60"})
+    cache = _cache(http, clock)
+    cache.lookup(AGENT)
+    clock.now += 59
+    cache.lookup(AGENT)
+    assert http.call_count == 1
+    clock.now += 2
+    cache.lookup(AGENT)
+    assert cache.fetch_count == 2
+    assert wait_until(lambda: http.call_count == 2)
+
+
+def test_least_recently_used_origin_is_fetched_again():
+    http = StubHttpClient()
+    agents = []
+    for name in ("a", "b", "c"):
+        http.add_directory(_url(name), directory_json(ED25519_TEST_KEY))
+        agents.append(_agent(name))
+    cache = _cache(http, Clock(NOW_SECONDS), size=2)
+    cache.lookup(agents[0])
+    cache.lookup(agents[1])
+    cache.lookup(agents[0])
+    cache.lookup(agents[2])
+    assert cache.fetch_count == 3
+    cache.lookup(agents[0])
+    assert cache.fetch_count == 3
+    cache.lookup(agents[1])
+    assert cache.fetch_count == 4
+
+
+def test_request_already_abandoned_starts_no_fetch():
+    http = _directory_http()
+    cache = _cache(http, Clock(NOW_SECONDS))
+    stop = threading.Event()
+    stop.set()
+    pending, entry = cache.lookup(AGENT, stop)
+    assert pending and entry is None
+    assert cache.fetch_count == 0
+    assert http.call_count == 0
+
+
+def test_request_abandoned_while_waiting_comes_back_before_its_budget():
+    http = _directory_http()
+    http.hold()
+    timer = ManualTimer()
+    cache = _cache(http, Clock(NOW_SECONDS), wait=WAIT_SECONDS, timer=timer)
+    stop = threading.Event()
+    answers = []
+    waiter = threading.Thread(
+        target=lambda: answers.append(cache.lookup(AGENT, stop)))
+    waiter.start()
+    assert wait_until(lambda: timer.waiting == 1)
+    stop.set()
+    waiter.join()
+    http.release()
+    assert answers[0] == (True, None)
+    # No time passed, so the request did not sit out its budget.
+    assert timer.now == 0
+
+
+def test_failure_under_one_type_does_not_answer_another():
+    http = StubHttpClient().add_directory(
+        JWKS_URL, directory_json(ED25519_TEST_KEY),
+        media_type=JSON_MEDIA_TYPE)
+    as_directory = parse_signature_agent(
+        'a="' + JWKS_URL + '";type="jwks_uri"', False)[0]
+    as_card = parse_signature_agent(
+        'a="' + JWKS_URL + '";type="cimd"', False)[0]
+    cache = _cache(http, Clock(NOW_SECONDS))
+    assert not cache.lookup(as_card)[1].success
+    assert cache.lookup(as_directory)[1].success
+
+
+def test_fetch_that_raises_answers_as_a_failure():
+    http = StubHttpClient().add(
+        AGENT_DIRECTORY_URL, Route(error=RuntimeError("unexpected")))
+    cache = _cache(http, Clock(NOW_SECONDS))
+    pending, entry = cache.lookup(AGENT)
+    assert not pending
+    assert not entry.success
+
+
+# The time limit on a fetch, and the number run at once.
+
+def test_a_fetch_that_trickles_is_stopped_at_its_time_limit():
+    timer = ManualTimer()
+    http = StubHttpClient(timer).add(
+        AGENT_DIRECTORY_URL,
+        Route(directory_json(ED25519_TEST_KEY), declare_length=False,
+              trickle=True))
+    cache = _cache(http, Clock(NOW_SECONDS), wait=TRICKLE_WAIT_SECONDS,
+                   timer=timer)
+    timer.expire_next_wait()
+    assert cache.lookup(AGENT) == (True, None)
+    assert timer.now == TRICKLE_WAIT_SECONDS
+    assert wait_until(lambda: http.bytes_pulled == 1)
+    timer.advance(FETCH_TIMEOUT_SECONDS - 2 * TRICKLE_WAIT_SECONDS)
+    assert http.closed == 0
+    timer.advance(TRICKLE_WAIT_SECONDS)
+    pending, entry = cache.lookup(AGENT)
+    assert not pending
+    assert not entry.success
+    assert entry.failure_reason == TIMED_OUT
+    # The response it was reading is closed, and the fetch ends.
+    assert http.closed == 1
+    assert wait_until(lambda: http.running == 0)
+    assert cache.fetch_count == 1
+
+
+def test_a_stopped_fetch_is_remembered_for_the_negative_lifetime():
+    timer = ManualTimer()
+    clock = Clock(NOW_SECONDS)
+    route = Route(directory_json(ED25519_TEST_KEY), held=True)
+    http = StubHttpClient().add(AGENT_DIRECTORY_URL, route)
+    cache = _cache(http, clock, wait=0, timer=timer)
+    cache.lookup(AGENT)
+    timer.advance(FETCH_TIMEOUT_SECONDS)
+    assert cache.lookup(AGENT)[1].failure_reason == TIMED_OUT
+    route.release()
+    assert wait_until(lambda: http.running == 0)
+    # The fetch finished after its limit, which changes nothing.
+    assert cache.lookup(AGENT)[1].failure_reason == TIMED_OUT
+    clock.now += NEGATIVE_LIFETIME_SECONDS
+    cache.lookup(AGENT)
+    assert cache.fetch_count == 2
+
+
+def test_no_more_fetches_run_at_once_than_the_concurrency():
+    timer = ManualTimer()
+    http = StubHttpClient()
+    routes = {}
+    for name in "abc":
+        routes[name] = Route(directory_json(ED25519_TEST_KEY), held=True)
+        http.add(_url(name), routes[name])
+    cache = _cache(http, Clock(NOW_SECONDS), wait=0, concurrency=2,
+                   timer=timer)
+    for name in "abc":
+        assert cache.lookup(_agent(name)) == (True, None)
+    assert wait_until(lambda: http.call_count == 2)
+    assert sorted(http.requested) == [_url("a"), _url("b")]
+    # The third waits for a thread, and runs once one is free.
+    routes["a"].release()
+    assert wait_until(lambda: http.call_count == 3)
+    assert http.most_running == 2
+    routes["b"].release()
+    routes["c"].release()
+    assert wait_until(lambda: http.running == 0)
+    assert all(cache.lookup(_agent(name))[1].success for name in "abc")
+
+
+def test_a_fetch_waiting_for_a_thread_is_stopped_at_its_time_limit():
+    timer = ManualTimer()
+    http = StubHttpClient()
+    held = Route(directory_json(ED25519_TEST_KEY), held=True)
+    http.add(_url("a"), held)
+    http.add_directory(_url("b"), directory_json(ED25519_TEST_KEY))
+    cache = _cache(http, Clock(NOW_SECONDS), wait=0, concurrency=1,
+                   timer=timer)
+    cache.lookup(_agent("a"))
+    cache.lookup(_agent("b"))
+    timer.advance(FETCH_TIMEOUT_SECONDS)
+    assert cache.lookup(_agent("b"))[1].failure_reason == TIMED_OUT
+    held.release()
+    assert wait_until(lambda: http.running == 0)
+    # The fetch stopped while it waited is never sent.
+    assert http.requested == [_url("a")]
+
+
+# The default client stops a request at its time limit, wherever it is.
+
+class _Server:
+
+    """A server on the loopback address that sends what a test gives it,
+    then holds the connection open."""
+
+    def __init__(self, response):
+        self._listener = socket.socket()
+        self._listener.bind(("127.0.0.1", 0))
+        self._listener.listen(1)
+        self.url = "http://127.0.0.1:%d/keys" % \
+            self._listener.getsockname()[1]
+        self._response = response
+        self.sent = threading.Event()
+        self._connection = None
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        self._connection, _ = self._listener.accept()
+        self._connection.recv(65536)
+        self._connection.sendall(self._response)
+        self.sent.set()
+
+    def close(self):
+        if self._connection is not None:
+            self._connection.close()
+        self._listener.close()
+
+
+@pytest.mark.parametrize("response, reading", [
+    pytest.param(b"", "headers", id="no-headers"),
+    pytest.param(b"HTTP/1.1 200 OK\r\nContent-Type: text", "headers",
+                 id="part-of-the-headers"),
+    pytest.param(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{",
+                 "body", id="part-of-the-body"),
+])
+def test_the_default_client_stops_a_request_at_its_time_limit(
+        response, reading):
+    server = _Server(response)
+    timer = ManualTimer()
+    outcome = []
+
+    def fetch():
+        try:
+            answer = UrllibHttpClient(timer).get(
+                server.url, {}, CLIENT_TIMEOUT_SECONDS)
+            outcome.append(("headers read", b"".join(answer.chunks)))
+            answer.close()
+        except Exception as error:  # noqa: B902
+            outcome.append(("raised", type(error).__name__))
+
+    reader = threading.Thread(target=fetch, daemon=True)
+    reader.start()
+    try:
+        assert server.sent.wait(30)
+        assert not outcome
+        timer.advance(CLIENT_TIMEOUT_SECONDS)
+        reader.join(30)
+        assert not reader.is_alive()
+        # The request ended at the limit, with no more than it was sent.
+        if reading == "headers":
+            assert outcome[0][0] == "raised" or \
+                outcome[0] == ("headers read", b"")
+        else:
+            assert outcome[0] in (("headers read", b"{"),
+                                  ("raised", "IncompleteRead"))
+    finally:
+        server.close()
+
+
+# The cache and the default client together, as the element runs them. Both
+# stop a fetch at the same moment, and neither may hold up the timer.
+
+# A key set's headers and the first byte of its body, after which the
+# server sends nothing more, so a read of the body waits.
+STALLED_BODY = (b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                b"Content-Length: 100\r\n\r\n{")
+# A limit short enough that a test with the real timer ends at once.
+SHORT_FETCH_TIMEOUT_SECONDS = 0.2
+
+
+def _reading_bodies():
+    """The number of threads waiting inside a read of a body."""
+    count = 0
+    for frame in sys._current_frames().values():
+        names = set()
+        while frame is not None:
+            names.add(frame.f_code.co_name)
+            frame = frame.f_back
+        if "_read_body" in names and "readinto" in names:
+            count += 1
+    return count
+
+
+def _stalled_fetches(monkeypatch, timer, fetch_timeout, count):
+    # The loopback address is refused in use, and allowed here so the
+    # server can be reached.
+    monkeypatch.setattr(directory, "is_safe_url", lambda url: True)
+    servers = [_Server(STALLED_BODY) for _ in range(count)]
+    clock = Clock(NOW_SECONDS)
+    cache = DirectoryCache(
+        DirectoryFetcher(UrllibHttpClient(timer), clock,
+                         DEFAULT_MAX_RESPONSE_BYTES, timer=timer),
+        clock, 10, LIFETIME_SECONDS, NEGATIVE_LIFETIME_SECONDS, 0,
+        fetch_timeout, count, timer)
+    agents = [SignatureAgentEntry("a", server.url, AGENT_TYPE_JWKS_URI,
+                                  server.url, None) for server in servers]
+    return servers, cache, agents
+
+
+def _failure_reason(cache, agent):
+    pending, entry = cache.lookup(agent)
+    return None if pending else entry.failure_reason
+
+
+def test_the_cache_and_the_default_client_stop_a_fetch_together(
+        monkeypatch):
+    # A limit only the hand-moved timer reaches, so no read of a socket
+    # times out first.
+    timer = ManualTimer()
+    servers, cache, agents = _stalled_fetches(
+        monkeypatch, timer, CLIENT_TIMEOUT_SECONDS, 2)
+    try:
+        for agent in agents:
+            assert cache.lookup(agent) == (True, None)
+        assert wait_until(lambda: _reading_bodies() == 2)
+        # Each fetch's two limits fall due at once, the cache's first. The
+        # timer runs them all and is not held up by a read.
+        advancing = threading.Thread(
+            target=timer.advance, args=(CLIENT_TIMEOUT_SECONDS,),
+            daemon=True)
+        advancing.start()
+        advancing.join(HOLD_LIMIT_SECONDS)
+        assert not advancing.is_alive()
+        for agent in agents:
+            assert _failure_reason(cache, agent) == TIMED_OUT
+        # The fetch threads see the shut connections and end.
+        assert wait_until(lambda: _reading_bodies() == 0)
+    finally:
+        for server in servers:
+            server.close()
+
+
+def test_the_real_timer_stops_one_stalled_fetch_after_another(monkeypatch):
+    timer = SystemTimer()
+    servers, cache, agents = _stalled_fetches(
+        monkeypatch, timer, SHORT_FETCH_TIMEOUT_SECONDS, 3)
+    try:
+        for agent in agents:
+            cache.lookup(agent)
+            # Each limit fires, so the one before it held nothing up.
+            assert wait_until(
+                lambda: _failure_reason(cache, agent) == TIMED_OUT)
+        assert wait_until(lambda: _reading_bodies() == 0)
+    finally:
+        for server in servers:
+            server.close()
+
+
+class _ClientWithoutAbort:
+
+    """A client whose response gives no abort, and whose close waits until
+    the test lets it finish, as a close that waits for a read does."""
+
+    def __init__(self):
+        self.closing = threading.Event()
+        self.close_may_finish = threading.Event()
+
+    def get(self, url, headers, timeout_seconds):
+        def close():
+            self.closing.set()
+            # Longer than the test waits for anything, so a close run by
+            # the timer would hold the timer past every check.
+            self.close_may_finish.wait(2 * HOLD_LIMIT_SECONDS)
+
+        def chunks():
+            yield b"{"
+            self.close_may_finish.wait(HOLD_LIMIT_SECONDS)
+            raise ConnectionError("the response was closed")
+
+        return HttpResponse(200, url, {"content-type": JSON_MEDIA_TYPE},
+                            None, chunks(), close)
+
+
+def test_a_close_that_waits_holds_up_no_time_limit():
+    timer = ManualTimer()
+    client = _ClientWithoutAbort()
+    cache = _cache(client, Clock(NOW_SECONDS), wait=0, timer=timer)
+    agent = parse_signature_agent(
+        'a="' + JWKS_URL + '";type="jwks_uri"', False)[0]
+    try:
+        cache.lookup(agent)
+        assert wait_until(lambda: http_reading(cache))
+        advancing = threading.Thread(
+            target=timer.advance, args=(FETCH_TIMEOUT_SECONDS,), daemon=True)
+        advancing.start()
+        assert wait_until(lambda: not advancing.is_alive())
+        assert cache.lookup(agent)[1].failure_reason == TIMED_OUT
+        # The close runs, on a thread of its own.
+        assert client.closing.wait(HOLD_LIMIT_SECONDS)
+    finally:
+        client.close_may_finish.set()
+
+
+def http_reading(cache):
+    return cache.fetch_count == 1 and _reading_stub_bodies() == 1
+
+
+def _reading_stub_bodies():
+    count = 0
+    for frame in sys._current_frames().values():
+        names = set()
+        while frame is not None:
+            names.add(frame.f_code.co_name)
+            frame = frame.f_back
+        if "_read_body" in names and "chunks" in names:
+            count += 1
+    return count
+
+
+class _TimerThatCannotStart(ManualTimer):
+
+    def call_later(self, seconds, callback):
+        raise RuntimeError("can't start new thread")
+
+
+def test_a_timer_that_cannot_start_gives_a_failure_not_an_exception():
+    http = _directory_http()
+    cache = _cache(http, Clock(NOW_SECONDS), timer=_TimerThatCannotStart())
+    pending, entry = cache.lookup(AGENT)
+    assert not pending
+    assert entry.failure_reason == "can't start new thread"
+    assert http.call_count == 0
+
+
+# The default client's limit covers finding the host's addresses and every
+# attempt to connect to one of them.
+
+class _Unanswering:
+
+    """A listener on the loopback address whose queue of connections is
+    full, so a further attempt to connect to it waits for an answer that
+    does not come."""
+
+    def __init__(self):
+        self.listener = socket.socket()
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen(0)
+        self.port = self.listener.getsockname()[1]
+        self._fillers = []
+        for _ in range(QUEUE_FILLERS):
+            filler = socket.socket()
+            filler.setblocking(False)
+            filler.connect_ex(("127.0.0.1", self.port))
+            self._fillers.append(filler)
+
+    def close(self):
+        for filler in self._fillers:
+            filler.close()
+        self.listener.close()
+
+
+# Enough connections to fill a listener's queue of one.
+QUEUE_FILLERS = 4
+# The addresses an unanswering host resolves to.
+UNANSWERING_ADDRESSES = 3
+
+
+def _resolving_to(monkeypatch, port, count, called, release=None):
+    def getaddrinfo(host, *args, **kwargs):
+        called.set()
+        if release is not None:
+            release.wait(2 * HOLD_LIMIT_SECONDS)
+        return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "",
+                 ("127.0.0.1", port))] * count
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+
+def _fetch_in_thread(timer, url):
+    outcome = []
+
+    def fetch():
+        try:
+            UrllibHttpClient(timer).get(url, {}, CLIENT_TIMEOUT_SECONDS)
+            outcome.append("answered")
+        except Exception as error:  # noqa: B902
+            outcome.append(type(error).__name__)
+
+    reader = threading.Thread(target=fetch, daemon=True)
+    reader.start()
+    return reader, outcome
+
+
+def test_the_default_client_stops_connecting_to_unanswering_addresses(
+        monkeypatch):
+    unanswering = _Unanswering()
+    called = threading.Event()
+    _resolving_to(monkeypatch, unanswering.port, UNANSWERING_ADDRESSES,
+                  called)
+    timer = ManualTimer()
+    try:
+        reader, outcome = _fetch_in_thread(
+            timer, "http://agent.test:%d/keys" % unanswering.port)
+        assert called.wait(HOLD_LIMIT_SECONDS)
+        assert wait_until(lambda: _connecting() == 1)
+        assert not outcome
+        timer.advance(CLIENT_TIMEOUT_SECONDS)
+        reader.join(HOLD_LIMIT_SECONDS)
+        assert not reader.is_alive()
+        assert outcome and outcome[0] != "answered"
+    finally:
+        unanswering.close()
+
+
+def test_the_default_client_stops_while_the_host_is_being_resolved(
+        monkeypatch):
+    called = threading.Event()
+    release = threading.Event()
+    _resolving_to(monkeypatch, 9, 1, called, release)
+    timer = ManualTimer()
+    try:
+        reader, outcome = _fetch_in_thread(timer, "http://agent.test/keys")
+        assert called.wait(HOLD_LIMIT_SECONDS)
+        timer.advance(CLIENT_TIMEOUT_SECONDS)
+        reader.join(HOLD_LIMIT_SECONDS)
+        assert not reader.is_alive()
+        assert outcome and outcome[0] != "answered"
+    finally:
+        release.set()
+
+
+def _connecting():
+    """The number of threads waiting to connect."""
+    count = 0
+    for frame in sys._current_frames().values():
+        names = set()
+        while frame is not None:
+            names.add(frame.f_code.co_name)
+            frame = frame.f_back
+        if "create_connection" in names or "_connect_one" in names:
+            count += 1
+    return count
+
+
+def test_the_default_client_tries_the_next_address_when_one_refuses(
+        monkeypatch):
+    refused = socket.socket()
+    refused.bind(("127.0.0.1", 0))
+    refused_port = refused.getsockname()[1]
+    # Closed without listening, so a connection to it is refused at once.
+    refused.close()
+    server = _Server(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+    port = int(server.url.split(":")[2].split("/")[0])
+
+    def getaddrinfo(host, *args, **kwargs):
+        return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "",
+                 ("127.0.0.1", refused_port)),
+                (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "",
+                 ("127.0.0.1", port))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    try:
+        # The timer is moved by hand, so the time left never runs out here.
+        # The test ends only if the client moves on from the refused address.
+        answer = UrllibHttpClient(ManualTimer()).get(
+            "http://agent.test:%d/keys" % port, {}, HOLD_LIMIT_SECONDS)
+        assert answer.status == 200
+        assert b"".join(answer.chunks) == b"{}"
+        answer.close()
+    finally:
+        server.close()
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
+def test_a_child_process_fetches_though_its_parent_was_fetching():
+    timer = ManualTimer()
+    http = StubHttpClient()
+    held = Route(directory_json(ED25519_TEST_KEY), held=True)
+    http.add(_url("a"), held)
+    http.add_directory(_url("b"), directory_json(ED25519_TEST_KEY))
+    cache = _cache(http, Clock(NOW_SECONDS), wait=0, concurrency=1,
+                   timer=timer)
+    cache.lookup(_agent("a"))
+    assert wait_until(lambda: http.running == 1)
+    reader, writer = os.pipe()
+    with warnings.catch_warnings():
+        # Forking while threads run is the case this test is about.
+        warnings.simplefilter("ignore", DeprecationWarning)
+        child = os.fork()
+    if child == 0:
+        # The child has no thread running agent a's fetch, so it must start
+        # its own fetches rather than wait for that one.
+        os.close(reader)
+        found = wait_until(lambda: cache.lookup(_agent("b"))[1] is not None
+                           and cache.lookup(_agent("b"))[1].success)
+        os.write(writer, b"1" if found else b"0")
+        os._exit(0)
+    os.close(writer)
+    try:
+        answer = os.read(reader, 1)
+        os.waitpid(child, 0)
+    finally:
+        os.close(reader)
+        held.release()
+    assert answer == b"1"
+
+
+def test_a_fetch_that_finishes_before_its_limit_is_not_reported_stopped(
+        monkeypatch):
+    timer = ManualTimer()
+    http = _directory_http()
+    cache = _cache(http, Clock(NOW_SECONDS), timer=timer)
+    stopped = []
+    monkeypatch.setattr(cache._fetcher, "timed_out",
+                        lambda url: stopped.append(url))
+    assert cache.lookup(AGENT)[1].success
+    timer.advance(FETCH_TIMEOUT_SECONDS)
+    assert stopped == []
+    assert cache.lookup(AGENT)[1].success
+
+
+
+def _answering_server():
+    server = _Server(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+    return server, int(server.url.split(":")[2].split("/")[0])
+
+
+# More descriptors than select.select can wait on.
+MANY_DESCRIPTORS = 1100
+
+
+def test_the_default_client_fetches_in_a_process_with_many_descriptors():
+    resource = pytest.importorskip("resource")
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    needed = MANY_DESCRIPTORS + 256
+    raised = False
+    if soft != resource.RLIM_INFINITY and soft < needed:
+        if hard != resource.RLIM_INFINITY and hard < needed:
+            pytest.skip("the open file limit is below %d" % needed)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (needed, hard))
+        raised = True
+    held = []
+    server = None
+    try:
+        for _ in range(MANY_DESCRIPTORS):
+            held.append(os.open(os.devnull, os.O_RDONLY))
+        server, port = _answering_server()
+        answer = UrllibHttpClient(ManualTimer()).get(
+            "http://127.0.0.1:%d/keys" % port, {}, HOLD_LIMIT_SECONDS)
+        assert answer.status == 200
+        assert b"".join(answer.chunks) == b"{}"
+        answer.close()
+    finally:
+        if server is not None:
+            server.close()
+        for descriptor in held:
+            os.close(descriptor)
+        if raised:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+# An address family number no operating system has.
+UNKNOWN_FAMILY = 255
+
+
+def test_an_address_of_a_family_the_host_cannot_open_is_passed_over(
+        monkeypatch):
+    server, port = _answering_server()
+
+    def getaddrinfo(host, *args, **kwargs):
+        # No such address family, so a socket of it cannot be made.
+        return [(UNKNOWN_FAMILY, socket.SOCK_STREAM, 0, "", ("x", port)),
+                (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "",
+                 ("127.0.0.1", port))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    try:
+        answer = UrllibHttpClient(ManualTimer()).get(
+            "http://agent.test:%d/keys" % port, {}, HOLD_LIMIT_SECONDS)
+        assert answer.status == 200
+        answer.close()
+    finally:
+        server.close()
+
+
+class _FailingConnection:
+
+    """A socket whose connection fails after it has started, as the
+    operating system reports one connecting without blocking."""
+
+    def __init__(self):
+        self.closed = False
+
+    def setblocking(self, flag):
+        pass
+
+    def connect_ex(self, target):
+        return errno.EINPROGRESS
+
+    def getsockopt(self, level, option):
+        return errno.ECONNREFUSED
+
+    def fileno(self):
+        return 1000000
+
+
+class _SelectorReportingWrite:
+
+    """Reports the connecting socket ready to write, as the selector of each
+    platform does when a connection fails, Windows included, where the
+    failure arrives among the exceptional conditions and the standard
+    library's selector reports it as ready to write."""
+
+    selected = 0
+
+    def __init__(self):
+        self._keys = []
+
+    def register(self, fileobj, events, data=None):
+        key = selectors.SelectorKey(fileobj, 0, events, data)
+        self._keys.append(key)
+        return key
+
+    def select(self, timeout=None):
+        _SelectorReportingWrite.selected += 1
+        return [(key, selectors.EVENT_WRITE) for key in self._keys
+                if key.events & selectors.EVENT_WRITE]
+
+    def close(self):
+        pass
+
+
+def test_a_connection_that_fails_after_starting_is_given_up_at_once(
+        monkeypatch):
+    monkeypatch.setattr(directory.selectors, "DefaultSelector",
+                        _SelectorReportingWrite)
+    _SelectorReportingWrite.selected = 0
+    exchange = directory._Exchange(ManualTimer(), HOLD_LIMIT_SECONDS)
+    try:
+        with pytest.raises(OSError) as raised:
+            exchange._connect_one(_FailingConnection(), ("127.0.0.1", 1))
+        assert raised.value.errno == errno.ECONNREFUSED
+        assert _SelectorReportingWrite.selected == 1
+    finally:
+        exchange.finish()
+
+
+class _TimingOutConnection(_FailingConnection):
+
+    """A socket whose connection fails with the operating system's own
+    connect timeout, as a host that never answers gives after a time."""
+
+    def getsockopt(self, level, option):
+        return errno.ETIMEDOUT
+
+
+def test_a_connection_the_system_times_out_lets_the_next_address_be_tried(
+        monkeypatch):
+    monkeypatch.setattr(directory.selectors, "DefaultSelector",
+                        _SelectorReportingWrite)
+    exchange = directory._Exchange(ManualTimer(), HOLD_LIMIT_SECONDS)
+    try:
+        with pytest.raises(OSError) as raised:
+            exchange._connect_one(_TimingOutConnection(), ("127.0.0.1", 1))
+        assert raised.value.errno == errno.ETIMEDOUT
+        # TimeoutError ends the request, so this failure must not be one.
+        assert not isinstance(raised.value, TimeoutError)
+    finally:
+        exchange.finish()

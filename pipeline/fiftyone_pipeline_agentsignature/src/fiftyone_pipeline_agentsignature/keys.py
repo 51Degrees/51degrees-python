@@ -289,6 +289,62 @@ class KeyDirectory:
         return None
 
 
+class AgentCard:
+
+    """!
+    A signature agent card, which is the Client ID Metadata Document an agent
+    publishes about itself, with the keys it signs with.
+    """
+
+    def __init__(self, root, client_id, jwks_uri, jwks):
+        self.client_id = client_id
+        self.client_name = get_property_text(root, "client_name")
+        self.client_uri = get_string(root, "client_uri")
+        self.jwks_uri = jwks_uri
+        self.jwks = jwks
+        contacts = root.get("contacts")
+        self.contacts = [c for c in contacts if isinstance(c, str)] \
+            if isinstance(contacts, list) else None
+        web_bot_auth = root.get("web_bot_auth")
+        if not isinstance(web_bot_auth, dict):
+            web_bot_auth = {}
+        self.product_token = get_property_text(
+            web_bot_auth, "rfc9309-product-token")
+        self.purpose = get_property_text(web_bot_auth, "purpose")
+        self.trigger = get_string(web_bot_auth, "trigger")
+        self.expected_user_agent = get_string(
+            web_bot_auth, "expected-user-agent")
+
+    @staticmethod
+    def parse(text, card_url):
+        """!
+        Read a card fetched from card_url. The card's client_id must be the
+        address it was fetched from, and it may carry its keys inline or name
+        an address for them, but not both.
+
+        @rtype: AgentCard
+        @return: The card, or None when it cannot be read
+        """
+        root = parse_json(text)
+        if not isinstance(root, dict):
+            return None
+        client_id = get_string(root, "client_id")
+        if not client_id or client_id != card_url:
+            return None
+        jwks_uri = get_string(root, "jwks_uri")
+        jwks_object = root.get("jwks")
+        if not isinstance(jwks_object, dict):
+            jwks_object = None
+        if jwks_uri and jwks_object is not None:
+            return None
+        jwks = None
+        if jwks_object is not None:
+            jwks = KeyDirectory.parse(jwks_object)
+            if jwks is None:
+                return None
+        return AgentCard(root, client_id, jwks_uri, jwks)
+
+
 def canonical_json(key):
     """!
     The JSON RFC 7638 section 3 hashes for a key's thumbprint, holding the
