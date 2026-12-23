@@ -25,6 +25,14 @@ from fiftyone_pipeline_engines.datafile_update_service import DataFileUpdateServ
 
 import json
 
+# Logged once when an engine is given a cache that it does not use. This
+# takes the engine's data key as a format argument.
+CACHE_NOT_USED = (
+    "The cache of the engine with data key '{}' is not used, because "
+    "another element in the pipeline writes the engine's data, and the "
+    "pipeline specification says such an engine uses no cache.")
+
+
 class Engine(FlowElement):
 
     """!
@@ -49,7 +57,9 @@ class Engine(FlowElement):
     def set_cache(self, cache):
 
         """!
-        Add a cache to an engine
+        Add a cache to an engine. The cache is not used where another
+        element in the engine's pipeline names the engine's data key in its
+        shared_data_keys, because that element writes the engine's data.
         @type cashe: Cache
         @param cache: Cache with get and set methods
 
@@ -167,7 +177,7 @@ class Engine(FlowElement):
         
         """
 
-        if hasattr(self, "cache"):
+        if hasattr(self, "cache") and not self._is_written_by_others():
 
             if self.in_cache(flowdata):
                 return True
@@ -181,6 +191,29 @@ class Engine(FlowElement):
         else:
 
             self.process_internal(flowdata)
+
+    def _is_written_by_others(self):
+
+        """!
+        Whether another element in a pipeline of this engine shares the
+        engine's data, as its shared_data_keys say, logging once that the
+        cache is then not used.
+        """
+
+        key = str(self.datakey).lower()
+        for pipeline in self.pipelines:
+            for element in pipeline.flow_elements:
+                shared = getattr(element, "shared_data_keys", ()) or ()
+                if isinstance(shared, str):
+                    shared = (shared,)
+                if element is not self and \
+                        key in (str(k).lower() for k in shared):
+                    if not getattr(self, "_cache_not_used_logged", False):
+                        self._cache_not_used_logged = True
+                        self._log("warning", CACHE_NOT_USED.format(
+                            self.datakey))
+                    return True
+        return False
 
     def on_registration(self, pipeline):
 

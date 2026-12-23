@@ -29,11 +29,16 @@ have and one left out of its restricted properties.
 import unittest
 
 from fiftyone_pipeline_core.aspectproperty_value import AspectPropertyValue
+from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
+    BasicListEvidenceKeyFilter
 from fiftyone_pipeline_core.flowelement import FlowElement
+from fiftyone_pipeline_core.logger import Logger
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 
 from fiftyone_pipeline_engines.aspectdata_dictionary import \
     AspectDataDictionary
+from fiftyone_pipeline_engines.basic_dictionary_cache import \
+    BasicDictionaryCache
 from fiftyone_pipeline_engines.engine import Engine
 
 
@@ -104,6 +109,86 @@ class AspectDataSetValueTests(unittest.TestCase):
         self.assert_true_everywhere(data, "iscrawler")
         with self.assertRaises(Exception):
             data.get("other")
+
+
+class SignalledCrawlerElement(CrawlerElement):
+    """Sets IsCrawler only for a request whose evidence asks for it."""
+
+    def get_evidence_key_filter(self):
+        return BasicListEvidenceKeyFilter(["query.crawler"])
+
+    def process_internal(self, flowdata):
+        if flowdata.evidence.get("query.crawler"):
+            super(SignalledCrawlerElement, self).process_internal(flowdata)
+
+
+class Recorder(Logger):
+
+    def __init__(self):
+        super(Recorder, self).__init__(min_level="warning")
+        self.warnings = []
+
+    def log_internal(self, level, log):
+        if level == "warning":
+            self.warnings.append(log["message"])
+
+
+class CachedEngineTests(unittest.TestCase):
+    """An engine whose data another element writes uses no cache, as the
+    caching page of the pipeline specification says."""
+
+    def process(self, pipeline, crawler):
+        flowdata = pipeline.create_flowdata()
+        if crawler:
+            flowdata.evidence.add("query.crawler", "1")
+        flowdata.process()
+        return flowdata.device
+
+    def test_a_shared_engine_neither_reads_nor_writes_its_cache(self):
+        engine = DeviceEngine()
+        cache = BasicDictionaryCache()
+        engine.set_cache(cache)
+        logger = Recorder()
+        pipeline = PipelineBuilder({"add_javascript_builder": False,
+                                    "use_setheader_properties": False}) \
+            .add(engine).add(SignalledCrawlerElement()) \
+            .add_logger(logger).build()
+
+        first = self.process(pipeline, crawler=True)
+        second = self.process(pipeline, crawler=False)
+
+        self.assertTrue(first.iscrawler.value())
+        self.assertFalse(second.iscrawler.value())
+        self.assertIsNot(first, second)
+        self.assertEqual({}, cache.cache)
+        self.assertEqual(1, len(logger.warnings))
+        self.assertIn("'device'", logger.warnings[0])
+
+    def test_an_assigned_cache_is_not_used_either(self):
+        engine = DeviceEngine()
+        engine.cache = BasicDictionaryCache()
+        pipeline = PipelineBuilder({"add_javascript_builder": False,
+                                    "use_setheader_properties": False}) \
+            .add(engine).add(SignalledCrawlerElement()).build()
+
+        self.assertTrue(self.process(pipeline, crawler=True).iscrawler.value())
+        self.assertFalse(
+            self.process(pipeline, crawler=False).iscrawler.value())
+        self.assertEqual({}, engine.cache.cache)
+
+    def test_an_engine_no_other_element_writes_still_uses_its_cache(self):
+        engine = DeviceEngine()
+        cache = BasicDictionaryCache()
+        engine.set_cache(cache)
+        pipeline = PipelineBuilder({"add_javascript_builder": False,
+                                    "use_setheader_properties": False}) \
+            .add(engine).build()
+
+        first = self.process(pipeline, crawler=False)
+        second = self.process(pipeline, crawler=False)
+
+        self.assertIs(first, second)
+        self.assertEqual(1, len(cache.cache))
 
 
 if __name__ == "__main__":
