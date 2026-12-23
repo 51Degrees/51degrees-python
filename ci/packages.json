@@ -48,6 +48,14 @@
     "Publish": false
   },
   {
+    "Name": "fiftyone_pipeline_agentsignature",
+    "Product": "pipeline",
+    "Path": "pipeline/fiftyone_pipeline_agentsignature",
+    "Ignore": ["**/tox.ini"],
+    "DependsOn": [],
+    "Publish": false
+  },
+  {
     "Name": "fiftyone_pipeline_did",
     "Product": "pipeline",
     "Path": "pipeline/fiftyone_pipeline_did",
