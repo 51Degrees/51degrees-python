@@ -154,6 +154,26 @@ def _set_finished(element_data, finished):
         object.__setattr__(element_data, "_finished", finished)
 
 
+def _keys_written_by(flow_element):
+
+    # The data keys, in lower case, of the ElementData a FlowElement may
+    # write while it processes, being its own and those it shares.
+    keys = [str(flow_element.datakey).lower()]
+    shared = getattr(flow_element, "shared_data_keys", ()) or ()
+    if isinstance(shared, str):
+        shared = (shared,)
+    for key in shared:
+        key = str(key).lower()
+        if key not in keys:
+            keys.append(key)
+    return keys
+
+
+# What FlowData._writing holds while processing between FlowElements, when
+# no ElementData may be written.
+_NO_ELEMENT = object()
+
+
 # The attributes that hold what a FlowData has been given, each with what
 # it holds for the message when a finished FlowData is written.
 _GIVEN = {"data": "ElementData", "errors": "an error", "evidence": "Evidence"}
@@ -196,7 +216,20 @@ class FlowData:
     through the dicts data, errors and evidence.get_all() return. Only
     process() sets processed, and setting it back is not supported.
 
+    A FlowElement writes its own ElementData while it processes, and sets
+    values in ElementData it shares, as its shared_data_keys say, with
+    set_value.
+
     """
+
+    # The FlowElement now processing, _NO_ELEMENT between FlowElements, or
+    # None before processing, when the caller may set values. Class
+    # defaults, so a missing attribute is not read as a data key.
+    _writing = None
+    # The data keys _writing may write, and the head of the list when it
+    # started, so the ElementData it added itself can be found.
+    _writing_keys = ()
+    _first_added = None
 
     def __init__(self, pipeline):
 
@@ -270,12 +303,17 @@ class FlowData:
             flow_error = FlowError("global", e, traceback.format_exc())
             self.set_error(flow_error)
 
+        self._writing = _NO_ELEMENT
         for flow_element in self.pipeline.flow_elements:
             if self.stopped is not True:
-                key = str(flow_element.datakey).lower()
+                keys = _keys_written_by(flow_element)
                 # A FlowElement that shares data another added may write it
                 # again while it processes.
-                _set_finished(self.data.get(key), False)
+                for key in keys:
+                    _set_finished(self.data.get(key), False)
+                self._writing = flow_element
+                self._writing_keys = keys
+                self._first_added = self._head
                 # All errors are caught and stored in an errors array keyed by the
                 # flowElement that set the error
                 try:
@@ -284,7 +322,11 @@ class FlowData:
                     flow_error = FlowError(flow_element.datakey, sys.exc_info()[1], traceback.format_exc())
                     self.set_error(flow_error)
                 finally:
-                    _set_finished(self.data.get(key), True)
+                    self._writing = _NO_ELEMENT
+                    self._writing_keys = ()
+                    self._first_added = None
+                    for key in keys:
+                        _set_finished(self.data.get(key), True)
 
         # Data added before processing, or under another FlowElement's key,
         # is finished too.
@@ -351,6 +393,62 @@ class FlowData:
 
     def __exit__(self, exc_type, exc_value, exc_traceback):
         self.close()
+
+    def set_value(self, data_key, name, value):
+
+        """!
+        Set the property name in the ElementData under data_key to value,
+        for a FlowElement that shares that data, as its shared_data_keys
+        say, while it processes. A FlowElement may also set values in its
+        own data and in data it added itself while processing, and the
+        caller may before processing. Keys and names are compared without
+        regard to case.
+
+        @type data_key: str
+        @param data_key: the data key of the ElementData
+        @type name: str
+        @param name: the property name
+        @type value: mixed
+        @param value: the value, which the data's get then gives in place
+        of the one it would read
+        @rtype: bool
+        @return: True once the data holds the value, or False when there is
+        no ElementData under data_key, such as in a Pipeline with no element
+        that provides it, when nothing is set
+        @raise Exception: when the FlowElement now processing neither
+        provides nor shares the data, or once processing has finished
+
+        """
+
+        if self.processed:
+            raise Exception(Messages.FLOW_DATA_FINISHED.format("a value"))
+        key = data_key.lower()
+        node = _find(self._head, key)
+        if node is None:
+            return False
+        if not self._may_write(key):
+            raise Exception(Messages.ELEMENT_DATA_NOT_SHARED.format(data_key))
+        if not isinstance(node.element_data, ElementData):
+            return False
+        return node.element_data.set_value(name, value)
+
+    def _may_write(self, key):
+
+        # Whether the ElementData under the key, in lower case, may be
+        # written now.
+        writing = self._writing
+        if writing is None:
+            return True
+        if writing is _NO_ELEMENT:
+            return False
+        if key in self._writing_keys:
+            return True
+        node = self._head
+        while node is not None and node is not self._first_added:
+            if node.key == key:
+                return True
+            node = node.next
+        return False
 
     def get_from_element(self, flow_element):
 

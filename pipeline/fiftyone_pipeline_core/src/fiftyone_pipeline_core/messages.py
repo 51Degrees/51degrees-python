@@ -61,6 +61,12 @@ class Messages():
         "FlowElement that writes it has finished processing. ElementData is "
         "written only while the FlowElement that provides it processes.")
 
+    # A value set in ElementData that the FlowElement now processing neither
+    # provides nor shares. This takes the data key as a format argument.
+    ELEMENT_DATA_NOT_SHARED = (
+        "Element data under key '{}' cannot be written, because the element "
+        "now processing neither provides nor shares it.")
+
     # A read of ElementData whose FlowData has been closed, once the data
     # has gone back to its FlowElement's pool. This takes the key read and
     # the element's data key as format arguments.

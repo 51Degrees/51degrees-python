@@ -31,8 +31,15 @@ class FlowElement(object):
     It receives Evidence via a FlowData object
     It uses this to optionally create ElementData on the FlowData
     Any errors in processing are caught in the FlowData's errors object
-    
+
     """
+
+    # The data keys of other elements' ElementData that this element
+    # shares, so it may set values in that data with FlowData.set_value
+    # while it processes, as the thread safety page of the specification
+    # allows. A class default, so an element whose constructor does not
+    # call this one shares nothing too.
+    shared_data_keys = ()
 
     def __init__(self):
 
