@@ -1228,6 +1228,30 @@ class _FetchRunner:
                     self._running -= 1
 
 
+class WaitBudget:
+
+    """!
+    The wait budget of one request, which every wait for a fetch the request
+    makes shares: the directory, the agent card and the fetch of each of its
+    signatures. It is counted from the request's first wait, so a request
+    waits no longer than one budget in all.
+    """
+
+    def __init__(self, timer, seconds):
+        self._timer = timer
+        self._seconds = seconds
+        self._deadline = None
+
+    def remaining(self):
+        """!
+        The seconds left of the budget, which starts with the first call.
+        """
+        now = self._timer.monotonic()
+        if self._deadline is None:
+            self._deadline = now + self._seconds
+        return max(0.0, self._deadline - now)
+
+
 class DirectoryCache:
 
     """!
@@ -1289,7 +1313,7 @@ class DirectoryCache:
         """
         return self._fetch_count
 
-    def lookup(self, agent, stop_event=None):
+    def lookup(self, agent, stop_event=None, budget=None):
         """!
         The keys of an agent.
 
@@ -1297,6 +1321,9 @@ class DirectoryCache:
         @param agent: The agent
         @type stop_event: threading.Event
         @param stop_event: Set when the request has been abandoned
+        @type budget: WaitBudget
+        @param budget: The request's wait budget, shared by every wait it
+        makes, or None for a whole wait budget for this lookup
         @rtype: tuple
         @return: True and None while the fetch is still running after the
         wait budget, else False and the entry
@@ -1306,7 +1333,8 @@ class DirectoryCache:
             # nothing to fetch and nothing to hold.
             return False, self._fetcher.read_inline(
                 agent.value, agent.inline_directory)
-        entry = self._slot(agent.key_url, agent.type).resolve(stop_event)
+        entry = self._slot(agent.key_url, agent.type).resolve(
+            stop_event, budget)
         return entry is None, entry
 
     def _slot(self, url, agent_type):
@@ -1417,7 +1445,7 @@ class _Slot:
                     self._url, self._type, self)
             return self._current
 
-    def resolve(self, stop_event):
+    def resolve(self, stop_event, budget=None):
         cache = self._cache
         if self._current_future(False) is None and \
                 stop_event is not None and stop_event.is_set():
@@ -1426,7 +1454,7 @@ class _Slot:
             return None
         future = self._current_future(True)
         if not future.done():
-            return self._wait(future, stop_event)
+            return self._wait(future, stop_event, budget)
         entry = future.result()
         self._remember(entry)
         if not entry.success:
@@ -1446,16 +1474,17 @@ class _Slot:
         known = self._last_success
         if self._still_usable(known):
             return known
-        return self._wait(self._current_future(True), stop_event)
+        return self._wait(self._current_future(True), stop_event, budget)
 
-    def _wait(self, future, stop_event):
+    def _wait(self, future, stop_event, budget=None):
         # A set of keys already held answers at once, so a request that
         # arrives during a refresh does not sit out the budget.
         known = self._last_success
         if self._still_usable(known):
             return known
-        if not self._cache._timer.wait_for(
-                future, self._cache._wait_budget, stop_event):
+        seconds = self._cache._wait_budget if budget is None \
+            else budget.remaining()
+        if not self._cache._timer.wait_for(future, seconds, stop_event):
             # The fetch carries on, so the next request finds its result.
             return None
         entry = future.result()

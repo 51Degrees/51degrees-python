@@ -32,7 +32,8 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from . import constants as c
-from .directory import DirectoryCache, DirectoryFetcher, UrllibHttpClient
+from .directory import (
+    DirectoryCache, DirectoryFetcher, UrllibHttpClient, WaitBudget)
 from .keys import MAX_UNIX_SECONDS, MIN_UNIX_SECONDS
 from .messages import Messages
 from .signature_agent import parse_signature_agent
@@ -349,6 +350,10 @@ class AgentSignatureEvaluator:
         # can cost a directory wait and the sender writes the header.
         first_tagged = None
         checked = 0
+        # One wait budget for the request, however many signatures it
+        # carries, counted from its first wait.
+        budget = WaitBudget(self._configuration.timer,
+                            self._configuration.wait_budget_seconds)
         for candidate in candidates:
             if candidate.tag != c.TAG_WEB_BOT_AUTH:
                 continue
@@ -359,7 +364,7 @@ class AgentSignatureEvaluator:
                 missing_message=Messages.NO_VALUE_DETAIL_NOT_SENT)
             attempt.agent = outcome.agent
             result = self._evaluate_candidate(
-                get, source, candidate, agents, attempt, stop_event)
+                get, source, candidate, agents, attempt, stop_event, budget)
             if result.status == c.STATUS_VERIFIED:
                 return result
             if first_tagged is None:
@@ -371,7 +376,7 @@ class AgentSignatureEvaluator:
             Messages.NO_VALUE_DETAIL_WRONG_TAG)
 
     def _evaluate_candidate(self, get, source, candidate, agents, outcome,
-                            stop_event):
+                            stop_event, budget=None):
         outcome.key_id = candidate.key_id
         outcome.nonce = candidate.nonce
         outcome.algorithm = candidate.algorithm
@@ -434,7 +439,7 @@ class AgentSignatureEvaluator:
             return outcome._fail(
                 c.STATUS_UNVERIFIED, c.REASON_COMPONENT_UNAVAILABLE,
                 Messages.NO_VALUE_DETAIL_NOT_SENT)
-        pending, entry = self._cache.lookup(agent, stop_event)
+        pending, entry = self._cache.lookup(agent, stop_event, budget)
         if pending:
             self._logger.debug(
                 "The key directory at '%s' had not been fetched after %sms, "

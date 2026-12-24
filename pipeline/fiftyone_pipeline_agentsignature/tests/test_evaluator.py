@@ -426,6 +426,53 @@ def test_a_request_signed_with_an_rsa_key_shorter_than_2048_bits_is_invalid():
     assert _outcome(result) == (c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH)
 
 
+class _WaitRecordingTimer(ManualTimer):
+
+    """A timer whose every wait for a fetch runs out, moving the time on by
+    the wait, and which records how long each wait was."""
+
+    def __init__(self):
+        super(_WaitRecordingTimer, self).__init__()
+        self.waits = []
+
+    def wait_for(self, future, seconds, stop_event=None):
+        self.waits.append(seconds)
+        self.now += seconds
+        return future.done()
+
+
+def _slow_agents_request(origins):
+    signed = [sign(label="sig%d" % i, agent=origin, agent_label="agent%d" % i)
+              for i, origin in enumerate(origins, 1)]
+    evidence = merge(*signed).evidence()
+    evidence["header.signature-agent"] = ", ".join(
+        s.signature_agent for s in signed)
+    return evidence
+
+
+def test_a_request_waits_one_budget_in_all_for_its_signatures():
+    origins = ["https://slow%d.test" % i for i in range(1, 4)]
+    http = StubHttpClient()
+    routes = [Route(directory_json(ED25519_TEST_KEY), held=True)
+              for _ in origins]
+    for origin, route in zip(origins, routes):
+        http.add(origin + "/.well-known/http-message-signatures-directory",
+                 route)
+    timer = _WaitRecordingTimer()
+    try:
+        result = _evaluator(http, timer=timer, wait_budget_seconds=1.0) \
+            .evaluate(_slow_agents_request(origins))
+        assert _outcome(result) == (c.STATUS_TIMEOUT,
+                                    c.REASON_DIRECTORY_PENDING)
+        # Each signature named a slow agent, and the three waits share one
+        # budget.
+        assert len(timer.waits) == 3
+        assert sum(timer.waits) == 1.0
+    finally:
+        for route in routes:
+            route.release()
+
+
 # Verification.
 
 def test_verified_signature_reports_its_values():
