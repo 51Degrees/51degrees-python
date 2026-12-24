@@ -12,7 +12,8 @@ The Pipeline is a generic web request intelligence and data processing solution 
 
 * Python 3.10+
 * [cryptography](https://pypi.org/project/cryptography/) 41 or later
-* [fiftyone_pipeline_core](https://pypi.org/project/fiftyone-pipeline-core/)
+* [fiftyone_pipeline_core](https://pypi.org/project/fiftyone-pipeline-core/) 4.6.3 or later
+* [fiftyone_pipeline_engines](https://pypi.org/project/fiftyone-pipeline-engines/) 4.6.3 or later
 
 ## This package fiftyone_pipeline_agentsignature
 
@@ -101,12 +102,12 @@ underscores.
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| http_client | one that follows no redirects | What fetches key directories. |
+| http_client | the default client | What fetches key directories. The default client follows no redirects, uses no proxy, whether the environment or the system names one, and connects only to an address that is globally reachable. |
 | cache_size | 1000 | The most key directories held. |
 | cache_lifetime_seconds | 86400 | How long a fetched directory is used. |
 | negative_cache_lifetime_seconds | 300 | How long a failed fetch is remembered. |
 | wait_budget_seconds | 0.35 | How long a request waits for a fetch before it reads Timeout. |
-| fetch_timeout_seconds | 5 | The time limit on one fetch, from when it is asked for to the last byte read. |
+| fetch_timeout_seconds | 5 | The time limit on one fetch, from when it starts to the last byte read. Time spent waiting for a free thread does not count. |
 | clock_skew_seconds | 60 | The tolerance on `created` and `expires`. |
 | max_lifetime_seconds | 0 | The longest a signature may be valid for, or 0 for no limit. |
 | allow_legacy_signature_agent | True | Whether the bare quoted form of `Signature-Agent` is read. |
@@ -114,10 +115,12 @@ underscores.
 | trust_forwarded_evidence | False | Whether the `query.` forms of the evidence are read. Turn it on only in a service that receives evidence forwarded by a caller's own pipeline and that no browser can reach, because the query string of a page's address becomes `query.` evidence too. |
 | max_response_bytes | 262144 | The most bytes read from a directory or agent card. |
 | concurrency | the number of processors | The most fetches run at once. A fetch that finds them all running waits for one to finish. |
+| clock | the system clock | What gives the time in seconds since the epoch. |
+| timer | a timer in real time | What a request waits by and what stops a fetch at its time limit. |
 
 A period that is negative or longer than a year is refused when the element
-is built. Every setting but the HTTP client can be given in a pipeline
-configuration file.
+is built. Every setting but the HTTP client, the clock and the timer can be
+given in a pipeline configuration file.
 
 ```python
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
