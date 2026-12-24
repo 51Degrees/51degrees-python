@@ -79,6 +79,19 @@ TIMED_OUT = "the fetch took longer than its limit"
 ADDRESS_REFUSED = "the address may not be fetched"
 # The most characters of an address or a reason a warning carries.
 MAX_LOGGED_CHARACTERS = 200
+# How many fetches may wait for a free thread for each thread. A fetch that
+# waits behind this many for each thread waits several time limits, far
+# beyond any request's wait budget, so the request that asked for it has
+# long since read Timeout, and a further fetch in the queue only holds
+# memory and an address the sender chose. The queue is also no longer than
+# the cache's size, as each fetch in it is for an agent the cache holds.
+WAITING_FETCHES_PER_THREAD = 4
+# The time a fetch that is not sent is given as when it was made, which is
+# old at once, so no failure of it is remembered and the next request for
+# the agent starts a fetch of its own.
+NOT_REMEMBERED = float("-inf")
+QUEUE_FULL = "too many fetches were waiting for a thread"
+DROPPED = "the fetch was no longer wanted when a thread was free"
 SHORT_BODY = "the body was shorter than its declared length"
 # What a socket connecting without blocking answers while it connects.
 _CONNECTING = {errno.EINPROGRESS, errno.EWOULDBLOCK, errno.EALREADY,
@@ -1113,20 +1126,37 @@ class _FetchRunner:
 
     """!
     Runs fetches on threads of their own, no more than the limit at once. A
-    fetch that finds them all busy waits for one, in the order it came.
+    fetch that finds them all busy waits for one, in the order it came, and
+    no more than max_waiting wait.
     """
 
-    def __init__(self, limit):
+    def __init__(self, limit, max_waiting):
         self._limit = max(1, limit)
+        self._max_waiting = max(1, max_waiting)
         self._lock = threading.Lock()
         self._running = 0
         self._waiting = deque()
 
+    @property
+    def waiting(self):
+        """!
+        The number of fetches waiting for a thread.
+        """
+        return len(self._waiting)
+
     def submit(self, job):
+        """!
+        Run the job, or queue it.
+
+        @rtype: bool
+        @return: False when the queue was full and the job was not taken
+        """
         with self._lock:
             if self._running >= self._limit:
+                if len(self._waiting) >= self._max_waiting:
+                    return False
                 self._waiting.append(job)
-                return
+                return True
             self._running += 1
         try:
             # A daemon thread, so a fetch that hangs never holds up the
@@ -1137,6 +1167,7 @@ class _FetchRunner:
             with self._lock:
                 self._running -= 1
             raise
+        return True
 
     def _run(self, job):
         while job is not None:
@@ -1177,7 +1208,7 @@ class DirectoryCache:
         self._fetch_timeout = fetch_timeout_seconds
         self._timer = timer or SYSTEM_TIMER
         self._concurrency = concurrency
-        self._runner = _FetchRunner(concurrency)
+        self._runner = self._make_runner()
         self._slots = OrderedDict()
         self._lock = threading.Lock()
         self._fetch_count = 0
@@ -1186,13 +1217,21 @@ class DirectoryCache:
             held = weakref.ref(self)
             os.register_at_fork(after_in_child=lambda: _after_fork(held))
 
+    def _make_runner(self):
+        return _FetchRunner(self._concurrency, min(
+            self._size, WAITING_FETCHES_PER_THREAD * max(1, self._concurrency)))
+
+    def _holds(self, slot):
+        with self._lock:
+            return self._slots.get(slot.key) is slot
+
     def _after_fork(self):
         # A child process has none of its parent's fetch threads, so the
         # fetches they were running would never finish there. It starts
         # with nothing held and every thread free.
         self._lock = threading.Lock()
         self._slots = OrderedDict()
-        self._runner = _FetchRunner(self._concurrency)
+        self._runner = self._make_runner()
 
     @property
     def fetch_count(self):
@@ -1229,7 +1268,7 @@ class DirectoryCache:
         with self._lock:
             slot = self._slots.get(key)
             if slot is None:
-                slot = _Slot(self, url, agent_type)
+                slot = _Slot(self, url, agent_type, key)
                 self._slots[key] = slot
                 if len(self._slots) > self._size:
                     self._slots.popitem(last=False)
@@ -1237,7 +1276,7 @@ class DirectoryCache:
                 self._slots.move_to_end(key)
             return slot
 
-    def _start(self, url, agent_type):
+    def _start(self, url, agent_type, slot=None):
         with self._lock:
             self._fetch_count += 1
         future = Future()
@@ -1264,6 +1303,12 @@ class DirectoryCache:
             attempt.stop()
 
         def load():
+            if slot is not None and not self._holds(slot):
+                # The cache dropped the agent's slot while the fetch waited
+                # for a thread, so nothing would read its result, and it is
+                # not sent.
+                finish(DirectoryEntry.failed(NOT_REMEMBERED, DROPPED))
+                return
             # The time limit runs from here, once the fetch has a thread.
             try:
                 limit = self._timer.call_later(self._fetch_timeout, stop)
@@ -1285,7 +1330,11 @@ class DirectoryCache:
                 self._fetcher.report_timed_out(url)
 
         try:
-            self._runner.submit(load)
+            if not self._runner.submit(load):
+                # Too many fetches wait already. The request reads this as a
+                # directory that could not be had, and as the failure is not
+                # remembered, the next request for the agent asks again.
+                finish(DirectoryEntry.failed(NOT_REMEMBERED, QUEUE_FULL))
         except BaseException as exception:  # noqa: B902
             # No thread could be started, which is a directory that could
             # not be had rather than a reason to fail the request.
@@ -1301,10 +1350,11 @@ def _after_fork(held):
 
 class _Slot:
 
-    def __init__(self, cache, url, agent_type):
+    def __init__(self, cache, url, agent_type, key=None):
         self._cache = cache
         self._url = url
         self._type = agent_type
+        self.key = key
         self._lock = threading.Lock()
         self._current = None
         self._last_success = None
@@ -1312,7 +1362,8 @@ class _Slot:
     def _current_future(self, start):
         with self._lock:
             if self._current is None and start:
-                self._current = self._cache._start(self._url, self._type)
+                self._current = self._cache._start(
+                    self._url, self._type, self)
             return self._current
 
     def resolve(self, stop_event):
@@ -1378,4 +1429,5 @@ class _Slot:
     def _refresh(self, observed):
         with self._lock:
             if self._current is observed:
-                self._current = self._cache._start(self._url, self._type)
+                self._current = self._cache._start(
+                    self._url, self._type, self)

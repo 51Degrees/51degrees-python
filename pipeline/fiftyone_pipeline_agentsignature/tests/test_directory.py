@@ -798,6 +798,71 @@ def test_a_fetch_waiting_for_a_thread_is_not_failed_by_the_wait():
     assert cache.fetch_count == 2
 
 
+# Fetches that stall, each at an address of its own, as a sender may name.
+FLOOD = 20
+
+
+def test_the_queue_of_waiting_fetches_is_bounded():
+    timer = ManualTimer()
+    http = StubHttpClient()
+    http.add_directory(_url("held"), directory_json(ED25519_TEST_KEY))
+    routes = []
+    for i in range(FLOOD):
+        routes.append(Route(directory_json(ED25519_TEST_KEY), held=True))
+        http.add(_url("s%d" % i), routes[-1])
+    cache = _cache(http, Clock(NOW_SECONDS), wait=0, size=10, concurrency=1,
+                   timer=timer)
+    bound = min(10, directory.WAITING_FETCHES_PER_THREAD)
+    try:
+        cache.lookup(_agent("held"))
+        assert wait_until(lambda: cache.lookup(_agent("held"))[1] is not None)
+        assert cache.lookup(_agent("held"))[1].success
+        refused = []
+        for i in range(FLOOD):
+            pending, entry = cache.lookup(_agent("s%d" % i))
+            assert cache._runner.waiting <= bound
+            if not pending:
+                refused.append((i, entry))
+            # An agent held, and asked for meanwhile, answers throughout.
+            assert cache.lookup(_agent("held"))[1].success
+        assert cache._runner.waiting == bound
+        # The first takes the thread, the bound wait, and the rest are
+        # refused, as directories that could not be had.
+        assert len(refused) == FLOOD - 1 - bound
+        assert all(not entry.success and
+                   entry.failure_reason == directory.QUEUE_FULL
+                   for _, entry in refused)
+        # A refused fetch is not remembered, so the agent is asked for again.
+        count = cache.fetch_count
+        cache.lookup(_agent("s%d" % refused[0][0]))
+        assert cache.fetch_count > count
+    finally:
+        for route in routes:
+            route.release()
+
+
+def test_a_waiting_fetch_whose_agent_the_cache_dropped_is_not_sent():
+    timer = ManualTimer()
+    http = StubHttpClient()
+    held = Route(directory_json(ED25519_TEST_KEY), held=True)
+    http.add(_url("a"), held)
+    for name in "bc":
+        http.add_directory(_url(name), directory_json(ED25519_TEST_KEY))
+    cache = _cache(http, Clock(NOW_SECONDS), wait=0, size=2, concurrency=1,
+                   timer=timer)
+    cache.lookup(_agent("a"))
+    assert wait_until(lambda: http.running == 1)
+    cache.lookup(_agent("b"))
+    # Agent a is asked for again, so b is the least recently used, and c
+    # takes its place in the cache while b's fetch waits.
+    cache.lookup(_agent("a"))
+    cache.lookup(_agent("c"))
+    held.release()
+    assert wait_until(lambda: cache.lookup(_agent("c"))[1] is not None)
+    assert wait_until(lambda: http.running == 0)
+    assert http.requested == [_url("a"), _url("c")]
+
+
 # The default client stops a request at its time limit, wherever it is.
 
 class _Server:

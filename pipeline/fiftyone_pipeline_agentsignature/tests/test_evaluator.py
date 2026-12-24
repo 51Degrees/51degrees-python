@@ -57,7 +57,7 @@ from .signing import (
     sign,
 )
 from .parity import PARITY_CASES, PARITY_WAIT_SECONDS, parity_http_client
-from .stub_http import Clock, ManualTimer, StubHttpClient
+from .stub_http import Clock, ManualTimer, Route, StubHttpClient
 
 LONG_WAIT_SECONDS = 5
 SHORT_WAIT_SECONDS = 0.2
@@ -381,6 +381,30 @@ def test_a_component_key_written_as_a_token_cannot_be_rebuilt(key, rebuilt):
         lambda name: {"header.signature-agent":
                       'agent1="https://agent.test"'}.get(name), "header")
     assert resolver.resolve("signature-agent", component) == rebuilt
+
+
+def test_a_fetch_that_finds_the_queue_full_reads_directory_unavailable():
+    # One thread and a cache of one, so one fetch runs, one waits, and the
+    # queue is full.
+    http = StubHttpClient()
+    routes = [Route(directory_json(ED25519_TEST_KEY), held=True)
+              for _ in range(3)]
+    origins = ["https://%s.test" % name for name in ("one", "two", "three")]
+    for origin, route in zip(origins, routes):
+        http.add(origin + "/.well-known/http-message-signatures-directory",
+                 route)
+    evaluator = _evaluator(http, wait_budget_seconds=0, concurrency=1,
+                           cache_size=1)
+    try:
+        outcomes = [_outcome(evaluator.evaluate(sign(agent=o).evidence()))
+                    for o in origins]
+        assert outcomes == [
+            (c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING),
+            (c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING),
+            (c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)]
+    finally:
+        for route in routes:
+            route.release()
 
 
 # Verification.
