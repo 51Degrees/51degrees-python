@@ -589,16 +589,20 @@ class DirectoryEntry:
     """!
     The result of one fetch. fetched_at is in seconds since the epoch, and
     max_age is the response's Cache-Control max-age in seconds, or None.
+    failure_url is the address whose fetch failed, which may be the JWKS
+    an agent card names rather than the address asked for, or None when it
+    is not known.
     """
 
     def __init__(self, success, directory, card, fetched_at,
-                 failure_reason, max_age):
+                 failure_reason, max_age, failure_url=None):
         self.success = success
         self.directory = directory
         self.card = card
         self.fetched_at = fetched_at
         self.failure_reason = failure_reason
         self.max_age = max_age
+        self.failure_url = failure_url
 
     @staticmethod
     def succeeded(directory, card, fetched_at, max_age):
@@ -606,9 +610,9 @@ class DirectoryEntry:
                               max_age)
 
     @staticmethod
-    def failed(fetched_at, failure_reason):
+    def failed(fetched_at, failure_reason, failure_url=None):
         return DirectoryEntry(False, None, None, fetched_at, failure_reason,
-                              None)
+                              None, failure_url)
 
 
 def is_safe_url(url):
@@ -782,6 +786,8 @@ class FetchAttempt:
         self._responses = []
         self.stopped = False
         self.logs = logs
+        # The address of the request the fetch sent last.
+        self.address = None
 
     def track(self, response):
         with self._lock:
@@ -832,7 +838,8 @@ class DirectoryFetcher:
             return self._fetch_directory(
                 url, agent_type, None, deadline, attempt)
         except AddressRefused:
-            return self._failed(url, ADDRESS_REFUSED, attempt)
+            return self._failed(attempt.address or url, ADDRESS_REFUSED,
+                                attempt)
         except Exception as exception:  # noqa: B902
             # The address and everything it sends are chosen by the sender
             # of the request, so any failure at all is a directory that
@@ -841,10 +848,13 @@ class DirectoryFetcher:
             # timeout is read as the fetch's own limit, from any client, as
             # is any failure once that time is up, whether or not the timer
             # has stopped the fetch yet.
+            # The address is the one whose request failed, the JWKS an
+            # agent card names included.
+            failed = attempt.address or url
             if _is_timeout(exception) or \
                     self._timer.monotonic() >= deadline:
-                return self._failed(url, TIMED_OUT, attempt)
-            return self._failed(url, str(exception) or type(
+                return self._failed(failed, TIMED_OUT, attempt)
+            return self._failed(failed, str(exception) or type(
                 exception).__name__, attempt)
 
     def timed_out(self, url):
@@ -861,11 +871,12 @@ class DirectoryFetcher:
         """
         self._failed(url, TIMED_OUT)
 
-    def report_failure(self, url, reason):
+    def report_failure(self, url, entry):
         """!
-        Log why a fetch the cache ran could not be had.
+        Log why a fetch the cache ran for url could not be had, giving the
+        address that failed, which may be one the agent card at url names.
         """
-        self._failed(url, reason)
+        self._failed(entry.failure_url or url, entry.failure_reason)
 
     def read_inline(self, url, content):
         """!
@@ -879,7 +890,11 @@ class DirectoryFetcher:
 
     def fetch_card(self, url, deadline, attempt):
         """!
-        Fetch and read an agent card, or give None.
+        Fetch and read an agent card.
+
+        @rtype: tuple
+        @return: The card and None, or None and why the card could not be
+        read
         """
         response = self._send(url, JSON_MEDIA_TYPE, deadline, attempt)
         try:
@@ -898,15 +913,17 @@ class DirectoryFetcher:
                 body.decode("utf-8", errors="replace"), url)
             if card is None:
                 return self._card_failed(url, "the card could not be read")
-            return card
+            return card, None
         finally:
             response.close()
 
     def _fetch_card_and_keys(self, url, deadline, attempt):
-        card = self.fetch_card(url, deadline, attempt)
+        card, reason = self.fetch_card(url, deadline, attempt)
         if card is None:
+            # One warning says both that the card could not be read and why.
             return self._failed(
-                url, "the agent card could not be read", attempt)
+                url, "the agent card could not be read because " + reason,
+                attempt)
         if card.jwks is not None:
             return DirectoryEntry.succeeded(
                 card.jwks, card, self._clock(), None)
@@ -957,6 +974,7 @@ class DirectoryFetcher:
             response.close()
 
     def _send(self, url, accept, deadline, attempt):
+        attempt.address = url
         headers = {"Accept": accept, "User-Agent": USER_AGENT}
         response = self._http.get(url, headers, self._remaining(deadline))
         attempt.track(response)
@@ -999,14 +1017,11 @@ class DirectoryFetcher:
                 "The request reports the Unverified status, which is not "
                 "evidence against the agent.", _loggable(url),
                 _loggable(reason))
-        return DirectoryEntry.failed(self._clock(), reason)
+        return DirectoryEntry.failed(self._clock(), reason, url)
 
-    def _card_failed(self, url, reason):
-        self._logger.warning(
-            "The agent card at '%s' could not be read because %s. The "
-            "signature status is unaffected.", _loggable(url),
-            _loggable(reason))
-        return None
+    @staticmethod
+    def _card_failed(url, reason):
+        return None, reason
 
 
 def _loggable(text):
@@ -1340,7 +1355,7 @@ class DirectoryCache:
             if not finish(result):
                 self._fetcher.report_timed_out(url)
             elif not result.success:
-                self._fetcher.report_failure(url, result.failure_reason)
+                self._fetcher.report_failure(url, result)
 
         try:
             if not self._runner.submit(load):
