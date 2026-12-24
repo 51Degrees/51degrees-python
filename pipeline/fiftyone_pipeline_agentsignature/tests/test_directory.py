@@ -38,6 +38,7 @@ import ssl
 import sys
 import threading
 import urllib.error
+import urllib.request
 import warnings
 
 import pytest
@@ -899,9 +900,12 @@ def test_the_default_client_reads_a_response_through_a_proxy_tunnel(
         monkeypatch, tmp_path):
     proxy = _TunnelProxy(TLS_RESPONSE, tmp_path)
     _trust(monkeypatch, proxy)
-    for name in ("no_proxy", "NO_PROXY", "HTTPS_PROXY"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("https_proxy", proxy.url.replace("https:", "http:"))
+    # urllib takes the proxy from getproxies, which the test gives it
+    # directly, so no setting of the process or the system is read.
+    monkeypatch.setattr(
+        urllib.request, "getproxies",
+        lambda: {"https": proxy.url.replace("https:", "http:")})
+    monkeypatch.setattr(urllib.request, "proxy_bypass", lambda host: False)
     try:
         answer = UrllibHttpClient(SystemTimer()).get(
             "https://%s/keys" % TUNNELED_HOST, {}, HOLD_LIMIT_SECONDS)
