@@ -34,6 +34,7 @@ import selectors
 import socket
 import sys
 import threading
+import urllib.error
 import warnings
 
 import pytest
@@ -56,7 +57,7 @@ from fiftyone_pipeline_agentsignature.directory import (
 from fiftyone_pipeline_agentsignature import directory
 from fiftyone_pipeline_agentsignature.signature_agent import (
     SignatureAgentEntry, parse_signature_agent)
-from fiftyone_pipeline_agentsignature.timer import SystemTimer
+from fiftyone_pipeline_agentsignature.timer import SystemTimer, TimerHandle
 
 from .signing import (
     AGENT_DIRECTORY_URL,
@@ -690,11 +691,13 @@ def test_the_default_client_stops_a_request_at_its_time_limit(
     server = _Server(response)
     timer = ManualTimer()
     outcome = []
+    headers_read = threading.Event()
 
     def fetch():
         try:
             answer = UrllibHttpClient(timer).get(
                 server.url, {}, CLIENT_TIMEOUT_SECONDS)
+            headers_read.set()
             outcome.append(("headers read", b"".join(answer.chunks)))
             answer.close()
         except Exception as error:  # noqa: B902
@@ -704,6 +707,11 @@ def test_the_default_client_stops_a_request_at_its_time_limit(
     reader.start()
     try:
         assert server.sent.wait(30)
+        if reading == "body":
+            # Sent is not read. Some systems throw away what a connection
+            # has not yet read when it is shut down, so the limit falls due
+            # only once the client has the headers.
+            assert headers_read.wait(HOLD_LIMIT_SECONDS)
         assert not outcome
         timer.advance(CLIENT_TIMEOUT_SECONDS)
         reader.join(30)
@@ -743,14 +751,31 @@ def _reading_bodies():
     return count
 
 
-def _stalled_fetches(monkeypatch, timer, fetch_timeout, count):
+class _ClientWithItsOwnLimit:
+
+    """The default client, given a time limit of its own rather than the
+    time the fetch has left."""
+
+    def __init__(self, client, timeout_seconds):
+        self._client = client
+        self._timeout_seconds = timeout_seconds
+
+    def get(self, url, headers, timeout_seconds):
+        return self._client.get(url, headers, self._timeout_seconds)
+
+
+def _stalled_fetches(monkeypatch, timer, fetch_timeout, count,
+                     client_timeout=None):
     # The loopback address is refused in use, and allowed here so the
     # server can be reached.
     monkeypatch.setattr(directory, "is_safe_url", lambda url: True)
     servers = [_Server(STALLED_BODY) for _ in range(count)]
     clock = Clock(NOW_SECONDS)
+    client = UrllibHttpClient(timer)
+    if client_timeout is not None:
+        client = _ClientWithItsOwnLimit(client, client_timeout)
     cache = DirectoryCache(
-        DirectoryFetcher(UrllibHttpClient(timer), clock,
+        DirectoryFetcher(client, clock,
                          DEFAULT_MAX_RESPONSE_BYTES, timer=timer),
         clock, 10, LIFETIME_SECONDS, NEGATIVE_LIFETIME_SECONDS, 0,
         fetch_timeout, count, timer)
@@ -794,18 +819,93 @@ def test_the_cache_and_the_default_client_stop_a_fetch_together(
 
 def test_the_real_timer_stops_one_stalled_fetch_after_another(monkeypatch):
     timer = SystemTimer()
+    # The client is given a limit far beyond the test, so no socket times
+    # out, and only the cache's stop, run by the timer, ends each fetch.
     servers, cache, agents = _stalled_fetches(
-        monkeypatch, timer, SHORT_FETCH_TIMEOUT_SECONDS, 3)
+        monkeypatch, timer, SHORT_FETCH_TIMEOUT_SECONDS, 3,
+        CLIENT_TIMEOUT_SECONDS)
+    stopped = []
+    timed_out = cache._fetcher.timed_out
+
+    def stop(url):
+        stopped.append(url)
+        return timed_out(url)
+
+    monkeypatch.setattr(cache._fetcher, "timed_out", stop)
     try:
-        for agent in agents:
+        for count, agent in enumerate(agents, 1):
             cache.lookup(agent)
-            # Each limit fires, so the one before it held nothing up.
+            # Each limit fires, so the one before it held nothing up. A
+            # timer that runs late passes, as long as it runs within the
+            # hold limit.
             assert wait_until(
                 lambda: _failure_reason(cache, agent) == TIMED_OUT)
+            assert stopped == [a.key_url for a in agents[:count]]
         assert wait_until(lambda: _reading_bodies() == 0)
     finally:
         for server in servers:
             server.close()
+
+
+class _LateTimer(SystemTimer):
+
+    """A timer in real time whose callbacks fall due after the test ends,
+    as on a machine too busy to run the timer's thread on time."""
+
+    def call_later(self, seconds, callback):
+        return TimerHandle(callback)
+
+
+def test_a_read_that_times_out_at_the_limit_gives_the_limit_as_the_reason(
+        monkeypatch):
+    # The socket's own time limit, set to the time the fetch has left, ends
+    # the read before the timer stops the fetch.
+    timer = _LateTimer()
+    servers, cache, agents = _stalled_fetches(
+        monkeypatch, timer, SHORT_FETCH_TIMEOUT_SECONDS, 1)
+    try:
+        assert cache.lookup(agents[0]) == (True, None)
+        assert wait_until(
+            lambda: _failure_reason(cache, agents[0]) is not None)
+        assert _failure_reason(cache, agents[0]) == TIMED_OUT
+    finally:
+        for server in servers:
+            server.close()
+
+
+class _FailingClient:
+
+    """A client whose request fails, after the time it is given has passed
+    on the timer."""
+
+    def __init__(self, timer, failure, seconds):
+        self._timer = timer
+        self._failure = failure
+        self._seconds = seconds
+
+    def get(self, url, headers, timeout_seconds):
+        self._timer.now += self._seconds
+        raise self._failure
+
+
+@pytest.mark.parametrize("failure, seconds, reason", [
+    pytest.param(TimeoutError("timed out"), 0, TIMED_OUT, id="timeout"),
+    # How urllib gives a timeout while connecting, in the TLS handshake or
+    # while sending.
+    pytest.param(urllib.error.URLError(TimeoutError("timed out")), 0,
+                 TIMED_OUT, id="timeout-in-urlerror"),
+    pytest.param(ConnectionResetError("the connection was reset"),
+                 FETCH_TIMEOUT_SECONDS, TIMED_OUT, id="failure-at-the-limit"),
+    pytest.param(ConnectionResetError("the connection was reset"),
+                 FETCH_TIMEOUT_SECONDS - TRICKLE_WAIT_SECONDS,
+                 "the connection was reset", id="failure-within-the-limit"),
+])
+def test_a_timeout_or_a_failure_at_the_limit_gives_the_limit_as_the_reason(
+        failure, seconds, reason):
+    timer = ManualTimer()
+    entry = _fetch(_FailingClient(timer, failure, seconds), timer=timer)
+    assert not entry.success
+    assert entry.failure_reason == reason
 
 
 class _ClientWithoutAbort:
@@ -887,32 +987,65 @@ def test_a_timer_that_cannot_start_gives_a_failure_not_an_exception():
 # The default client's limit covers finding the host's addresses and every
 # attempt to connect to one of them.
 
+class _UnansweredSocket(socket.socket):
+
+    """A socket whose attempt to connect starts and is never answered, as
+    one to a host that drops every packet. Systems differ in what a
+    loopback listener with a full queue does with one more attempt, so the
+    attempt is made here rather than left to the system. The socket is one
+    end of a pair whose buffer is full, so it never becomes ready to
+    write."""
+
+    def connect_ex(self, address):
+        return errno.EINPROGRESS
+
+
 class _Unanswering:
 
-    """A listener on the loopback address whose queue of connections is
-    full, so a further attempt to connect to it waits for an answer that
-    does not come."""
+    """Makes the sockets the default client connects with, each one an
+    unanswered attempt."""
 
     def __init__(self):
-        self.listener = socket.socket()
-        self.listener.bind(("127.0.0.1", 0))
-        self.listener.listen(0)
-        self.port = self.listener.getsockname()[1]
-        self._fillers = []
-        for _ in range(QUEUE_FILLERS):
-            filler = socket.socket()
-            filler.setblocking(False)
-            filler.connect_ex(("127.0.0.1", self.port))
-            self._fillers.append(filler)
+        self._pairs = []
+        for _ in range(UNANSWERING_ADDRESSES):
+            near, far = socket.socketpair()
+            near.setblocking(False)
+            try:
+                while True:
+                    near.send(FILLER)
+            except BlockingIOError:
+                pass
+            self._pairs.append((near, far))
+        self._unused = list(self._pairs)
+
+    def socket(self, *args, **kwargs):
+        if not self._unused:
+            raise OSError(errno.EMFILE, "no unanswered socket is left")
+        near, _ = self._unused.pop()
+        return _UnansweredSocket(fileno=near.detach())
 
     def close(self):
-        for filler in self._fillers:
-            filler.close()
-        self.listener.close()
+        for near, far in self._pairs:
+            near.close()
+            far.close()
 
 
-# Enough connections to fill a listener's queue of one.
-QUEUE_FILLERS = 4
+class _SocketModule:
+
+    """The socket module as the client sees it, with the sockets it
+    connects with made by a test."""
+
+    def __init__(self, make):
+        self.socket = make
+
+    def __getattr__(self, name):
+        return getattr(socket, name)
+
+
+# The port an unanswering host is asked on, which no socket is opened for.
+UNANSWERED_PORT = 9
+# What fills an unanswered socket's buffer.
+FILLER = b"x" * 65536
 # The addresses an unanswering host resolves to.
 UNANSWERING_ADDRESSES = 3
 
@@ -946,13 +1079,15 @@ def _fetch_in_thread(timer, url):
 def test_the_default_client_stops_connecting_to_unanswering_addresses(
         monkeypatch):
     unanswering = _Unanswering()
+    monkeypatch.setattr(directory, "socket",
+                        _SocketModule(unanswering.socket))
     called = threading.Event()
-    _resolving_to(monkeypatch, unanswering.port, UNANSWERING_ADDRESSES,
+    _resolving_to(monkeypatch, UNANSWERED_PORT, UNANSWERING_ADDRESSES,
                   called)
     timer = ManualTimer()
     try:
         reader, outcome = _fetch_in_thread(
-            timer, "http://agent.test:%d/keys" % unanswering.port)
+            timer, "http://agent.test:%d/keys" % UNANSWERED_PORT)
         assert called.wait(HOLD_LIMIT_SECONDS)
         assert wait_until(lambda: _connecting() == 1)
         assert not outcome

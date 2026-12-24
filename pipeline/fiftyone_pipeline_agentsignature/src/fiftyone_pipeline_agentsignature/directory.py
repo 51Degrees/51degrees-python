@@ -543,7 +543,14 @@ class DirectoryFetcher:
         except Exception as exception:  # noqa: B902
             # The address and everything it sends are chosen by the sender
             # of the request, so any failure at all is a directory that
-            # could not be had, which reads as Unverified.
+            # could not be had, which reads as Unverified. The default
+            # client gives each socket the time the fetch has left, so a
+            # timeout is read as the fetch's own limit, from any client, as
+            # is any failure once that time is up, whether or not the timer
+            # has stopped the fetch yet.
+            if _is_timeout(exception) or \
+                    self._timer.monotonic() >= deadline:
+                return self._failed(url, TIMED_OUT, attempt)
             return self._failed(url, str(exception) or type(
                 exception).__name__, attempt)
 
@@ -682,6 +689,14 @@ class DirectoryFetcher:
             "The agent card at '%s' could not be read because %s. The "
             "signature status is unaffected.", url, reason)
         return None
+
+
+def _is_timeout(exception):
+    # urllib gives a timeout while connecting, in the TLS handshake or while
+    # sending as the reason of a URLError.
+    return isinstance(exception, TimeoutError) or (
+        isinstance(exception, urllib.error.URLError) and
+        isinstance(exception.reason, TimeoutError))
 
 
 def _was_redirected(response, url):
