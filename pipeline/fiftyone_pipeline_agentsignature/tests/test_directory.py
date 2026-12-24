@@ -521,7 +521,8 @@ def test_a_jwks_an_agent_card_names_is_warned_of_with_its_own_address(
     cache = _cache(http, Clock(NOW_SECONDS))
     caplog.set_level("WARNING", logger=directory.LOGGER.name)
     assert not cache.lookup(_cimd_agent())[1].success
-    assert wait_until(lambda: len(_warnings(caplog)) == 1)
+    assert wait_until(lambda: cache._runner._running == 0)
+    assert len(_warnings(caplog)) == 1
     assert "'%s'" % JWKS_URL in _warnings(caplog)[0]
     assert "the response status was 404" in _warnings(caplog)[0]
 
@@ -531,8 +532,7 @@ def test_an_agent_card_that_cannot_be_read_is_warned_of_once(caplog):
     cache = _cache(http, Clock(NOW_SECONDS))
     caplog.set_level("WARNING", logger=directory.LOGGER.name)
     assert not cache.lookup(_cimd_agent())[1].success
-    assert wait_until(lambda: len(_warnings(caplog)) >= 1)
-    assert http.running == 0
+    assert wait_until(lambda: cache._runner._running == 0)
     assert len(_warnings(caplog)) == 1
     assert "the agent card could not be read because the response status " \
         "was 404" in _warnings(caplog)[0]
@@ -573,7 +573,30 @@ class _RaisingLogger:
         raise RuntimeError("the logger failed")
 
 
-def test_a_fetch_thread_carries_on_after_a_logger_that_raises():
+def test_a_stalled_jwks_an_agent_card_names_is_warned_of_with_its_address(
+        caplog):
+    timer = ManualTimer()
+    http = StubHttpClient()
+    http.add_directory(CARD_URL, _card(jwks_uri=JWKS_URL),
+                       media_type=JSON_MEDIA_TYPE)
+    stalled = Route(directory_json(ED25519_TEST_KEY), held=True)
+    http.add(JWKS_URL, stalled)
+    cache = _cache(http, Clock(NOW_SECONDS), wait=0, timer=timer)
+    caplog.set_level("WARNING", logger=directory.LOGGER.name)
+    try:
+        cache.lookup(_cimd_agent())
+        assert wait_until(lambda: http.requested == [CARD_URL, JWKS_URL])
+        timer.advance(FETCH_TIMEOUT_SECONDS)
+        assert cache.lookup(_cimd_agent())[1].failure_reason == TIMED_OUT
+    finally:
+        stalled.release()
+    assert wait_until(lambda: cache._runner._running == 0)
+    assert len(_warnings(caplog)) == 1
+    assert "'%s'" % JWKS_URL in _warnings(caplog)[0]
+    assert TIMED_OUT in _warnings(caplog)[0]
+
+
+def test_a_fetch_thread_carries_on_after_a_logger_that_raises(caplog):
     timer = ManualTimer()
     http = StubHttpClient()
     for name in "ab":
@@ -590,6 +613,10 @@ def test_a_fetch_thread_carries_on_after_a_logger_that_raises():
         assert wait_until(lambda: cache.lookup(_agent(name))[1] is not None)
     assert http.requested == [_url("a"), _url("b")]
     assert wait_until(lambda: cache._runner._running == 0)
+    # Each job that raised leaves a trace in the module's log.
+    assert [record.getMessage() for record in caplog.records
+            if record.levelname == "ERROR"] == [
+        "A key directory fetch raised."] * 2
 
 
 def test_a_fetch_the_cache_runs_that_fails_is_warned_once_with_why(caplog):
@@ -598,7 +625,8 @@ def test_a_fetch_the_cache_runs_that_fails_is_warned_once_with_why(caplog):
     cache = _cache(http, Clock(NOW_SECONDS))
     caplog.set_level("WARNING", logger=directory.LOGGER.name)
     assert not cache.lookup(AGENT)[1].success
-    assert wait_until(lambda: len(_warnings(caplog)) == 1)
+    assert wait_until(lambda: cache._runner._running == 0)
+    assert len(_warnings(caplog)) == 1
     assert "'%s'" % AGENT_DIRECTORY_URL in _warnings(caplog)[0]
     assert "the response status was 404" in _warnings(caplog)[0]
 

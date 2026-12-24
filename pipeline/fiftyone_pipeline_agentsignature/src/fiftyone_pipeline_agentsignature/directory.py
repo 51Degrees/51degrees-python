@@ -1216,10 +1216,16 @@ class _FetchRunner:
             try:
                 job()
             except Exception:  # noqa: B902
-                # A job has set its result before anything that may raise,
-                # such as a logger that raises, so it is let go, and the
-                # thread carries on with the next rather than being lost.
-                pass
+                # A job that raises, such as through a logger that raises,
+                # is let go, and the thread carries on with the next rather
+                # than being lost. The job has set its result unless what
+                # raised came before it, in which case the timer's stop
+                # still settles it. A BaseException, such as SystemExit, is
+                # not caught, and ends the thread.
+                try:
+                    LOGGER.exception("A key directory fetch raised.")
+                except Exception:  # noqa: B902
+                    pass
             with self._lock:
                 if self._waiting:
                     job = self._waiting.popleft()
@@ -1404,7 +1410,9 @@ class DirectoryCache:
             # One warning, for whichever result was settled on under the
             # lock, written here rather than on the timer's thread.
             if not finish(result):
-                self._fetcher.report_timed_out(url)
+                # The address of the request that stalled, such as the
+                # JWKS an agent card names.
+                self._fetcher.report_timed_out(attempt.address or url)
             elif not result.success:
                 self._fetcher.report_failure(url, result)
 
