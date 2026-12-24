@@ -79,12 +79,14 @@ TIMED_OUT = "the fetch took longer than its limit"
 ADDRESS_REFUSED = "the address may not be fetched"
 # The most characters of an address or a reason a warning carries.
 MAX_LOGGED_CHARACTERS = 200
-# How many fetches may wait for a free thread for each thread. A fetch that
-# waits behind this many for each thread waits several time limits, far
-# beyond any request's wait budget, so the request that asked for it has
-# long since read Timeout, and a further fetch in the queue only holds
-# memory and an address the sender chose. The queue is also no longer than
-# the cache's size, as each fetch in it is for an agent the cache holds.
+# How many fetches may wait for a free thread for each thread. When every
+# fetch ahead of it stalls, a fetch that far back waits several time
+# limits, which is long past the default wait budget, so the request that
+# asked for it reads Timeout, and a further fetch in the queue holds memory
+# and an address the sender chose. When the fetches ahead finish at once,
+# a fetch past the bound is refused that would have been sent soon, and
+# the next request for its agent asks again. The queue is also no longer
+# than the cache's size.
 WAITING_FETCHES_PER_THREAD = 4
 # The time a fetch that is not sent is given as when it was made, which is
 # old at once, so no failure of it is remembered and the next request for
@@ -1250,6 +1252,7 @@ class DirectoryCache:
             os.register_at_fork(after_in_child=lambda: _after_fork(held))
 
     def _make_runner(self):
+        # WAITING_FETCHES_PER_THREAD gives the reason for the bound.
         return _FetchRunner(self._concurrency, min(
             self._size, WAITING_FETCHES_PER_THREAD * max(1, self._concurrency)))
 
