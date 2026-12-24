@@ -520,6 +520,17 @@ def test_a_fetch_thread_carries_on_after_a_logger_that_raises():
     assert wait_until(lambda: cache._runner._running == 0)
 
 
+def test_a_fetch_the_cache_runs_that_fails_is_warned_once_with_why(caplog):
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY), status=404)
+    cache = _cache(http, Clock(NOW_SECONDS))
+    caplog.set_level("WARNING", logger=directory.LOGGER.name)
+    assert not cache.lookup(AGENT)[1].success
+    assert wait_until(lambda: len(_warnings(caplog)) == 1)
+    assert "'%s'" % AGENT_DIRECTORY_URL in _warnings(caplog)[0]
+    assert "the response status was 404" in _warnings(caplog)[0]
+
+
 def test_card_carrying_its_keys_is_read():
     http = StubHttpClient().add_directory(
         CARD_URL,
@@ -976,9 +987,10 @@ def test_the_queue_of_waiting_fetches_is_bounded():
         assert all(not entry.success and
                    entry.failure_reason == directory.QUEUE_FULL
                    for _, entry in refused)
-        # A refused fetch is not remembered, so the agent is asked for again.
+        # A refused fetch is not remembered, so an agent the cache still
+        # holds is asked for again.
         count = cache.fetch_count
-        cache.lookup(_agent("s%d" % refused[0][0]))
+        cache.lookup(_agent("s%d" % refused[-1][0]))
         assert cache.fetch_count > count
     finally:
         for route in routes:
