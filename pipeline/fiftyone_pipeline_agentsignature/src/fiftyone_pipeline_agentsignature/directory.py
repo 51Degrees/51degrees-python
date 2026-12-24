@@ -77,6 +77,8 @@ LEGACY_IPV4 = re.compile(r"^[0-9a-fA-FxX.]+$")
 MAX_AGE = re.compile(r"(?:^|[,\s])max-age\s*=\s*\"?(\d+)\"?", re.IGNORECASE)
 TIMED_OUT = "the fetch took longer than its limit"
 ADDRESS_REFUSED = "the address may not be fetched"
+# The most characters of an address or a reason a warning carries.
+MAX_LOGGED_CHARACTERS = 200
 SHORT_BODY = "the body was shorter than its declared length"
 # What a socket connecting without blocking answers while it connects.
 _CONNECTING = {errno.EINPROGRESS, errno.EWOULDBLOCK, errno.EALREADY,
@@ -973,14 +975,32 @@ class DirectoryFetcher:
             self._logger.warning(
                 "The key directory at '%s' could not be read because %s. "
                 "The request reports the Unverified status, which is not "
-                "evidence against the agent.", url, reason)
+                "evidence against the agent.", _loggable(url),
+                _loggable(reason))
         return DirectoryEntry.failed(self._clock(), reason)
 
     def _card_failed(self, url, reason):
         self._logger.warning(
             "The agent card at '%s' could not be read because %s. The "
-            "signature status is unaffected.", url, reason)
+            "signature status is unaffected.", _loggable(url),
+            _loggable(reason))
         return None
+
+
+def _loggable(text):
+    # Text the sender of a request or a remote server chose, as a warning
+    # carries it. Each character that does not print is written as an
+    # escape, so the entry stays on one line, and no more than
+    # MAX_LOGGED_CHARACTERS are kept.
+    text = "".join(
+        character if character.isprintable()
+        else "\\x%02x" % ord(character) if ord(character) < 0x100
+        else "\\u%04x" % ord(character) if ord(character) < 0x10000
+        else "\\U%08x" % ord(character)
+        for character in str(text))
+    if len(text) > MAX_LOGGED_CHARACTERS:
+        text = text[:MAX_LOGGED_CHARACTERS] + "..."
+    return text
 
 
 def _is_timeout(exception):

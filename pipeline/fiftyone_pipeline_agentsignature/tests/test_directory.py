@@ -157,6 +157,22 @@ def test_the_media_type_decides_whether_a_directory_is_read(
     assert _fetch(http, agent_type=agent_type).success is read
 
 
+def test_a_warning_carries_remote_text_on_one_line_and_bounded(caplog):
+    # The address and the media type are what the sender and its server
+    # chose, so each is kept to one line and a bounded length.
+    url = AGENT_DIRECTORY_URL + "?" + "a" * 1000
+    http = StubHttpClient().add_directory(
+        url, directory_json(ED25519_TEST_KEY),
+        media_type="text/plain\r\nX-Injected: 1" + "b" * 1000)
+    caplog.set_level("WARNING", logger=directory.LOGGER.name)
+    assert not _fetch(http, url=url).success
+    messages = [record.getMessage() for record in caplog.records]
+    assert len(messages) == 1
+    assert "\n" not in messages[0] and "\r" not in messages[0]
+    assert "\\x0d\\x0a" in messages[0]
+    assert len(messages[0]) < 2 * directory.MAX_LOGGED_CHARACTERS + 200
+
+
 def test_redirected_directory_is_thrown_away():
     http = StubHttpClient().add_directory(
         AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY),
