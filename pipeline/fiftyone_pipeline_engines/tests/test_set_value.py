@@ -116,7 +116,7 @@ class AspectDataSetValueTests(unittest.TestCase):
             data.get("other")
 
 
-class SignalledCrawlerElement(CrawlerElement):
+class SignaledCrawlerElement(CrawlerElement):
     """Sets IsCrawler only for a request whose evidence asks for it."""
 
     def get_evidence_key_filter(self):
@@ -124,7 +124,7 @@ class SignalledCrawlerElement(CrawlerElement):
 
     def process_internal(self, flowdata):
         if flowdata.evidence.get("query.crawler"):
-            super(SignalledCrawlerElement, self).process_internal(flowdata)
+            super(SignaledCrawlerElement, self).process_internal(flowdata)
 
 
 class CountingDeviceEngine(DeviceEngine):
@@ -302,7 +302,7 @@ class CachedEngineTests(unittest.TestCase):
         message = str(error)
         self.assertIn("DeviceEngine", message)
         self.assertIn("'device'", message)
-        self.assertIn("SignalledCrawlerElement", message)
+        self.assertIn("SignaledCrawlerElement", message)
         self.assertIn("'crawler'", message)
 
     def test_building_refuses_a_cached_engine_another_element_writes(self):
@@ -311,14 +311,14 @@ class CachedEngineTests(unittest.TestCase):
                 engine = DeviceEngine()
                 give(engine, BasicDictionaryCache())
                 with self.assertRaises(ValueError) as raised:
-                    build(engine, SignalledCrawlerElement())
+                    build(engine, SignaledCrawlerElement())
                 self.assert_names_both(raised.exception)
 
     def test_a_cache_given_after_building_is_refused(self):
         for give in (set_cache, assign_cache):
             with self.subTest(give=give.__name__):
                 engine = DeviceEngine()
-                pipeline = build(engine, SignalledCrawlerElement())
+                pipeline = build(engine, SignaledCrawlerElement())
                 with self.assertRaises(ValueError) as raised:
                     give(engine, BasicDictionaryCache())
                 self.assert_names_both(raised.exception)
@@ -328,7 +328,7 @@ class CachedEngineTests(unittest.TestCase):
 
     def test_the_lru_cache_is_refused_too(self):
         engine = DeviceEngine()
-        build(engine, SignalledCrawlerElement())
+        build(engine, SignaledCrawlerElement())
         with self.assertRaises(ValueError):
             engine.set_cache(LRUEngineCache())
 
@@ -339,7 +339,7 @@ class CachedEngineTests(unittest.TestCase):
                 cache = CopyingCache()
                 if when == "before":
                     engine.set_cache(cache)
-                pipeline = build(engine, SignalledCrawlerElement())
+                pipeline = build(engine, SignaledCrawlerElement())
                 if when == "after":
                     engine.set_cache(cache)
 
@@ -361,7 +361,7 @@ class CachedEngineTests(unittest.TestCase):
                 engine = CountingDeviceEngine()
                 engine.set_cache(CopyingCache() if writer
                                  else BasicDictionaryCache())
-                pipeline = build(engine, SignalledCrawlerElement()) \
+                pipeline = build(engine, SignaledCrawlerElement()) \
                     if writer else build(engine)
                 engine.set_cache(None)
                 self.assertIsNone(engine.cache)
@@ -379,7 +379,7 @@ class CachedEngineTests(unittest.TestCase):
         engine = DeviceEngine()
         cache = CopyingCache()
         engine.set_cache(cache)
-        build(engine, SignalledCrawlerElement())
+        build(engine, SignaledCrawlerElement())
         for give in (set_cache, assign_cache):
             with self.subTest(give=give.__name__):
                 with self.assertRaises(ValueError):
@@ -389,7 +389,7 @@ class CachedEngineTests(unittest.TestCase):
     def test_every_pipeline_of_the_engine_is_checked_for_a_later_cache(self):
         engine = DeviceEngine()
         build(engine)
-        build(engine, SignalledCrawlerElement())
+        build(engine, SignaledCrawlerElement())
         with self.assertRaises(ValueError):
             engine.set_cache(BasicDictionaryCache())
 
@@ -416,7 +416,7 @@ class CachedEngineTests(unittest.TestCase):
         for give in (set_cache, assign_cache):
             with self.subTest(give=give.__name__):
                 engine = ClassCacheEngine()
-                pipeline = build(engine, SignalledCrawlerElement())
+                pipeline = build(engine, SignaledCrawlerElement())
                 with self.assertRaises(ValueError):
                     give(engine, BasicDictionaryCache())
                 self.assertIsNone(engine.cache)
@@ -427,7 +427,7 @@ class CachedEngineTests(unittest.TestCase):
 
     def test_a_class_cache_refuses_the_pipeline(self):
         with self.assertRaises(ValueError):
-            build(ClassCachedEngine(), SignalledCrawlerElement())
+            build(ClassCachedEngine(), SignaledCrawlerElement())
 
     def test_an_engine_says_it_refuses_a_later_cache(self):
         self.assertTrue(Engine.refuses_later_cache)
@@ -448,7 +448,7 @@ class CachedEngineTests(unittest.TestCase):
         giver.start()
         self.assertTrue(engine.pipelines.read.wait(WAIT_SECONDS * 5))
         try:
-            build(engine, SignalledCrawlerElement())
+            build(engine, SignaledCrawlerElement())
             outcome["build"] = "built"
         except ValueError:
             outcome["build"] = "refused"
@@ -477,8 +477,8 @@ class CachedEngineTests(unittest.TestCase):
         # FlowElement, until each is in a pipeline.
         engine = ClassCacheEngine()
         plain = DeviceEngine()
-        pipelines = [build(engine, SignalledCrawlerElement()),
-                     build(plain, SignalledCrawlerElement())]
+        pipelines = [build(engine, SignaledCrawlerElement()),
+                     build(plain, SignaledCrawlerElement())]
         for cls in (ClassCacheEngine, DeviceEngine, Engine, FlowElement):
             with self.subTest(given_to=cls.__name__):
                 cls.cache = BasicDictionaryCache()
@@ -492,7 +492,7 @@ class CachedEngineTests(unittest.TestCase):
         engine = Racy()
         giver = ClassCacheGiver(Racy)
         try:
-            pipeline = build(engine, SignalledCrawlerElement(), giver,
+            pipeline = build(engine, SignaledCrawlerElement(), giver,
                              GiverWriter())
         except ValueError:
             pipeline = None
@@ -509,7 +509,7 @@ class CachedEngineTests(unittest.TestCase):
         built = []
         lock = core_pipeline.shared_data_lock
         hooked = HookedLock(lock, lambda: built.append(
-            build(engine, SignalledCrawlerElement())))
+            build(engine, SignaledCrawlerElement())))
         core_pipeline.shared_data_lock = hooked
         try:
             with self.assertRaises(ValueError):
@@ -528,7 +528,7 @@ class CachedEngineTests(unittest.TestCase):
         type.__setattr__(CountingDeviceEngine, "cache",
                          BasicDictionaryCache())
         self.addCleanup(type.__delattr__, CountingDeviceEngine, "cache")
-        pipeline = build(engine, SignalledCrawlerElement())
+        pipeline = build(engine, SignaledCrawlerElement())
         del engine.cache
         self.assert_requests_apart(pipeline)
         self.assertEqual(2, engine.processed)
@@ -538,14 +538,14 @@ class CachedEngineTests(unittest.TestCase):
             cache = None
 
         engine = Uncovering()
-        pipeline = build(engine, SignalledCrawlerElement())
+        pipeline = build(engine, SignaledCrawlerElement())
         del Uncovering.cache
         self.assert_requests_apart(pipeline)
 
     def test_removing_the_cache_of_a_built_engine_leaves_it_none(self):
         engine = CountingDeviceEngine()
         engine.set_cache(CopyingCache())
-        pipeline = build(engine, SignalledCrawlerElement())
+        pipeline = build(engine, SignaledCrawlerElement())
         del engine.cache
         self.assertFalse(hasattr(engine, "cache"))
         self.process(pipeline, crawler=False)
@@ -582,7 +582,7 @@ class CachedEngineTests(unittest.TestCase):
         engine = CountingDeviceEngine()
         engine.datakey = "other"
         engine.set_cache(BasicDictionaryCache())
-        pipeline = build(engine, SignalledCrawlerElement())
+        pipeline = build(engine, SignaledCrawlerElement())
         engine.datakey = "device"
         for crawler in (True, False):
             flowdata = pipeline.create_flowdata()
@@ -596,7 +596,7 @@ class CachedEngineTests(unittest.TestCase):
         engine.set_cache(BasicDictionaryCache())
         build(engine)
         with self.assertRaises(ValueError):
-            build(engine, SignalledCrawlerElement())
+            build(engine, SignaledCrawlerElement())
 
 
 if __name__ == "__main__":
