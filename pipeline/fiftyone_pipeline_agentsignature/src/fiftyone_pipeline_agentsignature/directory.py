@@ -76,6 +76,7 @@ HTTPS_SCHEME = "https"
 LEGACY_IPV4 = re.compile(r"^[0-9a-fA-FxX.]+$")
 MAX_AGE = re.compile(r"(?:^|[,\s])max-age\s*=\s*\"?(\d+)\"?", re.IGNORECASE)
 TIMED_OUT = "the fetch took longer than its limit"
+ADDRESS_REFUSED = "the address may not be fetched"
 SHORT_BODY = "the body was shorter than its declared length"
 # What a socket connecting without blocking answers while it connects.
 _CONNECTING = {errno.EINPROGRESS, errno.EWOULDBLOCK, errno.EALREADY,
@@ -165,9 +166,15 @@ class _Exchange:
         """
         host, port = address[0], address[1]
         error = None
+        refused = False
+        # The name is resolved once, here, and only an address that passes
+        # the check is connected to, in the order the resolver gave.
         for family, kind, protocol, _, target in self._resolve(host, port):
             if self._stopped or self._remaining() <= 0:
                 break
+            if not _connectable(target[0]):
+                refused = True
+                continue
             sock = None
             try:
                 # A family the host cannot open fails here, and the next
@@ -193,6 +200,8 @@ class _Exchange:
                 error = failure
                 if sock is not None:
                     sock.close()
+        if error is None and refused:
+            raise AddressRefused(ADDRESS_REFUSED)
         raise error if error is not None else TimeoutError(TIMED_OUT)
 
     def _resolve(self, host, port):
@@ -474,6 +483,14 @@ class _HttpsHandler(urllib.request.HTTPSHandler):
         return self.do_open(self._connect, req, context=self._context)
 
 
+class AddressRefused(Exception):
+
+    """!
+    A host none of whose addresses may be connected to. Not an OSError, so
+    that urllib passes it on as it is.
+    """
+
+
 class _ConnectFailed(OSError):
     # An address that could not be connected to. A subclass, so that an
     # errno such as ETIMEDOUT is not turned into TimeoutError, which ends
@@ -485,7 +502,8 @@ class UrllibHttpClient:
 
     """!
     The HTTP client used unless another is given. It does not follow
-    redirects, and stops a request at its time limit, from finding the
+    redirects, uses no proxy, connects only to an address that is globally
+    reachable, and stops a request at its time limit, from finding the
     host's addresses to the last byte of the body.
     """
 
@@ -514,8 +532,11 @@ class UrllibHttpClient:
             response.close()
             exchange.finish()
 
+        # No proxy, so that the connection goes to an address the exchange
+        # checked and not to one a proxy resolves.
         opener = urllib.request.build_opener(
-            _NoRedirect(), _HttpHandler(exchange), _HttpsHandler(exchange))
+            urllib.request.ProxyHandler({}), _NoRedirect(),
+            _HttpHandler(exchange), _HttpsHandler(exchange))
         request = urllib.request.Request(url, headers=headers, method="GET")
         try:
             response = opener.open(request, timeout=timeout_seconds)
@@ -578,8 +599,9 @@ class DirectoryEntry:
 def is_safe_url(url):
     """!
     Whether an address may be fetched, being an HTTPS address with no user
-    information whose host, where it is written as an IP address, is not a
-    loopback, private, link local or unspecified one.
+    information whose host, where it is written as an IP address, may be
+    connected to. The default client checks every address a name resolves
+    to in the same way.
     """
     if not isinstance(url, str):
         return False
@@ -592,7 +614,7 @@ def is_safe_url(url):
     if "@" in parts.netloc:
         return False
     address = _ip_address(parts.hostname)
-    return address is None or not _is_private(address)
+    return address is None or not is_refused_address(address)
 
 
 def _ip_address(host):
@@ -608,17 +630,125 @@ def _ip_address(host):
     return None
 
 
-def _is_private(address):
-    if address.version == 6:
-        if address.ipv4_mapped is not None:
-            return _is_private(address.ipv4_mapped)
-        return address.is_loopback or address.is_unspecified or \
-            address.is_link_local or address.is_site_local or \
-            address in ipaddress.ip_network("fc00::/7")
-    return address.is_loopback or address.is_unspecified or \
-        any(address in ipaddress.ip_network(network) for network in (
-            "10.0.0.0/8", "127.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
-            "169.254.0.0/16", "100.64.0.0/10"))
+# The blocks of the IANA IPv4 and IPv6 Special-Purpose Address Registries,
+# whose entries RFC 6890 sections 2.2.2 and 2.2.3 define, with each one's
+# Globally Reachable value as RFC 8190 section 2.1 defines it: whether a
+# datagram to the block is forwardable beyond a specified administrative
+# domain. A block the registry gives no value for is left out, so the
+# block that holds it decides. Read from the registries on 24 December
+# 2026.
+_SPECIAL_PURPOSE = tuple((ipaddress.ip_network(block), reachable) for
+                         block, reachable in (
+    ("0.0.0.0/8", False),
+    ("0.0.0.0/32", False),
+    ("10.0.0.0/8", False),
+    ("100.64.0.0/10", False),
+    ("127.0.0.0/8", False),
+    ("169.254.0.0/16", False),
+    ("172.16.0.0/12", False),
+    ("192.0.0.0/24", False),
+    ("192.0.0.0/29", False),
+    ("192.0.0.8/32", False),
+    ("192.0.0.9/32", True),
+    ("192.0.0.10/32", True),
+    ("192.0.0.170/32", False),
+    ("192.0.0.171/32", False),
+    ("192.0.2.0/24", False),
+    ("192.31.196.0/24", True),
+    ("192.52.193.0/24", True),
+    ("192.88.99.2/32", False),
+    ("192.168.0.0/16", False),
+    ("192.175.48.0/24", True),
+    ("198.18.0.0/15", False),
+    ("198.51.100.0/24", False),
+    ("203.0.113.0/24", False),
+    ("240.0.0.0/4", False),
+    ("255.255.255.255/32", False),
+    ("::1/128", False),
+    ("::/128", False),
+    ("::ffff:0:0/96", False),
+    ("64:ff9b::/96", True),
+    ("64:ff9b:1::/48", False),
+    ("100::/64", False),
+    ("100:0:0:1::/64", False),
+    ("2001::/23", False),
+    ("2001:1::1/128", True),
+    ("2001:1::2/128", True),
+    ("2001:1::3/128", True),
+    ("2001:2::/48", False),
+    ("2001:3::/32", True),
+    ("2001:4:112::/48", True),
+    ("2001:20::/28", True),
+    ("2001:30::/28", True),
+    ("2001:db8::/32", False),
+    ("2620:4f:8000::/48", True),
+    ("3fff::/20", False),
+    ("5f00::/16", False),
+    ("fc00::/7", False),
+    ("fe80::/10", False),
+))
+# Site-local addresses, which RFC 3879 deprecated and the registry does not
+# list, are used only inside a site.
+_ALSO_REFUSED = (ipaddress.ip_network("fec0::/10"),)
+_MULTICAST = (ipaddress.ip_network("224.0.0.0/4"),
+              ipaddress.ip_network("ff00::/8"))
+# The IPv6 blocks whose addresses carry an IPv4 address, with where it is.
+_IPV4_COMPATIBLE = ipaddress.ip_network("::/96")
+_NAT64 = (ipaddress.ip_network("64:ff9b::/96"),
+          ipaddress.ip_network("64:ff9b:1::/48"))
+_6TO4 = ipaddress.ip_network("2002::/16")
+
+
+def is_refused_address(address):
+    """!
+    Whether an IP address may not be connected to. It may not where the
+    most specific block of the Special-Purpose Address Registries that
+    holds it is not globally reachable, or where it is multicast. An IPv6
+    address that carries an IPv4 address, being an IPv4-mapped,
+    IPv4-compatible, NAT64 or 6to4 address, is also refused where the IPv4
+    address it carries is.
+
+    @type address: ipaddress.IPv4Address or ipaddress.IPv6Address
+    @rtype: bool
+    """
+    if any(address in network for network in _MULTICAST
+           if network.version == address.version):
+        return True
+    found = None
+    for network, reachable in _SPECIAL_PURPOSE:
+        if network.version == address.version and address in network and \
+                (found is None or network.prefixlen > found[0].prefixlen):
+            found = (network, reachable)
+    if found is not None and not found[1]:
+        return True
+    if any(address in network for network in _ALSO_REFUSED
+           if network.version == address.version):
+        return True
+    carried = _carried_ipv4(address)
+    return carried is not None and is_refused_address(carried)
+
+
+def _carried_ipv4(address):
+    if address.version != 6:
+        return None
+    if address.ipv4_mapped is not None:
+        return address.ipv4_mapped
+    if address.sixtofour is not None:
+        return address.sixtofour
+    value = int(address)
+    if address in _IPV4_COMPATIBLE or any(
+            address in network for network in _NAT64):
+        return ipaddress.IPv4Address(value & 0xFFFFFFFF)
+    return None
+
+
+def _connectable(host):
+    # The address a resolver gives, which for IPv6 may carry a zone.
+    try:
+        address = ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError:
+        return False
+    return not is_refused_address(address)
 
 
 class FetchAttempt:
@@ -678,12 +808,13 @@ class DirectoryFetcher:
         deadline = self._timer.monotonic() + timeout_seconds
         try:
             if not is_safe_url(url):
-                return self._failed(
-                    url, "the address may not be fetched", attempt)
+                return self._failed(url, ADDRESS_REFUSED, attempt)
             if agent_type == AGENT_TYPE_CIMD:
                 return self._fetch_card_and_keys(url, deadline, attempt)
             return self._fetch_directory(
                 url, agent_type, None, deadline, attempt)
+        except AddressRefused:
+            return self._failed(url, ADDRESS_REFUSED, attempt)
         except Exception as exception:  # noqa: B902
             # The address and everything it sends are chosen by the sender
             # of the request, so any failure at all is a directory that

@@ -95,6 +95,20 @@ CLIENT_TIMEOUT_SECONDS = 3600
 OTHER_KEY_X = "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"
 
 
+# The check the default client makes of each address it connects to.
+CONNECTABLE = directory._connectable
+LOOPBACK = "127.0.0.1"
+
+
+@pytest.fixture(autouse=True)
+def loopback_connectable(monkeypatch):
+    """The tests' servers listen on the loopback address, which the default
+    client refuses in use. It is allowed here so they can be reached, and
+    the tests of refused addresses put the check back."""
+    monkeypatch.setattr(directory, "_connectable",
+                        lambda host: host == LOOPBACK or CONNECTABLE(host))
+
+
 def _fetcher(http, clock=None, limit=DEFAULT_MAX_RESPONSE_BYTES,
              timer=None):
     return DirectoryFetcher(http, clock or Clock(NOW_SECONDS), limit,
@@ -174,6 +188,66 @@ def test_directory_as_long_as_the_limit_allows_is_read(declare_length):
     assert _fetch(http, limit=len(body)).success
 
 
+# Each address, and whether a fetch may connect to it, from the IANA IPv4
+# and IPv6 Special-Purpose Address Registries, multicast, and the IPv4
+# address an IPv6 address carries.
+REFUSED_ADDRESSES = [
+    ("8.8.8.8", False),
+    ("0.1.2.3", True),
+    ("10.1.2.3", True),
+    ("100.64.0.1", True),
+    ("127.0.0.1", True),
+    ("169.254.169.254", True),
+    ("172.16.0.1", True),
+    ("192.0.0.8", True),
+    ("192.0.0.9", False),
+    ("192.0.2.1", True),
+    ("192.31.196.1", False),
+    ("192.88.99.1", False),
+    ("192.88.99.2", True),
+    ("192.168.1.1", True),
+    ("198.18.0.1", True),
+    ("198.51.100.1", True),
+    ("203.0.113.1", True),
+    ("224.0.0.1", True),
+    ("239.255.255.250", True),
+    ("240.0.0.1", True),
+    ("255.255.255.255", True),
+    ("2606:4700::1111", False),
+    ("::1", True),
+    ("::", True),
+    ("::ffff:8.8.8.8", True),
+    ("::127.0.0.1", True),
+    ("::8.8.8.8", False),
+    ("64:ff9b::808:808", False),
+    ("64:ff9b::7f00:1", True),
+    ("64:ff9b::a9fe:a9fe", True),
+    ("64:ff9b:1::808:808", True),
+    ("2002:808:808::1", False),
+    ("2002:7f00:1::1", True),
+    ("2002:a00:1::1", True),
+    ("2001::1", True),
+    ("2001:1::1", False),
+    ("2001:2::1", True),
+    ("2001:3::1", False),
+    ("2001:db8::1", True),
+    ("3fff::1", True),
+    ("5f00::1", True),
+    ("fc00::1", True),
+    ("fd00::1", True),
+    ("fe80::1", True),
+    ("fec0::1", True),
+    ("ff02::1", True),
+    ("ff0e::1", True),
+]
+
+
+@pytest.mark.parametrize("address,refused", REFUSED_ADDRESSES)
+def test_an_address_is_refused_unless_globally_reachable(address, refused):
+    assert directory.is_refused_address(
+        ipaddress.ip_address(address)) is refused
+
+
 @pytest.mark.parametrize("url,safe", [
     ("https://agent.example/keys", True),
     ("https://8.8.8.8/keys", True),
@@ -199,7 +273,13 @@ def test_directory_as_long_as_the_limit_allows_is_read(declare_length):
     ("https://[fec0::1]/keys", False),
     ("https://[fd00::1]/keys", False),
     ("https://[::ffff:127.0.0.1]/keys", False),
-    ("https://[::ffff:8.8.8.8]/keys", True),
+    # The registry marks every IPv4-mapped address as not globally
+    # reachable, whatever it carries.
+    ("https://[::ffff:8.8.8.8]/keys", False),
+    ("https://198.18.0.1/keys", False),
+    ("https://[64:ff9b::7f00:1]/keys", False),
+    ("https://[2002:7f00:1::]/keys", False),
+    ("https://[ff02::1]/keys", False),
     ("not a url", False),
     (None, False),
 ])
@@ -886,7 +966,10 @@ TUNNELED_HOST = "agent.test"
 class _TunnelProxy(_TlsServer):
 
     """A proxy on the loopback address that opens a tunnel, and answers
-    over TLS through it as the host the tunnel was opened to."""
+    over TLS through it as the host the tunnel was opened to. requested is
+    the request line it was sent, or None."""
+
+    requested = None
 
     def _serve(self):
         try:
@@ -908,27 +991,85 @@ class _TunnelProxy(_TlsServer):
         self.sent.set()
 
 
-def test_the_default_client_reads_a_response_through_a_proxy_tunnel(
-        monkeypatch, tmp_path):
+def test_the_default_client_uses_no_proxy(monkeypatch, tmp_path):
+    # A proxy would connect to an address the client never checked, so the
+    # one the process names is not used, and the request goes to the host.
     proxy = _TunnelProxy(TLS_RESPONSE, tmp_path)
-    _trust(monkeypatch, proxy)
-    # urllib takes the proxy from getproxies, which the test gives it
-    # directly, so no setting of the process or the system is read.
+    server = _TlsServer(TLS_RESPONSE, tmp_path)
+    _trust(monkeypatch, server)
     monkeypatch.setattr(
         urllib.request, "getproxies",
         lambda: {"https": proxy.url.replace("https:", "http:")})
     monkeypatch.setattr(urllib.request, "proxy_bypass", lambda host: False)
     try:
         answer = UrllibHttpClient(SystemTimer()).get(
-            "https://%s/keys" % TUNNELED_HOST, {}, HOLD_LIMIT_SECONDS)
-        # Python 3.10 asks with HTTP/1.0 and later versions with 1.1.
-        assert proxy.requested.startswith(
-            b"CONNECT %s:443 HTTP/" % TUNNELED_HOST.encode("ascii"))
+            server.url, {}, HOLD_LIMIT_SECONDS)
         assert answer.status == 200
         assert b"".join(answer.chunks) == TLS_BODY
         answer.close()
+        assert proxy.requested is None
     finally:
         proxy.close()
+        server.close()
+
+
+# The addresses a name resolves to are each checked before any is connected
+# to.
+
+def _resolving_name_to(monkeypatch, *hosts, port=443):
+    def getaddrinfo(host, *args, **kwargs):
+        return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "",
+                 (address, port)) for address in hosts]
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+
+def _connecting_to(monkeypatch):
+    targets = []
+    connect_one = directory._Exchange._connect_one
+
+    def record(self, sock, target):
+        targets.append(target[0])
+        return connect_one(self, sock, target)
+
+    monkeypatch.setattr(directory._Exchange, "_connect_one", record)
+    return targets
+
+
+@pytest.mark.parametrize("address", [
+    "127.0.0.1", "10.0.0.1", "169.254.169.254"])
+def test_a_name_that_resolves_to_a_refused_address_is_not_fetched(
+        monkeypatch, address):
+    monkeypatch.setattr(directory, "_connectable", CONNECTABLE)
+    _resolving_name_to(monkeypatch, address)
+    targets = _connecting_to(monkeypatch)
+    timer = ManualTimer()
+    entry = DirectoryFetcher(
+        UrllibHttpClient(timer), Clock(NOW_SECONDS),
+        DEFAULT_MAX_RESPONSE_BYTES, timer=timer).fetch(
+        AGENT_DIRECTORY_URL, AGENT_TYPE_DIRECTORY, FETCH_TIMEOUT_SECONDS)
+    assert not entry.success
+    assert entry.failure_reason == directory.ADDRESS_REFUSED
+    assert targets == []
+
+
+def test_a_refused_address_is_passed_over_for_one_that_may_be_connected(
+        monkeypatch):
+    server = _Server(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+    port = int(server.url.split(":")[2].split("/")[0])
+    # The loopback address stands for a public one, as it is allowed here.
+    _resolving_name_to(monkeypatch, "10.0.0.1", "169.254.169.254", LOOPBACK,
+                       port=port)
+    targets = _connecting_to(monkeypatch)
+    try:
+        answer = UrllibHttpClient(ManualTimer()).get(
+            "http://agent.test:%d/keys" % port, {}, HOLD_LIMIT_SECONDS)
+        assert answer.status == 200
+        assert b"".join(answer.chunks) == b"{}"
+        answer.close()
+        assert targets == [LOOPBACK]
+    finally:
+        server.close()
 
 
 # The cache and the default client together, as the element runs them. Both
