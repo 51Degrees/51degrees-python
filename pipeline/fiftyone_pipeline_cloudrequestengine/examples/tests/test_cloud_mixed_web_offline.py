@@ -402,7 +402,7 @@ def test_a_response_to_a_failed_request_carries_no_etag(cloud, path):
     stub.failing = True
     response = client_side(client, path)
 
-    assert response.status_code == 200
+    assert response.status_code == 503
     assert response.headers.get("Cache-Control") == NOT_CACHEABLE
     assert "ETag" not in response.headers
 

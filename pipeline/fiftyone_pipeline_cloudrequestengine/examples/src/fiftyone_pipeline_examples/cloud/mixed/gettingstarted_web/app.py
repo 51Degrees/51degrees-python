@@ -243,8 +243,11 @@ def create_pipeline(logger, resource_key=None, license_key=None,
             "enable_cookies": True,
         },
         # Record a processing failure in the flow data instead of raising
-        # it, so the page still renders. Set to False while developing to
-        # see failures straight away.
+        # it, so the page still renders, for example with only one of the
+        # products. A failed request to the cloud service leaves no values
+        # to show, so the routes answer it with 503 or 502 and the error
+        # instead. Set to False while developing to see failures straight
+        # away.
         "suppress_process_exceptions": True,
     }
 
@@ -280,6 +283,12 @@ def create_app(pipeline):
     # else can set the header to any address.
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
+    # A request whose request to the cloud service failed has no values to
+    # show, so it is answered with 503 when the service could not be
+    # reached, or 502 when it answered with an error, and the error, with
+    # the keys hidden. An empty page would hide what went wrong.
+    ExampleUtils.answer_cloud_failures(app, lambda: pipeline)
+
     @app.route("/")
     def index():
 
@@ -293,7 +302,9 @@ def create_app(pipeline):
             # fields the client-side script posts.
             flowdata.evidence.add_from_dict(webevidence(request))
 
-            flowdata.process()
+            # A failed request to the cloud service is raised, and answered
+            # with its error.
+            ExampleUtils.process(flowdata)
 
             response = make_response()
 
@@ -316,14 +327,16 @@ def create_app(pipeline):
     @app.route("/51Degrees.core.js")
     def core_js():
 
-        return javascript_response(pipeline, request)
+        return ExampleUtils.respond_unless_the_cloud_failed(
+            javascript_response, pipeline, request)
 
     # The client-side script posts the evidence it gathers here, and gets
     # back the results of processing it as JSON.
     @app.route("/json", methods=["POST"])
     def json_results():
 
-        return json_response(pipeline, request)
+        return ExampleUtils.respond_unless_the_cloud_failed(
+            json_response, pipeline, request)
 
     return app
 

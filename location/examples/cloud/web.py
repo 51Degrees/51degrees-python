@@ -54,11 +54,15 @@ from pathlib import Path
 
 try:
     # Imported as part of a package, as Flask does.
-    from .example_utils import get_paid_key_note_html, needs_paid_key
+    from .example_utils import (
+        answer_cloud_failures, get_paid_key_note_html, needs_paid_key,
+        process, respond_unless_the_cloud_failed)
 except ImportError:
     # Run as a script, so the helper is read from the folder beside it.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from example_utils import get_paid_key_note_html, needs_paid_key  # pylint: disable=import-error
+    from example_utils import (  # pylint: disable=import-error
+        answer_cloud_failures, get_paid_key_note_html, needs_paid_key,
+        process, respond_unless_the_cloud_failed)
 
 # Where to ask about a paid resource key, for the properties a free key
 # does not return.
@@ -147,6 +151,12 @@ else:
 
     app = Flask(__name__)
 
+    # A request whose request to the cloud service failed has no values to
+    # show, so it is answered with 503 when the service could not be
+    # reached, or 502 when it answered with an error, and the error, with
+    # the keys hidden, rather than with a bare 500.
+    answer_cloud_failures(app, lambda: pipeline)
+
     # First we make a JSON route that will be called from the client side and will return
     # a JSON encoded property database using any additional evidence provided by the client.
     # json_response processes the request and sets the cache headers, so a browser keeps a
@@ -155,7 +165,8 @@ else:
     @app.route('/json', methods=['POST'])
     def jsonroute():
 
-        return json_response(pipeline, request)
+        return respond_unless_the_cloud_failed(
+            json_response, pipeline, request)
 
     # Helper function to get a property value if it exists and return
     # the reason why if it doesn't
@@ -186,9 +197,10 @@ else:
 
             flowData.evidence.add_from_dict(webevidence(request))
 
-            # Process the flowData
+            # Process the flowData. A failed request to the cloud service
+            # is raised, and answered with its error.
 
-            flowData.process()
+            process(flowData)
 
             # The JavaScript created by the pipeline
             javascript = flowData.javascriptbuilder.javascript
