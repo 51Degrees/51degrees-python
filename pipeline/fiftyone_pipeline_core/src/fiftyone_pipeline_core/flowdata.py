@@ -154,11 +154,21 @@ def _set_finished(element_data, finished):
         object.__setattr__(element_data, "_finished", finished)
 
 
-def _keys_written_by(flow_element):
+def keys_written_by(flow_element):
 
-    # The data keys, in lower case, of the ElementData a FlowElement may
-    # write while it processes, being its own and those it shares.
-    keys = [str(flow_element.datakey).lower()]
+    """!
+    The data keys, in lower case, of the ElementData a FlowElement may write
+    while it processes, being its own and those it names in its
+    shared_data_keys.
+
+    @type flow_element: FlowElement
+    @param flow_element: The FlowElement
+    @rtype: tuple
+    @return: The keys, in lower case
+    """
+
+    # An empty data key is no data, so it is left out.
+    keys = [str(getattr(flow_element, "datakey", "")).lower()]
     shared = getattr(flow_element, "shared_data_keys", ()) or ()
     if isinstance(shared, str):
         shared = (shared,)
@@ -166,7 +176,7 @@ def _keys_written_by(flow_element):
         key = str(key).lower()
         if key not in keys:
             keys.append(key)
-    return keys
+    return tuple(key for key in keys if key)
 
 
 # What FlowData._writing holds while processing between FlowElements, when
@@ -305,12 +315,12 @@ class FlowData:
 
         # A Pipeline holds the keys each element shares as they were when it
         # was built.
-        keys_written_by = getattr(
-            self.pipeline, "keys_written_by", _keys_written_by)
+        written_by = getattr(
+            self.pipeline, "keys_written_by", keys_written_by)
         self._writing = _NO_ELEMENT
         for flow_element in self.pipeline.flow_elements:
             if self.stopped is not True:
-                keys = keys_written_by(flow_element)
+                keys = written_by(flow_element)
                 # A FlowElement that shares data another added may write it
                 # again while it processes.
                 for key in keys:

@@ -24,7 +24,7 @@ import threading
 from types import MappingProxyType
 
 from .evidence_keyfilter import EvidenceKeyFilter
-from .flowdata import FlowData
+from .flowdata import FlowData, keys_written_by
 from .flowelement import cache_reuses_data
 from .logger import Logger
 from .messages import Messages
@@ -70,31 +70,6 @@ def check_usage_sharing_last(flow_elements):
 # of pipelines, and while a cache is checked and given to an element, so
 # that each of the two is one step to the other.
 shared_data_lock = threading.RLock()
-
-
-def keys_written_by(flow_element):
-
-    """!
-    The data keys, in lower case, of the ElementData a FlowElement may write
-    while it processes, being its own and those it names in its
-    shared_data_keys.
-
-    @type flow_element: FlowElement
-    @param flow_element: The FlowElement
-    @rtype: tuple
-    @return: The keys, in lower case
-    """
-
-    # An empty data key is no data, so it is left out.
-    keys = [str(getattr(flow_element, "datakey", "")).lower()]
-    shared = getattr(flow_element, "shared_data_keys", ()) or ()
-    if isinstance(shared, str):
-        shared = (shared,)
-    for key in shared:
-        key = str(key).lower()
-        if key not in keys:
-            keys.append(key)
-    return tuple(key for key in keys if key)
 
 
 def data_keys_held_by(flow_element):
