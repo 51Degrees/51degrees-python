@@ -228,7 +228,9 @@ def create_app(resource_key, license_key, api):
                     "add_javascript_builder": False,
                     "use_setheader_properties": False,
                     # A failed cloud request still gives the two
-                    # properties, so it is recorded rather than raised.
+                    # properties, so it is recorded rather than raised,
+                    # and the route answers it with 503 or 502, the
+                    # error and the two properties.
                     "suppress_process_exceptions": True})
                     .add(CloudRequestEngine(settings))
                     .add(DerivedCloud())
@@ -250,6 +252,19 @@ def create_app(resource_key, license_key, api):
                 key[len("header."):].lower() for key in answer.json()
                 if key.lower().startswith("header.")})
         return fetched[0]
+
+    def failed(answer, error, status):
+        """!
+        The answer to a request the cloud failed, with the error beside
+        the values in answer, the keys hidden, as an error can name the
+        address, which holds the Resource Key, and the header that keeps
+        it out of every cache. A failure is not kept.
+        """
+        response = jsonify(**answer, error=ExampleUtils.hide_keys(
+            error, resource_key, license_key))
+        response.status_code = status
+        response.headers["Cache-Control"] = "private, no-cache"
+        return response
 
     @app.route("/")
     def index():
@@ -286,14 +301,30 @@ def create_app(resource_key, license_key, api):
                 "POST", api + resource_key + ".json",
                 api + Constants.HIDDEN_VALUE + ".json", data=evidence)
             if answer.status_code >= 400:
-                return jsonify(
-                    error=f"HTTP {answer.status_code}: {trim(answer.text)}")
+                # The keys are hidden before the text is cut short, so no
+                # part of one is left at the cut.
+                text = trim(ExampleUtils.hide_keys(
+                    answer.text, resource_key, license_key))
+                return failed({}, f"HTTP {answer.status_code}: {text}", 502)
             derived = answer.json().get("derived")
             return jsonify(
                 source=read(derived, "humanconfidencesource"),
                 humanConfidence=read(derived, "humanconfidence"))
-        except (requests.RequestException, ValueError) as error:
-            return jsonify(error=str(error))
+        except requests.RequestException as error:
+            # 503 when the cloud could not be reached, and 502 for any other
+            # failure of the request.
+            return failed(
+                {}, ExampleUtils.get_cloud_failure_message(error),
+                ExampleUtils.get_cloud_failure_status(error))
+        except ValueError as error:
+            # A redirect, or an answer that is not the JSON asked for.
+            return failed({}, str(error), 502)
+        except (AttributeError, KeyError, TypeError) as error:
+            # JSON that is not the shape asked for, such as a list where an
+            # object is read.
+            return failed(
+                {}, "The cloud service gave an answer that could not be "
+                    f"used. {type(error).__name__}: {error}", 502)
 
     # Active: the page sends the sealed result and its page id. They go
     # into the evidence, and the two properties are read from the derived
@@ -303,10 +334,18 @@ def create_app(resource_key, license_key, api):
 
         try:
             flowdata = pipeline().create_flowdata()
-        except Exception as error:
+        except ExampleUtils.CLOUD_FAILURES as error:
+            # For example the cloud refused the License Key when the
+            # pipeline asked what it carries. The page is told only that
+            # the pipeline could not be built, and the server's log what
+            # the cloud said. Settings the engine cannot use are not the
+            # cloud's failure, and are raised.
             LOGGER.error("Building the pipeline failed: %s",
-                         hide(str(error), license_key))
-            return jsonify(error=BUILD_FAILED)
+                         ExampleUtils.hide_keys(
+                             str(error), resource_key, license_key))
+            return failed(
+                {}, BUILD_FAILED,
+                ExampleUtils.get_cloud_failure_status(error))
         for name in ("humanconfidence", "humanconfidencepage"):
             flowdata.evidence.add(
                 "query." + name, request.form.get(name, ""))
@@ -314,9 +353,18 @@ def create_app(resource_key, license_key, api):
         source, source_reason = property_of(
             flowdata, "humanconfidencesource")
         value, reason = property_of(flowdata, "humanconfidence")
-        return jsonify(source=source, humanConfidence=value,
-                       humanConfidenceNullReason=reason,
-                       humanConfidenceSourceNullReason=source_reason)
+        answer = dict(source=source, humanConfidence=value,
+                      humanConfidenceNullReason=reason,
+                      humanConfidenceSourceNullReason=source_reason)
+        # The request to the cloud failed, so the level is not the one the
+        # browser tests earned. Say so with 503 or 502 and the error.
+        failure = flowdata.errors.get(ExampleUtils.CLOUD_REQUEST_KEY)
+        if failure is not None:
+            error = failure.exception_instance
+            return failed(
+                answer, ExampleUtils.get_cloud_failure_message(error),
+                ExampleUtils.get_cloud_failure_status(error))
+        return jsonify(**answer)
 
     return app
 
@@ -336,15 +384,6 @@ def property_of(flowdata, name):
     if value.has_value():
         return value.value(), None
     return None, value.no_value_message()
-
-
-def hide(text, license_key):
-
-    """!
-    The text with the License Key left out, for the server's log.
-    """
-
-    return text.replace(license_key, "(hidden)") if license_key else text
 
 
 def client_ip(address):

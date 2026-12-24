@@ -161,15 +161,18 @@
   }
 
   function showRead(answer) {
-    if (answer.error) {
-      show("redeem-detail", answer.error, FAIL);
-      show("redeem-level", "no level", NONE);
-      return;
-    }
     // With no source, the sealed result wasn't redeemed, and the server
-    // says why.
-    show("redeem-detail", answer.source
-      || answer.humanConfidenceSourceNullReason || "not returned", NONE);
+    // says why. When the request to the cloud failed, the server says so
+    // too, and still gives the level and the reason.
+    var detail = answer.source
+      || answer.humanConfidenceSourceNullReason || "not returned";
+    if (answer.error) {
+      show("redeem-detail", answer.error
+        + (answer.humanConfidenceSourceNullReason
+          ? " " + answer.humanConfidenceSourceNullReason : ""), FAIL);
+    } else {
+      show("redeem-detail", detail, NONE);
+    }
     if (answer.humanConfidence) {
       show("redeem-level", answer.humanConfidence,
         levelClass(answer.humanConfidence));

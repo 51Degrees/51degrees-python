@@ -71,6 +71,12 @@ app = Flask(__name__)
 
 pipeline = None
 
+# A request whose request to the cloud service failed has no values to show,
+# so it is answered with 503 when the service could not be reached, or 502
+# when it answered with an error, and the error, with the keys hidden,
+# rather than with a bare 500.
+ExampleUtils.answer_cloud_failures(app, lambda: pipeline)
+
 
 def build_pipeline(resource_key):
     global pipeline
@@ -125,8 +131,9 @@ def index():
 
         flowdata.evidence.add(Constants.EVIDENCE_QUERY_CLIENT_IP_51D_KEY, client_ip)
 
-        # Process the flowdata
-        flowdata.process()
+        # Process the flowdata. A failed request to the cloud service is
+        # raised, and answered with its error.
+        ExampleUtils.process(flowdata)
 
         ip_data = flowdata.ip
 
