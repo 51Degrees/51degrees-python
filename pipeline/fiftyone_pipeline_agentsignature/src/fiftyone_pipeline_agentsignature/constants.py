@@ -30,7 +30,6 @@ import os
 EVIDENCE_SEPARATOR = "."
 EVIDENCE_HEADER_PREFIX = "header"
 EVIDENCE_QUERY_PREFIX = "query"
-EVIDENCE_SERVER_PREFIX = "server"
 
 # The header names, without a prefix. A request that arrives directly carries
 # them under 'header', and one forwarded by a caller's own pipeline under
@@ -48,7 +47,6 @@ EVIDENCE_HOST_KEY = "header.host"
 EVIDENCE_PROTOCOL_KEY = "header.protocol"
 EVIDENCE_QUERY_SIGNATURE_KEY = "query.signature"
 EVIDENCE_QUERY_SIGNATURE_INPUT_KEY = "query.signature-input"
-EVIDENCE_QUERY_SIGNATURE_AGENT_KEY = "query.signature-agent"
 
 # The request line, from which '@method', '@path', '@query' and
 # '@target-uri' are rebuilt.

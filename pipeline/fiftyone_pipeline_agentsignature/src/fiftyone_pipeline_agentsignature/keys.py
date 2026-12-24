@@ -185,7 +185,6 @@ class JsonWebKey:
         self.y = get_string(source, "y")
         self.modulus = get_string(source, "n")
         self.exponent = get_string(source, "e")
-        self.times_were_in_milliseconds = False
         self.not_before = self._read_time(get_integer(source, "nbf"))
         self.expires = self._read_time(get_integer(source, "exp"))
         self._thumbprint = None
@@ -228,7 +227,6 @@ class JsonWebKey:
             return None
         if value > MILLISECOND_THRESHOLD:
             value //= MILLISECONDS_PER_SECOND
-            self.times_were_in_milliseconds = True
         if value < MIN_UNIX_SECONDS or value > MAX_UNIX_SECONDS:
             return None
         return value
@@ -237,15 +235,13 @@ class JsonWebKey:
 class KeyDirectory:
 
     """!
-    A key directory, which is a JSON Web Key set with the purpose and the
-    signature agent the directory may state.
+    A key directory, which is a JSON Web Key set with the purpose the
+    directory may state.
     """
 
-    def __init__(self, keys, purpose, signature_agent, milliseconds):
+    def __init__(self, keys, purpose):
         self.keys = keys
         self.purpose = purpose
-        self.signature_agent = signature_agent
-        self.times_were_in_milliseconds = milliseconds
 
     @staticmethod
     def parse(source):
@@ -265,11 +261,7 @@ class KeyDirectory:
                 if key is not None]
         if not keys:
             return None
-        return KeyDirectory(
-            keys,
-            get_property_text(root, "purpose"),
-            get_string(root, "signature_agent"),
-            any(key.times_were_in_milliseconds for key in keys))
+        return KeyDirectory(keys, get_property_text(root, "purpose"))
 
     def find_key(self, key_id):
         """!
@@ -297,21 +289,14 @@ class AgentCard:
     def __init__(self, root, client_id, jwks_uri, jwks):
         self.client_id = client_id
         self.client_name = get_property_text(root, "client_name")
-        self.client_uri = get_string(root, "client_uri")
         self.jwks_uri = jwks_uri
         self.jwks = jwks
-        contacts = root.get("contacts")
-        self.contacts = [c for c in contacts if isinstance(c, str)] \
-            if isinstance(contacts, list) else None
         web_bot_auth = root.get("web_bot_auth")
         if not isinstance(web_bot_auth, dict):
             web_bot_auth = {}
         self.product_token = get_property_text(
             web_bot_auth, "rfc9309-product-token")
         self.purpose = get_property_text(web_bot_auth, "purpose")
-        self.trigger = get_string(web_bot_auth, "trigger")
-        self.expected_user_agent = get_string(
-            web_bot_auth, "expected-user-agent")
 
     @staticmethod
     def parse(text, card_url):

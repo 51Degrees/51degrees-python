@@ -267,10 +267,8 @@ def test_directory_without_a_key_is_refused(text):
 def test_directory_with_a_key_is_read():
     directory = KeyDirectory.parse(json.dumps({
         "keys": [public_part(ED25519_TEST_KEY)],
-        "purpose": "testing",
-        "signature_agent": "https://signature-agent.test"}))
+        "purpose": "testing"}))
     assert directory.purpose == "testing"
-    assert directory.signature_agent == "https://signature-agent.test"
     assert directory.find_key(ED25519_THUMBPRINT) is directory.keys[0]
     assert directory.find_key("test-key-ed25519") is directory.keys[0]
     assert directory.find_key("other") is None
@@ -290,7 +288,6 @@ def test_key_times_in_milliseconds_are_read_as_seconds():
     not_before_ms = 1743465600000
     directory = KeyDirectory.parse(json.dumps({"keys": [dict(
         public_part(ED25519_TEST_KEY), nbf=not_before_ms)]}))
-    assert directory.times_were_in_milliseconds
     key = directory.keys[0]
     assert key.not_before == not_before_ms // 1000
     assert not key.is_valid_at(not_before_ms // 1000 - 1)

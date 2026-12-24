@@ -116,21 +116,6 @@ def test_a_size_below_one_is_refused(name):
         AgentSignatureConfiguration(**{name: 0})
 
 
-def test_evidence_keys_are_the_ones_the_element_reads():
-    assert AgentSignatureEvaluator(AgentSignatureConfiguration(
-        http_client=StubHttpClient())).evidence_keys == [
-        "header.signature", "header.signature-input",
-        "header.signature-agent", "header.host", "header.protocol",
-        "server.request-method", "server.request-path",
-        "server.request-query"]
-    trusted = AgentSignatureEvaluator(AgentSignatureConfiguration(
-        http_client=StubHttpClient(), trust_forwarded_evidence=True))
-    assert trusted.evidence_keys[8:] == [
-        "query.signature", "query.signature-input", "query.signature-agent",
-        "query.host", "query.protocol", "query.request-method",
-        "query.request-path", "query.request-query"]
-
-
 # A request with no signature.
 
 def test_request_with_no_signature_is_absent_and_says_why_for_each_value():

@@ -267,20 +267,6 @@ class AgentSignatureEvaluator:
             configuration.fetch_timeout_seconds,
             configuration.concurrency,
             timer)
-        keys = [c.EVIDENCE_SIGNATURE_KEY, c.EVIDENCE_SIGNATURE_INPUT_KEY,
-                c.EVIDENCE_SIGNATURE_AGENT_KEY, c.EVIDENCE_HOST_KEY,
-                c.EVIDENCE_PROTOCOL_KEY] + list(REQUEST_LINE_KEYS)
-        if configuration.trust_forwarded_evidence:
-            keys += [c.EVIDENCE_QUERY_PREFIX + c.EVIDENCE_SEPARATOR +
-                     key.split(c.EVIDENCE_SEPARATOR, 1)[1] for key in keys]
-        self._evidence_keys = keys
-
-    @property
-    def evidence_keys(self):
-        """!
-        The evidence keys the element reads.
-        """
-        return list(self._evidence_keys)
 
     def evaluate(self, evidence, stop_event=None):
         """!
