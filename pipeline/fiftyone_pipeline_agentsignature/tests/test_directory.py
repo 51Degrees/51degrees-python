@@ -751,6 +751,41 @@ def test_a_fetch_stopped_at_its_limit_is_logged_by_its_own_thread(caplog):
     assert timed_out[0].threadName != "advancing"
 
 
+class _ClientStoppedAtItsLimit:
+
+    """A client whose request is stopped by the cache's timer as it runs,
+    and fails on its own deadline at the same moment."""
+
+    def __init__(self, timer):
+        self._timer = timer
+
+    def get(self, url, headers, timeout_seconds):
+        self._timer.advance(FETCH_TIMEOUT_SECONDS)
+        raise TimeoutError(TIMED_OUT)
+
+
+def test_a_fetch_that_fails_at_its_limit_as_it_is_stopped_warns_once(
+        monkeypatch, caplog):
+    timer = ManualTimer()
+    cache = _cache(_ClientStoppedAtItsLimit(timer), Clock(NOW_SECONDS),
+                   wait=0, timer=timer)
+    stop = directory.FetchAttempt.stop
+
+    def failing_first(attempt):
+        # The fetch fails on its own deadline after the stop has settled
+        # the result and before the attempt is marked stopped.
+        cache._fetcher._failed(AGENT.key_url, TIMED_OUT, attempt)
+        stop(attempt)
+
+    monkeypatch.setattr(directory.FetchAttempt, "stop", failing_first)
+    caplog.set_level("WARNING", logger=directory.LOGGER.name)
+    cache.lookup(AGENT)
+    assert wait_until(lambda: cache.lookup(AGENT)[1] is not None)
+    assert wait_until(lambda: cache._runner._running == 0)
+    assert len([record for record in caplog.records
+                if TIMED_OUT in record.getMessage()]) == 1
+
+
 def test_no_more_fetches_run_at_once_than_the_concurrency():
     timer = ManualTimer()
     http = StubHttpClient()

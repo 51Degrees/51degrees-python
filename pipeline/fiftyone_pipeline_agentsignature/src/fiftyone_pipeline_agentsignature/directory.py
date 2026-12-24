@@ -770,15 +770,18 @@ class FetchAttempt:
 
     """!
     One fetch, which the cache stops at its time limit. Stopping aborts the
-    response being read, which wakes the fetch's thread to close it, and a
-    fetch stopped logs nothing more, because the cache has logged why it
-    stopped.
+    response being read, which wakes the fetch's thread to close it. A
+    stopped fetch logs nothing more. A fetch the cache runs is made with
+    logs False, so the fetcher logs no failure of its own, and the cache
+    writes the one warning, for the stop or for the fetch's failure,
+    whichever it settled on.
     """
 
-    def __init__(self):
+    def __init__(self, logs=True):
         self._lock = threading.Lock()
         self._responses = []
         self.stopped = False
+        self.logs = logs
 
     def track(self, response):
         with self._lock:
@@ -857,6 +860,12 @@ class DirectoryFetcher:
         Log that a fetch was stopped at its time limit.
         """
         self._failed(url, TIMED_OUT)
+
+    def report_failure(self, url, reason):
+        """!
+        Log why a fetch the cache ran could not be had.
+        """
+        self._failed(url, reason)
 
     def read_inline(self, url, content):
         """!
@@ -984,7 +993,7 @@ class DirectoryFetcher:
         return bytes(held)
 
     def _failed(self, url, reason, attempt=None):
-        if attempt is None or not attempt.stopped:
+        if attempt is None or (attempt.logs and not attempt.stopped):
             self._logger.warning(
                 "The key directory at '%s' could not be read because %s. "
                 "The request reports the Unverified status, which is not "
@@ -1281,7 +1290,7 @@ class DirectoryCache:
             self._fetch_count += 1
         future = Future()
         future.set_running_or_notify_cancel()
-        attempt = FetchAttempt()
+        attempt = FetchAttempt(logs=False)
         lock = threading.Lock()
 
         def finish(result):
@@ -1324,10 +1333,12 @@ class DirectoryCache:
                 result = DirectoryEntry.failed(
                     self._clock(), str(exception))
             limit.cancel()
+            # One warning, for whichever result was settled on under the
+            # lock, written here rather than on the timer's thread.
             if not finish(result):
-                # The timer stopped the fetch, and the warning is written
-                # here rather than on the timer's thread.
                 self._fetcher.report_timed_out(url)
+            elif not result.success:
+                self._fetcher.report_failure(url, result.failure_reason)
 
         try:
             if not self._runner.submit(load):
