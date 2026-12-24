@@ -493,6 +493,33 @@ def test_a_stop_after_an_agent_card_fails_is_warned_of_once(caplog):
     assert TIMED_OUT in _warnings(caplog)[0]
 
 
+class _RaisingLogger:
+
+    """A logger whose every warning raises, as a broken handler may."""
+
+    def warning(self, *args, **kwargs):
+        raise RuntimeError("the logger failed")
+
+
+def test_a_fetch_thread_carries_on_after_a_logger_that_raises():
+    timer = ManualTimer()
+    http = StubHttpClient()
+    for name in "ab":
+        http.add_directory(_url(name), directory_json(ED25519_TEST_KEY),
+                           status=404)
+    clock = Clock(NOW_SECONDS)
+    cache = DirectoryCache(
+        DirectoryFetcher(http, clock, DEFAULT_MAX_RESPONSE_BYTES,
+                         logger=_RaisingLogger(), timer=timer),
+        clock, 10, LIFETIME_SECONDS, NEGATIVE_LIFETIME_SECONDS, 0,
+        FETCH_TIMEOUT_SECONDS, 1, timer)
+    for name in "ab":
+        cache.lookup(_agent(name))
+        assert wait_until(lambda: cache.lookup(_agent(name))[1] is not None)
+    assert http.requested == [_url("a"), _url("b")]
+    assert wait_until(lambda: cache._runner._running == 0)
+
+
 def test_card_carrying_its_keys_is_read():
     http = StubHttpClient().add_directory(
         CARD_URL,

@@ -1197,7 +1197,13 @@ class _FetchRunner:
 
     def _run(self, job):
         while job is not None:
-            job()
+            try:
+                job()
+            except Exception:  # noqa: B902
+                # A job has set its result before anything that may raise,
+                # such as a logger that raises, so it is let go, and the
+                # thread carries on with the next rather than being lost.
+                pass
             with self._lock:
                 if self._waiting:
                     job = self._waiting.popleft()
