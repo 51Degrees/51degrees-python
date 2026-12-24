@@ -26,30 +26,39 @@ between requests.
 """
 
 import base64
+import datetime
 import errno
 import hashlib
+import ipaddress
 import json
 import os
 import selectors
 import socket
+import ssl
 import sys
 import threading
 import urllib.error
 import warnings
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 
 from fiftyone_pipeline_agentsignature.constants import (
     AGENT_TYPE_CIMD,
     AGENT_TYPE_DIRECTORY,
     AGENT_TYPE_JWKS_URI,
     DEFAULT_MAX_RESPONSE_BYTES,
+    DIRECTORY_MEDIA_TYPE,
     JSON_MEDIA_TYPE,
 )
 from fiftyone_pipeline_agentsignature.directory import (
     TIMED_OUT,
     DirectoryCache,
     DirectoryFetcher,
+    FetchAttempt,
     HttpResponse,
     UrllibHttpClient,
     is_safe_url,
@@ -668,7 +677,11 @@ class _Server:
         threading.Thread(target=self._serve, daemon=True).start()
 
     def _serve(self):
-        self._connection, _ = self._listener.accept()
+        try:
+            self._connection, _ = self._listener.accept()
+        except OSError:
+            # The test closed the listener before anything connected.
+            return
         self._connection.recv(65536)
         self._connection.sendall(self._response)
         self.sent.set()
@@ -679,6 +692,18 @@ class _Server:
         self._listener.close()
 
 
+def _close_only(sock):
+    sock.close()
+
+
+@pytest.fixture
+def woken_only(monkeypatch):
+    """Shutting a connection down does not wake a read waiting on it on
+    every system, so a test given this leaves the shutdown out, and only
+    the request's wake can end the read."""
+    monkeypatch.setattr(directory, "_shut_down", _close_only)
+
+
 @pytest.mark.parametrize("response, reading", [
     pytest.param(b"", "headers", id="no-headers"),
     pytest.param(b"HTTP/1.1 200 OK\r\nContent-Type: text", "headers",
@@ -687,21 +712,24 @@ class _Server:
                  "body", id="part-of-the-body"),
 ])
 def test_the_default_client_stops_a_request_at_its_time_limit(
-        response, reading):
+        response, reading, woken_only):
     server = _Server(response)
     timer = ManualTimer()
     outcome = []
     headers_read = threading.Event()
 
     def fetch():
+        answer = None
         try:
             answer = UrllibHttpClient(timer).get(
                 server.url, {}, CLIENT_TIMEOUT_SECONDS)
             headers_read.set()
             outcome.append(("headers read", b"".join(answer.chunks)))
-            answer.close()
         except Exception as error:  # noqa: B902
             outcome.append(("raised", type(error).__name__))
+        finally:
+            if answer is not None:
+                answer.close()
 
     reader = threading.Thread(target=fetch, daemon=True)
     reader.start()
@@ -716,15 +744,175 @@ def test_the_default_client_stops_a_request_at_its_time_limit(
         timer.advance(CLIENT_TIMEOUT_SECONDS)
         reader.join(30)
         assert not reader.is_alive()
-        # The request ended at the limit, with no more than it was sent.
-        if reading == "headers":
-            assert outcome[0][0] == "raised" or \
-                outcome[0] == ("headers read", b"")
-        else:
-            assert outcome[0] in (("headers read", b"{"),
-                                  ("raised", "IncompleteRead"))
+        # The request ended at the limit, which reads as the limit and not
+        # as the end of the response.
+        assert outcome == [("raised", "TimeoutError")]
     finally:
         server.close()
+
+
+def test_the_default_client_stops_a_tls_handshake_at_its_time_limit(
+        woken_only):
+    # The server reads the start of the handshake and answers nothing. The
+    # handshake waits only where the client can wake it, so this also fails
+    # if http.client no longer takes the client's TLS context.
+    server = _Server(b"")
+    timer = ManualTimer()
+    outcome = []
+
+    def fetch():
+        try:
+            UrllibHttpClient(timer).get(
+                server.url.replace("http:", "https:"), {},
+                CLIENT_TIMEOUT_SECONDS)
+            outcome.append("answered")
+        except Exception as error:  # noqa: B902
+            outcome.append(error)
+
+    reader = threading.Thread(target=fetch, daemon=True)
+    reader.start()
+    try:
+        assert server.sent.wait(HOLD_LIMIT_SECONDS)
+        assert not outcome
+        timer.advance(CLIENT_TIMEOUT_SECONDS)
+        reader.join(HOLD_LIMIT_SECONDS)
+        assert not reader.is_alive()
+        # urllib gives a failure to connect as a URLError, and its reason
+        # gives the time limit as the fetch's reason.
+        assert len(outcome) == 1
+        assert isinstance(outcome[0], urllib.error.URLError)
+        assert isinstance(outcome[0].reason, TimeoutError)
+    finally:
+        server.close()
+
+
+# A body that, with the headers, fills one TLS record longer than one read
+# of the response, so the rest of the record is decrypted and held while
+# the socket has nothing more to read.
+TLS_BODY = b"{" + b" " * 12000 + b"}"
+
+
+def _certificate():
+    """A key and a certificate for the loopback address, made for the
+    test, as PEM text."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "loopback")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    certificate = x509.CertificateBuilder().subject_name(name).issuer_name(
+        name).public_key(key.public_key()).serial_number(
+        x509.random_serial_number()).not_valid_before(
+        now - datetime.timedelta(days=1)).not_valid_after(
+        now + datetime.timedelta(days=1)).add_extension(
+        x509.SubjectAlternativeName([
+            x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
+            x509.DNSName(TUNNELED_HOST)]), critical=False).add_extension(
+        x509.BasicConstraints(ca=True, path_length=None),
+        critical=True).sign(key, hashes.SHA256())
+    return (key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption()),
+        certificate.public_bytes(serialization.Encoding.PEM))
+
+
+class _TlsServer(_Server):
+
+    """A server on the loopback address that answers over TLS."""
+
+    def __init__(self, response, tmp_path):
+        key, certificate = _certificate()
+        (tmp_path / "key.pem").write_bytes(key)
+        (tmp_path / "certificate.pem").write_bytes(certificate)
+        self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.context.load_cert_chain(
+            str(tmp_path / "certificate.pem"), str(tmp_path / "key.pem"))
+        self.certificate = certificate.decode("ascii")
+        super(_TlsServer, self).__init__(response)
+        self.url = self.url.replace("http:", "https:")
+
+    def _serve(self):
+        try:
+            connection, _ = self._listener.accept()
+            self._connection = self.context.wrap_socket(
+                connection, server_side=True)
+        except OSError:
+            return
+        self._connection.recv(65536)
+        self._connection.sendall(self._response)
+        self.sent.set()
+
+
+TLS_RESPONSE = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % \
+    len(TLS_BODY) + TLS_BODY
+
+
+def _trust(monkeypatch, server):
+    trusting = ssl.create_default_context(cadata=server.certificate)
+    monkeypatch.setattr(ssl, "_create_default_https_context",
+                        lambda: trusting)
+
+
+def test_the_default_client_reads_a_response_over_tls(monkeypatch, tmp_path):
+    server = _TlsServer(TLS_RESPONSE, tmp_path)
+    _trust(monkeypatch, server)
+    try:
+        # The real timer, so a read that waits for data already held ends
+        # at the hold limit rather than never.
+        answer = UrllibHttpClient(SystemTimer()).get(
+            server.url, {}, HOLD_LIMIT_SECONDS)
+        assert answer.status == 200
+        assert b"".join(answer.chunks) == TLS_BODY
+        answer.close()
+    finally:
+        server.close()
+
+
+# The host a proxy is asked to open a tunnel to.
+TUNNELED_HOST = "agent.test"
+
+
+class _TunnelProxy(_TlsServer):
+
+    """A proxy on the loopback address that opens a tunnel, and answers
+    over TLS through it as the host the tunnel was opened to."""
+
+    def _serve(self):
+        try:
+            connection, _ = self._listener.accept()
+        except OSError:
+            return
+        request = b""
+        while b"\r\n\r\n" not in request:
+            part = connection.recv(65536)
+            if not part:
+                return
+            request += part
+        self.requested = request.split(b"\r\n", 1)[0]
+        connection.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+        self._connection = self.context.wrap_socket(
+            connection, server_side=True)
+        self._connection.recv(65536)
+        self._connection.sendall(self._response)
+        self.sent.set()
+
+
+def test_the_default_client_reads_a_response_through_a_proxy_tunnel(
+        monkeypatch, tmp_path):
+    proxy = _TunnelProxy(TLS_RESPONSE, tmp_path)
+    _trust(monkeypatch, proxy)
+    for name in ("no_proxy", "NO_PROXY", "HTTPS_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("https_proxy", proxy.url.replace("https:", "http:"))
+    try:
+        answer = UrllibHttpClient(SystemTimer()).get(
+            "https://%s/keys" % TUNNELED_HOST, {}, HOLD_LIMIT_SECONDS)
+        # Python 3.10 asks with HTTP/1.0 and later versions with 1.1.
+        assert proxy.requested.startswith(
+            b"CONNECT %s:443 HTTP/" % TUNNELED_HOST.encode("ascii"))
+        assert answer.status == 200
+        assert b"".join(answer.chunks) == TLS_BODY
+        answer.close()
+    finally:
+        proxy.close()
 
 
 # The cache and the default client together, as the element runs them. Both
@@ -790,7 +978,7 @@ def _failure_reason(cache, agent):
 
 
 def test_the_cache_and_the_default_client_stop_a_fetch_together(
-        monkeypatch):
+        monkeypatch, woken_only):
     # A limit only the hand-moved timer reaches, so no read of a socket
     # times out first.
     timer = ManualTimer()
@@ -810,14 +998,15 @@ def test_the_cache_and_the_default_client_stop_a_fetch_together(
         assert not advancing.is_alive()
         for agent in agents:
             assert _failure_reason(cache, agent) == TIMED_OUT
-        # The fetch threads see the shut connections and end.
+        # The fetch threads are woken, and end.
         assert wait_until(lambda: _reading_bodies() == 0)
     finally:
         for server in servers:
             server.close()
 
 
-def test_the_real_timer_stops_one_stalled_fetch_after_another(monkeypatch):
+def test_the_real_timer_stops_one_stalled_fetch_after_another(
+        monkeypatch, woken_only):
     timer = SystemTimer()
     # The client is given a limit far beyond the test, so no socket times
     # out, and only the cache's stop, run by the timer, ends each fetch.
@@ -845,6 +1034,140 @@ def test_the_real_timer_stops_one_stalled_fetch_after_another(monkeypatch):
     finally:
         for server in servers:
             server.close()
+
+
+def test_a_read_that_is_stopped_gives_the_limit_as_the_reason(
+        monkeypatch, woken_only):
+    # The timer is not moved and the client is given a limit far beyond the
+    # test, so only the stop can end the read of the body, and only the
+    # read can say why it ended.
+    monkeypatch.setattr(directory, "is_safe_url", lambda url: True)
+    server = _Server(STALLED_BODY)
+    timer = ManualTimer()
+    fetcher = DirectoryFetcher(
+        _ClientWithItsOwnLimit(UrllibHttpClient(timer),
+                               CLIENT_TIMEOUT_SECONDS),
+        Clock(NOW_SECONDS), DEFAULT_MAX_RESPONSE_BYTES, timer=timer)
+    attempt = FetchAttempt()
+    entries = []
+    fetching = threading.Thread(target=lambda: entries.append(fetcher.fetch(
+        server.url, AGENT_TYPE_JWKS_URI, FETCH_TIMEOUT_SECONDS, attempt)),
+        daemon=True)
+    fetching.start()
+    try:
+        assert wait_until(lambda: _reading_bodies() == 1)
+        attempt.stop()
+        fetching.join(HOLD_LIMIT_SECONDS)
+        assert not fetching.is_alive()
+        assert entries[0].failure_reason == TIMED_OUT
+    finally:
+        server.close()
+
+
+class _ShortBodyClient:
+
+    """A client whose response ends a byte before its declared length,
+    with any further headers a test gives it."""
+
+    def __init__(self, headers=None):
+        self._headers = headers or {}
+
+    def get(self, url, headers, timeout_seconds):
+        body = directory_json(ED25519_TEST_KEY).encode("utf-8")
+        answer = {"content-type": DIRECTORY_MEDIA_TYPE}
+        answer.update(self._headers)
+        return HttpResponse(200, url, answer, len(body) + 1, iter([body]))
+
+
+class _DecodingClient:
+
+    """A client that decodes a compressed response, giving the decoded
+    body with the length the server declared for the encoded one."""
+
+    def get(self, url, headers, timeout_seconds):
+        body = directory_json(ED25519_TEST_KEY).encode("utf-8")
+        return HttpResponse(
+            200, url, {"content-type": DIRECTORY_MEDIA_TYPE,
+                       "content-encoding": "gzip"},
+            len(body) + ENCODED_EXTRA_BYTES, iter([body]))
+
+
+# How much longer than the decoded body the encoded one is, as compressing
+# a short document can make it.
+ENCODED_EXTRA_BYTES = 20
+
+
+def test_a_decoded_body_is_read_whatever_length_was_declared():
+    assert _fetch(_DecodingClient()).success
+
+
+@pytest.mark.parametrize("headers", [
+    pytest.param({}, id="no-encoding"),
+    # The identity encoding leaves the body as it is, so its length is the
+    # body's own.
+    pytest.param({"content-encoding": " Identity "}, id="identity"),
+])
+def test_a_body_shorter_than_its_declared_length_is_not_read(headers):
+    entry = _fetch(_ShortBodyClient(headers))
+    assert not entry.success
+    assert entry.failure_reason == directory.SHORT_BODY
+
+
+def test_a_stop_after_the_wait_for_data_still_reads_as_the_stop(
+        monkeypatch):
+    # The stop lands once the wait for data has ended and before the read,
+    # whose connection it has shut down, so the read gives no bytes. The
+    # server sends no body, so nothing is held to read before it.
+    server = _Server(HEADERS_WITHOUT_BODY)
+    stop_next = threading.Event()
+    wait = directory._Exchange._wait
+
+    def stop_then_wait(self, sock, events=selectors.EVENT_WRITE):
+        if events == selectors.EVENT_READ and stop_next.is_set():
+            stop_next.clear()
+            self.stop()
+            return True
+        return wait(self, sock, events)
+
+    monkeypatch.setattr(directory._Exchange, "_wait", stop_then_wait)
+    answer = UrllibHttpClient(ManualTimer()).get(
+        server.url, {}, CLIENT_TIMEOUT_SECONDS)
+    try:
+        stop_next.set()
+        with pytest.raises(TimeoutError):
+            b"".join(answer.chunks)
+    finally:
+        answer.close()
+        server.close()
+
+
+# A response's headers, declaring a body the server never sends.
+HEADERS_WITHOUT_BODY = b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n"
+
+
+class _ClosingServer(_Server):
+
+    """A server that closes the connection once it has sent the response."""
+
+    def _serve(self):
+        super(_ClosingServer, self)._serve()
+        if self._connection is not None:
+            self._connection.close()
+
+
+def test_a_server_that_closes_before_the_declared_length_gives_a_short_body(
+        monkeypatch):
+    monkeypatch.setattr(directory, "is_safe_url", lambda url: True)
+    server = _ClosingServer(STALLED_BODY)
+    try:
+        timer = ManualTimer()
+        entry = DirectoryFetcher(
+            UrllibHttpClient(timer), Clock(NOW_SECONDS),
+            DEFAULT_MAX_RESPONSE_BYTES, timer=timer).fetch(
+            server.url, AGENT_TYPE_JWKS_URI, FETCH_TIMEOUT_SECONDS)
+        assert entry.failure_reason == directory.SHORT_BODY
+    finally:
+        server.close()
 
 
 class _LateTimer(SystemTimer):

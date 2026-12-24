@@ -33,12 +33,14 @@ import errno
 import hashlib
 import hmac
 import http.client
+import io
 import ipaddress
 import logging
 import os
 import re
 import selectors
 import socket
+import ssl
 import threading
 import urllib.error
 import urllib.request
@@ -74,6 +76,7 @@ HTTPS_SCHEME = "https"
 LEGACY_IPV4 = re.compile(r"^[0-9a-fA-FxX.]+$")
 MAX_AGE = re.compile(r"(?:^|[,\s])max-age\s*=\s*\"?(\d+)\"?", re.IGNORECASE)
 TIMED_OUT = "the fetch took longer than its limit"
+SHORT_BODY = "the body was shorter than its declared length"
 # What a socket connecting without blocking answers while it connects.
 _CONNECTING = {errno.EINPROGRESS, errno.EWOULDBLOCK, errno.EALREADY,
                getattr(errno, "WSAEWOULDBLOCK", errno.EWOULDBLOCK)}
@@ -87,7 +90,11 @@ class HttpResponse:
     What an HTTP client gives back. headers maps each lower case name to its
     value, with several values joined by ', '. url is the address that
     answered, which differs from the one asked for when a redirect was
-    followed, or None when the client cannot say. chunks yields the body.
+    followed, or None when the client cannot say. chunks yields the body,
+    and content_length is the number of bytes it yields, or None when the
+    client cannot say. A client that decodes a content encoding keeps the
+    content-encoding header, and the length is then not checked unless the
+    encoding is identity.
 
     close releases the response, from the thread reading it. abort stops a
     read that another thread is waiting in, and must return at once, as the
@@ -133,10 +140,12 @@ class _Exchange:
     reading the headers or reading the body.
 
     The addresses are found on a thread of their own, and each socket is
-    made here and connected without blocking, so the wait for either can be
-    ended by stop, and no attempt to connect runs past the deadline. Each
-    connection is then shut down through a copy of its socket, which works
-    whether or not TLS has wrapped the socket since.
+    made here and connected without blocking. The TLS handshake and every
+    read of the response also wait on the socket and the wake pair
+    together. So stop ends any of these waits on every system, and none
+    runs past the deadline. Sending the request is limited by the time
+    left. Each connection is also shut down through a copy of its socket,
+    which works whether or not TLS has wrapped the socket since.
     """
 
     def __init__(self, timer, deadline):
@@ -219,13 +228,14 @@ class _Exchange:
         if result != 0:
             raise _ConnectFailed(result, "the connection failed")
 
-    def _wait(self, sock):
-        # Wait until the socket is ready to write to, which is when it has
-        # connected or failed to, or something wakes this thread. Raises once
-        # the request is stopped or its time has run out. The selector the
-        # platform offers has no limit on descriptor numbers, and on Windows
-        # it reports a failed connection as ready to write, so the caller
-        # reads the outcome from the socket either way.
+    def _wait(self, sock, events=selectors.EVENT_WRITE):
+        # Wait until the socket is ready for the events, by default ready to
+        # write to, which is when it has connected or failed to, or
+        # something wakes this thread. Raises once the request is stopped or
+        # its time has run out. The selector the platform offers has no
+        # limit on descriptor numbers, and on Windows it reports a failed
+        # connection as ready to write, so the caller reads the outcome from
+        # the socket either way.
         remaining = self._remaining()
         if self._stopped or remaining <= 0:
             raise TimeoutError(TIMED_OUT)
@@ -233,22 +243,83 @@ class _Exchange:
         try:
             selector.register(self._wake_reader, selectors.EVENT_READ)
             if sock is not None:
-                selector.register(sock, selectors.EVENT_WRITE)
+                selector.register(sock, events)
             ready = selector.select(remaining)
         finally:
             selector.close()
-        writable = False
-        for key, events in ready:
+        found = False
+        for key, happened in ready:
             if key.fileobj is self._wake_reader:
                 try:
                     self._wake_reader.recv(WAKE_BYTES)
                 except OSError:
                     pass
-            elif events & selectors.EVENT_WRITE:
-                writable = True
+            elif happened & events:
+                found = True
         if self._stopped:
             raise TimeoutError(TIMED_OUT)
-        return writable
+        return found
+
+    def handshake(self, sock):
+        """!
+        Run the TLS handshake of a socket TLS has wrapped without one.
+        """
+        sock.setblocking(False)
+        while True:
+            try:
+                sock.do_handshake()
+                break
+            except ssl.SSLWantReadError:
+                self._wait(sock, selectors.EVENT_READ)
+            except ssl.SSLWantWriteError:
+                self._wait(sock, selectors.EVENT_WRITE)
+        remaining = self._remaining()
+        if remaining <= 0:
+            raise TimeoutError(TIMED_OUT)
+        # Sending the request is limited by the time left.
+        sock.settimeout(remaining)
+
+    def response(self, sock, *args, **kwargs):
+        """!
+        The response on a connection, read through this exchange.
+        http.client makes it through the connection's response_class.
+        """
+        return http.client.HTTPResponse(
+            _ResponseSocket(sock, self), *args, **kwargs)
+
+    def read(self, sock, raw, buffer):
+        """!
+        Read from a socket into buffer, once it has data. A stop, or the
+        time running out, raises TimeoutError, so a stopped response never
+        reads as one that ended. A read the stop has cut short, whether it
+        gives no bytes or fails, raises TimeoutError too.
+        """
+        while True:
+            pending = getattr(sock, "pending", None)
+            # Data TLS has already decrypted is read without waiting, as
+            # the socket shows nothing more to read.
+            if (pending is None or not pending()) and \
+                    not self._wait(sock, selectors.EVENT_READ):
+                continue
+            try:
+                count = raw.readinto(buffer)
+            except ssl.SSLWantReadError:
+                continue
+            except ssl.SSLWantWriteError:
+                self._wait(sock, selectors.EVENT_WRITE)
+                continue
+            except OSError:
+                # Some systems fail a read of a connection that has been
+                # shut down, rather than give no bytes.
+                if self._stopped:
+                    raise TimeoutError(TIMED_OUT)
+                raise
+            # A stop that lands after the wait can end the read as the end
+            # of the connection would, and it reads as the stop it is.
+            if count == 0 and self._stopped:
+                raise TimeoutError(TIMED_OUT)
+            if count is not None:
+                return count
 
     def _wake(self):
         try:
@@ -300,11 +371,84 @@ def _shut_down(sock):
     sock.close()
 
 
+class _ResponseSocket:
+
+    """!
+    A connection's socket as http.client's response sees it, whose reads go
+    through the exchange.
+    """
+
+    def __init__(self, sock, exchange):
+        self._sock = sock
+        self._exchange = exchange
+
+    def makefile(self, mode):
+        return io.BufferedReader(
+            _Reader(self._sock, self._exchange), READ_CHUNK_BYTES)
+
+
+class _Reader(io.RawIOBase):
+
+    """!
+    Reads a response through the exchange. The request has been sent, so
+    the socket no longer blocks, and the exchange waits for each read.
+    """
+
+    def __init__(self, sock, exchange):
+        super(_Reader, self).__init__()
+        # The socket's own reader, which also keeps the socket open once
+        # http.client lets go of it, as the response it reads needs.
+        self._raw = sock.makefile("rb", buffering=0)
+        self._sock = sock
+        self._exchange = exchange
+        sock.setblocking(False)
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        return self._exchange.read(self._sock, self._raw, buffer)
+
+    def close(self):
+        if not self.closed:
+            self._raw.close()
+        super(_Reader, self).close()
+
+
+class _HandshakingContext:
+
+    """!
+    A TLS context whose sockets run their handshake through the exchange.
+    """
+
+    def __init__(self, context, exchange):
+        self._context = context
+        self._exchange = exchange
+
+    def wrap_socket(self, sock, server_hostname=None, **options):
+        options["do_handshake_on_connect"] = False
+        wrapped = self._context.wrap_socket(
+            sock, server_hostname=server_hostname, **options)
+        try:
+            self._exchange.handshake(wrapped)
+        except BaseException:
+            wrapped.close()
+            raise
+        return wrapped
+
+    def __getattr__(self, name):
+        return getattr(self._context, name)
+
+
 def _tracked(connection_class, exchange):
 
     def connect(host, **options):
         connection = connection_class(host, **options)
         connection._create_connection = exchange.connect
+        connection.response_class = exchange.response
+        context = getattr(connection, "_context", None)
+        if context is not None:
+            connection._context = _HandshakingContext(context, exchange)
         return connection
 
     return connect
@@ -399,8 +543,8 @@ class UrllibHttpClient:
             length,
             iter(lambda: response.read(READ_CHUNK_BYTES), b""),
             close,
-            # Shutting the connection down wakes the thread reading it,
-            # which then closes the response itself.
+            # Stopping the exchange wakes the thread reading the response,
+            # whose read then raises, and which closes the response itself.
             exchange.stop)
 
 
@@ -674,6 +818,15 @@ class DirectoryFetcher:
             if len(held) > self._max_response_bytes:
                 return None
             self._remaining(deadline)
+        # A body that ends before its declared length is a response cut
+        # short, which http.client reads without complaint. A decoded body
+        # need not be as long as the encoded one the length may count.
+        encoding = response.headers.get("content-encoding")
+        if response.content_length is not None and \
+                (encoding is None or
+                 encoding.strip().lower() == "identity") and \
+                len(held) < response.content_length:
+            raise ValueError(SHORT_BODY)
         return bytes(held)
 
     def _failed(self, url, reason, attempt=None):
