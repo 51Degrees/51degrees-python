@@ -414,12 +414,34 @@ BAD_SIGNATURE = "sig1=:" + base64.b64encode(bytes(64)).decode() + ":"
 
 def _directory_route(change):
     body = directory_json(ED25519_TEST_KEY)
-    if change == "digest-unreadable":
+    if change in SIGNED_DIGESTS:
         # Signed over the digest as it is sent, so the signature is good.
-        return _signed_directory_route(body, content_digest="sha-256=:AQ")
+        return _signed_directory_route(
+            body, content_digest=SIGNED_DIGESTS[change])
     route = _signed_directory_route(body)
     change(route.headers, body)
     return route
+
+
+# A digest the response is signed over as it is sent.
+SIGNED_DIGESTS = {
+    "digest-unreadable": "sha-256=:AQ",
+    "digest-other-algorithm-only": "sha-512=:" + base64.b64encode(
+        bytes(64)).decode() + ":",
+}
+# A member under another tag, put ahead of the directory member.
+OTHER_MEMBER = 'sig1=("@authority";req);tag="other"'
+
+
+def _second_member(signature_good):
+    def change(held, body):
+        held["Signature-Input"] = OTHER_MEMBER + ", " + \
+            held["Signature-Input"].replace("sig1=", "sig2=")
+        signature = held["Signature"].replace("sig1=", "sig2=")
+        held["Signature"] = "sig1=:AQ==:, " + (
+            signature if signature_good
+            else BAD_SIGNATURE.replace("sig1=", "sig2="))
+    return change
 
 
 def _set(**headers):
@@ -471,6 +493,17 @@ def _unsigned_with_digest(digest_body):
                  id="unsigned-digest-matches"),
     pytest.param(_unsigned_with_digest(lambda body: body + " "), False,
                  id="unsigned-digest-does-not-match"),
+    # Of two members, the one under the directory tag is checked.
+    pytest.param(_second_member(True), True,
+                 id="second-member-under-directory-tag-good"),
+    pytest.param(_second_member(False), False,
+                 id="second-member-under-directory-tag-bad"),
+    # A digest of another algorithm alone is not checked, signed or not.
+    pytest.param("digest-other-algorithm-only", True,
+                 id="signed-digest-other-algorithm-only"),
+    pytest.param(_set(Signature_Input=None, Signature=None,
+                      Content_Digest="sha-512=:AQID:"), True,
+                 id="unsigned-digest-other-algorithm-only"),
 ])
 def test_a_directory_response_is_used_as_its_signature_headers_say(
         change, used):
