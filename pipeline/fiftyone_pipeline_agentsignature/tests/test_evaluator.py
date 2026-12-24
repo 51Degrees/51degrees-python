@@ -31,6 +31,7 @@ import threading
 from datetime import datetime, timezone
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 from fiftyone_pipeline_agentsignature import (
     AgentSignatureConfiguration,
@@ -405,6 +406,24 @@ def test_a_fetch_that_finds_the_queue_full_reads_directory_unavailable():
     finally:
         for route in routes:
             route.release()
+
+
+def test_a_request_signed_with_an_rsa_key_shorter_than_2048_bits_is_invalid():
+    # A key the element cannot read counts as a signature that did not
+    # check out.
+    private = rsa.generate_private_key(public_exponent=65537, key_size=1536)
+    numbers = private.public_key().public_numbers()
+
+    def encode(value):
+        return base64.urlsafe_b64encode(value.to_bytes(
+            (value.bit_length() + 7) // 8, "big")).decode().rstrip("=")
+
+    http = StubHttpClient().add_directory(AGENT_DIRECTORY_URL, json.dumps(
+        {"keys": [{"kty": "RSA", "kid": "rsa-1536", "n": encode(numbers.n),
+                   "e": encode(numbers.e)}]}))
+    signed = sign(key=private, key_id="rsa-1536", algorithm="rsa-pss-sha512")
+    result = _evaluator(http).evaluate(signed.evidence())
+    assert _outcome(result) == (c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH)
 
 
 # Verification.

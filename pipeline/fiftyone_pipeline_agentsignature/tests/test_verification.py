@@ -330,6 +330,36 @@ def test_an_rsa_key_over_the_limit_is_not_checked(bits, verified):
     assert verify("rsa-pss-sha512", key, signed, signature) is verified
 
 
+# RSA-PSS with SHA-512 and a 64-byte salt cannot sign with a key of 1024
+# bits, so the short key is 1536 bits.
+SHORT_RSA_BITS = 1536
+SHORTEST_RSA_BITS = 2048
+
+
+def _rsa_jwk(private):
+    numbers = private.public_key().public_numbers()
+
+    def encode(value):
+        return b64url_encode(value.to_bytes((value.bit_length() + 7) // 8,
+                                            "big"))
+
+    return {"kty": "RSA", "kid": "rsa-%d" % private.key_size,
+            "n": encode(numbers.n), "e": encode(numbers.e)}
+
+
+@pytest.mark.parametrize("bits,verified", [
+    (SHORT_RSA_BITS, False), (SHORTEST_RSA_BITS, True)])
+def test_an_rsa_key_shorter_than_2048_bits_is_not_checked(bits, verified):
+    private = rsa.generate_private_key(public_exponent=65537, key_size=bits)
+    signed = b"a signature base"
+    signature = private.sign(
+        signed, padding.PSS(mgf=padding.MGF1(hashes.SHA512()), salt_length=64),
+        hashes.SHA512())
+    key = JsonWebKey.parse(_rsa_jwk(private))
+    assert modulus_bits(b64url_decode(key.modulus)) == bits
+    assert verify("rsa-pss-sha512", key, signed, signature) is verified
+
+
 def test_modulus_bits_ignore_leading_zero_bytes():
     assert modulus_bits(b"\x00\x00\x01") == 1
     assert modulus_bits(b"\x00\x80\x00") == 16

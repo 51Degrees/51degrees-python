@@ -166,6 +166,10 @@ MAX_SIGNATURE_BASE_BYTES = 64 * 1024
 # The largest RSA modulus, in bits, a signature is checked with. A larger key
 # reads Invalid with the SignatureMismatch reason.
 MAX_RSA_MODULUS_BITS = 8192
+# The smallest RSA modulus, in bits, a signature is checked with. A smaller
+# key counts as one that cannot be read, so it reads Invalid with the
+# SignatureMismatch reason too.
+MIN_RSA_MODULUS_BITS = 2048
 # The most signatures tagged web-bot-auth checked for one request, because
 # each can cost a directory wait and the sender writes the header.
 MAXIMUM_SIGNATURES_CHECKED = 3

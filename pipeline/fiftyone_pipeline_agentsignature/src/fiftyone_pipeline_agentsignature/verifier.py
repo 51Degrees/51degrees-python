@@ -37,6 +37,7 @@ from .constants import (
     ALGORITHM_HMAC_SHA256,
     ALGORITHM_RSA_PSS_SHA512,
     MAX_RSA_MODULUS_BITS,
+    MIN_RSA_MODULUS_BITS,
 )
 from .keys import base64url_decode
 
@@ -155,9 +156,11 @@ def _verify_rsa_pss(key, signature_base, signature):
     modulus = base64url_decode(key.modulus)
     exponent = base64url_decode(key.exponent)
     # A key larger than the limit is refused before it is used, so a sender
-    # cannot have the check spend its time on a huge key.
-    if modulus is None or exponent is None or \
-            modulus_bits(modulus) > MAX_RSA_MODULUS_BITS:
+    # cannot have the check spend its time on a huge key, and a key shorter
+    # than 2048 bits counts as one that cannot be read.
+    if modulus is None or exponent is None or not \
+            MIN_RSA_MODULUS_BITS <= modulus_bits(modulus) <= \
+            MAX_RSA_MODULUS_BITS:
         return False
     public = rsa.RSAPublicNumbers(
         int.from_bytes(exponent, "big"),
