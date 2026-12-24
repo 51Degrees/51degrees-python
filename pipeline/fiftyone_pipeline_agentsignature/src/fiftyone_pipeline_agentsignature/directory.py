@@ -1129,9 +1129,11 @@ class DirectoryCache:
     answering while a fresh copy is fetched. The least recently used entry
     is dropped once the cache holds its size.
 
-    A fetch has fetch_timeout_seconds from when it is asked for, waiting for
-    a free thread included. When that runs out the fetch is a failure, and
-    the response it is reading is aborted, which wakes its thread.
+    A fetch has fetch_timeout_seconds from when it starts on a thread to the
+    last byte of the body. Waiting for a free thread does not count, as
+    nothing has been sent, so a fetch that waits is never a failure for it.
+    When the time runs out the fetch is a failure, and the response it is
+    reading is aborted, which wakes its thread.
     """
 
     def __init__(self, fetcher, clock, size, lifetime_seconds,
@@ -1214,7 +1216,6 @@ class DirectoryCache:
         future.set_running_or_notify_cancel()
         attempt = FetchAttempt()
         lock = threading.Lock()
-        deadline = self._timer.monotonic() + self._fetch_timeout
 
         def finish(result):
             with lock:
@@ -1231,16 +1232,16 @@ class DirectoryCache:
                 future.set_result(self._fetcher.timed_out(url))
             attempt.stop()
 
-        limit = None
-
         def load():
-            remaining = deadline - self._timer.monotonic()
-            if future.done() or remaining <= 0:
-                # Stopped at its time limit while it waited for a thread.
+            # The time limit runs from here, once the fetch has a thread.
+            try:
+                limit = self._timer.call_later(self._fetch_timeout, stop)
+            except BaseException as exception:  # noqa: B902
+                finish(DirectoryEntry.failed(self._clock(), str(exception)))
                 return
             try:
                 result = self._fetcher.fetch(
-                    url, agent_type, remaining, attempt)
+                    url, agent_type, self._fetch_timeout, attempt)
             except BaseException as exception:  # noqa: B902
                 # A request reads this result, so a fetch that raised must
                 # become a failure rather than reach the request.
@@ -1250,13 +1251,10 @@ class DirectoryCache:
             finish(result)
 
         try:
-            limit = self._timer.call_later(self._fetch_timeout, stop)
             self._runner.submit(load)
         except BaseException as exception:  # noqa: B902
             # No thread could be started, which is a directory that could
             # not be had rather than a reason to fail the request.
-            if limit is not None:
-                limit.cancel()
             finish(DirectoryEntry.failed(self._clock(), str(exception)))
         return future
 

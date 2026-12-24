@@ -733,7 +733,7 @@ def test_no_more_fetches_run_at_once_than_the_concurrency():
     assert all(cache.lookup(_agent(name))[1].success for name in "abc")
 
 
-def test_a_fetch_waiting_for_a_thread_is_stopped_at_its_time_limit():
+def test_a_fetch_waiting_for_a_thread_is_not_failed_by_the_wait():
     timer = ManualTimer()
     http = StubHttpClient()
     held = Route(directory_json(ED25519_TEST_KEY), held=True)
@@ -742,13 +742,19 @@ def test_a_fetch_waiting_for_a_thread_is_stopped_at_its_time_limit():
     cache = _cache(http, Clock(NOW_SECONDS), wait=0, concurrency=1,
                    timer=timer)
     cache.lookup(_agent("a"))
-    cache.lookup(_agent("b"))
+    assert wait_until(lambda: http.running == 1)
+    assert cache.lookup(_agent("b")) == (True, None)
+    # The time limit runs out for the fetch that was sent, and not for the
+    # one waiting for its thread, which is still to come and remembers no
+    # failure.
     timer.advance(FETCH_TIMEOUT_SECONDS)
-    assert cache.lookup(_agent("b"))[1].failure_reason == TIMED_OUT
+    assert cache.lookup(_agent("a"))[1].failure_reason == TIMED_OUT
+    assert cache.lookup(_agent("b")) == (True, None)
     held.release()
-    assert wait_until(lambda: http.running == 0)
-    # The fetch stopped while it waited is never sent.
-    assert http.requested == [_url("a")]
+    assert wait_until(lambda: http.requested == [_url("a"), _url("b")])
+    assert wait_until(lambda: cache.lookup(_agent("b"))[1] is not None)
+    assert cache.lookup(_agent("b"))[1].success
+    assert cache.fetch_count == 2
 
 
 # The default client stops a request at its time limit, wherever it is.
