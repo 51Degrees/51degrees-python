@@ -1183,18 +1183,26 @@ def test_the_default_client_uses_no_proxy(monkeypatch, tmp_path):
 
 def _resolving_name_to(monkeypatch, *hosts, port=443):
     def getaddrinfo(host, *args, **kwargs):
-        return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "",
+        return [(socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "",
+                 (address, port, 0, 0)) if ":" in address else
+                (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "",
                  (address, port)) for address in hosts]
 
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
 
 
 def _connecting_to(monkeypatch):
+    """Records each address the client connects to, and refuses every one
+    but the loopback address at once, so a test whose client tries one it
+    should not fails rather than waits."""
     targets = []
     connect_one = directory._Exchange._connect_one
 
     def record(self, sock, target):
         targets.append(target[0])
+        if target[0] != LOOPBACK:
+            raise directory._ConnectFailed(
+                errno.ECONNREFUSED, "the connection was refused")
         return connect_one(self, sock, target)
 
     monkeypatch.setattr(directory._Exchange, "_connect_one", record)
@@ -1235,6 +1243,54 @@ def test_a_refused_address_is_passed_over_for_one_that_may_be_connected(
         assert targets == [LOOPBACK]
     finally:
         server.close()
+
+
+@pytest.mark.parametrize("host,connectable", [
+    ("2606:4700::1111", True),
+    ("2606:4700::1111%2", True),
+    ("fe80::1%eth0", False),
+    ("fe80::1", False),
+    ("8.8.8.8", True),
+    ("10.0.0.1", False),
+    ("agent.test", False),
+    ("", False),
+])
+def test_an_address_a_resolver_gives_is_read_without_its_zone(
+        host, connectable):
+    assert CONNECTABLE(host) is connectable
+
+
+@pytest.mark.parametrize("address", ["::1", "fd00::1", "fe80::1",
+                                     "::ffff:127.0.0.1", "64:ff9b::a00:1"])
+def test_a_name_that_resolves_to_a_refused_ipv6_address_is_not_fetched(
+        monkeypatch, address):
+    monkeypatch.setattr(directory, "_connectable", CONNECTABLE)
+    _resolving_name_to(monkeypatch, address)
+    targets = _connecting_to(monkeypatch)
+    timer = ManualTimer()
+    entry = DirectoryFetcher(
+        UrllibHttpClient(timer), Clock(NOW_SECONDS),
+        DEFAULT_MAX_RESPONSE_BYTES, timer=timer).fetch(
+        AGENT_DIRECTORY_URL, AGENT_TYPE_DIRECTORY, FETCH_TIMEOUT_SECONDS)
+    assert entry.failure_reason == directory.ADDRESS_REFUSED
+    assert targets == []
+
+
+def test_a_name_that_resolves_to_a_public_ipv6_address_is_connected_to(
+        monkeypatch):
+    monkeypatch.setattr(directory, "_connectable", CONNECTABLE)
+    _resolving_name_to(monkeypatch, "fd00::1", "2606:4700::1111")
+    targets = _connecting_to(monkeypatch)
+    timer = ManualTimer()
+    entry = DirectoryFetcher(
+        UrllibHttpClient(timer), Clock(NOW_SECONDS),
+        DEFAULT_MAX_RESPONSE_BYTES, timer=timer).fetch(
+        AGENT_DIRECTORY_URL, AGENT_TYPE_DIRECTORY, FETCH_TIMEOUT_SECONDS)
+    # The test refuses the connection, so the fetch fails, though not as an
+    # address that may not be fetched.
+    assert not entry.success
+    assert entry.failure_reason != directory.ADDRESS_REFUSED
+    assert targets == ["2606:4700::1111"]
 
 
 # The cache and the default client together, as the element runs them. Both
