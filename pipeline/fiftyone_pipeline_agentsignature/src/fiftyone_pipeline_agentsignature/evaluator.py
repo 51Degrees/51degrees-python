@@ -522,7 +522,11 @@ def _find_agent(candidate, agents):
     for component in candidate.covered_components:
         if component.value != c.EVIDENCE_SIGNATURE_AGENT_NAME:
             continue
-        label = component.get_string_parameter("key")
+        # RFC 9421 section 2.1.2 gives the key as a String, so a key
+        # written as a token names no member.
+        label = component.get_strict_string_parameter("key")
+        if label is None and component.has_parameter("key"):
+            return None
         if label is None:
             # The whole header is covered, so it must name one agent for
             # there to be no doubt which one signed.
@@ -560,8 +564,12 @@ class _ComponentResolver:
         header = self._header(name)
         if header is None:
             return None
-        label = component.get_string_parameter("key")
-        if label is not None:
+        if component.has_parameter("key"):
+            # RFC 9421 section 2.1.2 gives the key as a String, so a key
+            # written as a token names no member and cannot be rebuilt.
+            label = component.get_strict_string_parameter("key")
+            if label is None:
+                return None
             # RFC 9421 section 2.1.2 puts the strict serialization of the
             # member on the line.
             dictionary = self._dictionary(name.lower(), header)

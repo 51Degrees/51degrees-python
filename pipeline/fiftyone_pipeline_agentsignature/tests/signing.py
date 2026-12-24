@@ -127,12 +127,21 @@ def sign(key=None,
          algorithm="ed25519",
          tag="web-bot-auth",
          nonce=None,
-         extra_components=()):
+         extra_components=(),
+         tokens=(),
+         agent_key=None):
     """
     Sign a request. extra_components is a list of identifier and value pairs
     added after the authority and the agent. created and expires may be text,
-    so that a test can write a value no integer holds.
+    so that a test can write a value no integer holds. tokens names the
+    parameters, of keyid, alg, nonce, tag and the agent component's key, to
+    write as tokens rather than strings. agent_key, when given, is the
+    agent component's key parameter as written, such as ";key=1".
     """
+
+    def written(name, text):
+        return text if name in tokens else '"' + text + '"'
+
     key = ED25519_TEST_KEY if key is None else key
     components = []
     if cover_authority:
@@ -148,19 +157,21 @@ def sign(key=None,
             agent_header = agent_label + "=" + quoted + \
                 agent_header_parameters
             components.append((
-                '"signature-agent";key="' + agent_label + '"',
+                '"signature-agent"' + (
+                    agent_key if agent_key is not None
+                    else ";key=" + written("key", agent_label)),
                 signed_value))
     components.extend(extra_components)
     params = "(" + " ".join(name for name, _ in components) + ")"
     params += ";created=" + str(created) + ";expires=" + str(expires)
     if key_id is not None:
-        params += ';keyid="' + key_id + '"'
+        params += ";keyid=" + written("keyid", key_id)
     if algorithm is not None:
-        params += ';alg="' + algorithm + '"'
+        params += ";alg=" + written("alg", algorithm)
     if nonce is not None:
-        params += ';nonce="' + nonce + '"'
+        params += ";nonce=" + written("nonce", nonce)
     if tag is not None:
-        params += ';tag="' + tag + '"'
+        params += ";tag=" + written("tag", tag)
     base = "".join(name + ": " + value + "\n" for name, value in components)
     base += '"@signature-params": ' + params
     signature = sign_bytes(key, base.encode("ascii"))

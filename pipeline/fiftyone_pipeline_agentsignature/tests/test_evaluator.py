@@ -39,6 +39,8 @@ from fiftyone_pipeline_agentsignature import (
 from fiftyone_pipeline_agentsignature import constants as c
 from fiftyone_pipeline_agentsignature import evaluator as evaluator_module
 from fiftyone_pipeline_agentsignature.messages import Messages
+from fiftyone_pipeline_agentsignature.structured_field import (
+    parse_dictionary)
 
 from .signing import (
     AGENT_DIRECTORY_URL,
@@ -301,6 +303,77 @@ def test_a_forwarded_signature_counts_when_forwarded_evidence_is_trusted():
     untrusted = _evaluator().evaluate(evidence)
     assert _outcome(untrusted) == (c.STATUS_ABSENT, c.REASON_NO_SIGNATURE)
     assert untrusted.web_bot_auth is False
+
+
+# RFC 9421 section 2.3 makes the signature parameters keyid, alg, nonce and
+# tag Strings, and section 2.1.2 gives a component's key as a String, so
+# each written as a token is not read. Each is checked as a string too, which
+# is read.
+
+@pytest.mark.parametrize("tokens,outcome,web_bot_auth", [
+    pytest.param((), (c.STATUS_VERIFIED, c.REASON_VERIFIED), True,
+                 id="strings"),
+    pytest.param(("keyid",), (c.STATUS_INVALID, c.REASON_MISSING_PARAMETER),
+                 True, id="keyid"),
+    # A token is not the string web-bot-auth, so the signature is not
+    # tagged, and the request does not count as Web Bot Auth.
+    pytest.param(("tag",), (c.STATUS_INVALID, c.REASON_TAG_MISMATCH), False,
+                 id="tag"),
+    # A key that is not a string names no Signature-Agent member.
+    pytest.param(("key",), (c.STATUS_UNVERIFIED, c.REASON_NO_AGENT), True,
+                 id="key"),
+])
+def test_a_parameter_written_as_a_token_is_not_read(
+        tokens, outcome, web_bot_auth):
+    result = _evaluator().evaluate(sign(tokens=tokens).evidence())
+    assert _outcome(result) == outcome
+    assert result.web_bot_auth is web_bot_auth
+
+
+def test_a_nonce_written_as_a_token_is_not_read():
+    as_string = _evaluator().evaluate(sign(nonce="a-nonce").evidence())
+    assert as_string.nonce == "a-nonce"
+    result = _evaluator().evaluate(
+        sign(nonce="a-nonce", tokens=("nonce",)).evidence())
+    assert _outcome(result) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+    assert result.nonce is None
+
+
+def test_an_algorithm_written_as_a_token_is_not_read():
+    # An algorithm the key cannot use, which is refused as a string. As a
+    # token it is absent, so the key's own algorithm is used.
+    as_string = _evaluator().evaluate(
+        sign(algorithm="rsa-pss-sha512").evidence())
+    assert _outcome(as_string) == (
+        c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM)
+    result = _evaluator().evaluate(
+        sign(algorithm="rsa-pss-sha512", tokens=("alg",)).evidence())
+    assert _outcome(result) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+
+
+@pytest.mark.parametrize("key", [
+    pytest.param(";key=1", id="integer"),
+    pytest.param(";key=?0", id="boolean"),
+    pytest.param(";key", id="bare"),
+    pytest.param(";key=:YWdlbnQx:", id="byte-sequence"),
+])
+def test_a_component_key_of_another_type_names_no_agent(key):
+    # Only a String names a member, so a key of any other type names none.
+    result = _evaluator().evaluate(sign(agent_key=key).evidence())
+    assert _outcome(result) == (c.STATUS_UNVERIFIED, c.REASON_NO_AGENT)
+
+
+@pytest.mark.parametrize("key,rebuilt", [
+    pytest.param('"agent1"', '"https://agent.test"', id="string"),
+    pytest.param("agent1", None, id="token"),
+])
+def test_a_component_key_written_as_a_token_cannot_be_rebuilt(key, rebuilt):
+    component = parse_dictionary(
+        'sig1=("signature-agent";key=' + key + ')')["sig1"].items[0]
+    resolver = evaluator_module._ComponentResolver(
+        lambda name: {"header.signature-agent":
+                      'agent1="https://agent.test"'}.get(name), "header")
+    assert resolver.resolve("signature-agent", component) == rebuilt
 
 
 # Verification.
@@ -725,9 +798,9 @@ def _as_reference(result):
 
 def test_the_parity_cases_are_the_corpus_the_extras_and_the_trusted():
     ids = [case["id"] for case in PARITY_CASES]
-    assert len(ids) == len(set(ids)) == 82
+    assert len(ids) == len(set(ids)) == 83
     untrusted = [case for case in PARITY_CASES if "settings" not in case]
-    assert len(untrusted) == 78
+    assert len(untrusted) == 79
     assert len([i for i in ids if i.startswith("agent-signature-")]) == 13
     assert [case["settings"] for case in PARITY_CASES
             if "settings" in case] == [{"trust_forwarded_evidence": True}] * 4

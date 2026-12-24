@@ -19,7 +19,8 @@ signatures, which the tests read the same way.
 
 parity_agent_signature.json holds requests for the agent signature element
 and the answer the .NET element in 51degrees-dotnet gives for each, at commit
-5e10bc6e2 of that repository. The 13 cases whose ids start
+5e10bc6e2 of that repository, apart from the two cases named below, whose
+answers follow RFC 9421 and this package. The 13 cases whose ids start
 "agent-signature-" are the agent signature cases of the parity corpus in
 51degrees-rust, parity/corpus/evidence.json. The cases whose ids start
 "extra-" or "trusted-" were made for these tests, signed with the Ed25519
@@ -27,9 +28,25 @@ test key of RFC 9421 Appendix B.1.4 by tests/signing.py. A time is written
 as seconds since the epoch, and "iscrawler" says whether the .NET element set
 IsCrawler true in Device Detection's data.
 
-The 78 cases with no "settings" were answered with the .NET element's
-defaults. The 4 cases whose ids start "trusted-" carry the settings they were
-answered with, which trust forwarded evidence.
+The 79 cases with no "settings" were answered with the element's defaults.
+The 4 cases whose ids start "trusted-" carry the settings they were answered
+with, which trust forwarded evidence.
+
+One case, "extra-token-tag", follows RFC 9421 rather than the recorded .NET
+answer. Section 2.3 of RFC 9421 makes the tag parameter a String, so a tag
+written as the token web-bot-auth is not web-bot-auth. Its expected answer is
+the one for a request with no signature tagged web-bot-auth, Invalid with the
+reason TagMismatch and IsCrawler left false, where the .NET element at that
+commit read the token as the tag and gave SignatureMismatch with IsCrawler
+true.
+
+One case, "extra-token-key-other-header", has the answer this package gives,
+made by running this package's element on it. Its signature covers a
+Signature-Input member whose key is written as a token. Section 2.1.2 of
+RFC 9421 gives the key as a String, so the key names no member and the
+component cannot be rebuilt, which is Unverified with the reason
+ComponentUnavailable. The answers the Java and .NET elements give for it are
+being confirmed.
 
 To make the expected answers again, run a .NET program that builds a
 pipeline of two flow elements. The first adds element data under "device"
@@ -42,4 +59,6 @@ only after 10 seconds, and answers 404 to every other address, as the parity
 programs of 51degrees-rust do. Give each case's evidence to a new flow data,
 process it, and write the twelve agent signature values and IsCrawler in the
 form this file holds them, a value as {"value": ...} and a value missing as
-{"noValue": ...} with its message.
+{"noValue": ...} with its message. Then put back the expected answers of
+"extra-token-tag" and "extra-token-key-other-header" as they are, since they
+follow RFC 9421 and not the .NET element's answer.

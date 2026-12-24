@@ -577,9 +577,9 @@ def test_every_value_matches_the_reference_element(parity_pipelines, case):
 
 def test_the_parity_cases_hold_the_corpus_and_both_answers():
     ids = [case["id"] for case in PARITY_CASES]
-    assert len(ids) == 82
+    assert len(ids) == 83
     assert len([case for case in PARITY_CASES
-                if "settings" not in case]) == 78
+                if "settings" not in case]) == 79
     assert len([i for i in ids if i.startswith("agent-signature-")]) == 13
     answers = {case["expected"]["iscrawler"] for case in PARITY_CASES}
     assert answers == {True, False}

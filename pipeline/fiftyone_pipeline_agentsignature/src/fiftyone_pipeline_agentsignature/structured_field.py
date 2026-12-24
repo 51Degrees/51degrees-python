@@ -99,6 +99,9 @@ class Item:
     def get_string_parameter(self, name):
         return get_string_parameter(self.parameters, name)
 
+    def get_strict_string_parameter(self, name):
+        return get_strict_string_parameter(self.parameters, name)
+
 
 class Member:
 
@@ -122,8 +125,8 @@ class Member:
     def get_parameter(self, name, default=None):
         return get_parameter(self.parameters, name, default)
 
-    def get_string_parameter(self, name):
-        return get_string_parameter(self.parameters, name)
+    def get_strict_string_parameter(self, name):
+        return get_strict_string_parameter(self.parameters, name)
 
     def get_integer_parameter(self, name):
         """!
@@ -170,6 +173,17 @@ def get_string_parameter(parameters, name):
     if isinstance(value, Token):
         return value.value
     return None
+
+
+def get_strict_string_parameter(parameters, name):
+    """!
+    The named parameter when it is a string, else None. RFC 9421 section
+    2.3 makes each of the signature parameters keyid, alg, nonce and tag "a
+    String value", and section 2.1.2 gives a component's key "as a String
+    value", so one of them written as a token is not read.
+    """
+    value = get_parameter(parameters, name)
+    return value if isinstance(value, str) else None
 
 
 def parse_dictionary(text):

@@ -88,9 +88,11 @@ def _counts(signature, signature_input):
     pytest.param(
         SIGNATURE, INPUT + ', sig9=?1;tag="web-bot-auth"', True,
         id="a tagged pair and an extra bare item"),
+    # RFC 9421 section 2.3 makes the tag a String, so a token is not
+    # web-bot-auth.
     pytest.param(
         SIGNATURE, INPUT.replace('tag="web-bot-auth"', "tag=web-bot-auth"),
-        True, id="tag written as a token"),
+        False, id="tag written as a token"),
     pytest.param(
         SIGNATURE, INPUT.replace("web-bot-auth", "Web-Bot-Auth"), False,
         id="tag compared with its case"),
@@ -108,8 +110,8 @@ def test_candidate_carries_the_signature_parameters():
     assert candidate.label == "sig1"
     assert [c.value for c in candidate.covered_components] == \
         ["@authority", "signature-agent"]
-    assert candidate.covered_components[1].get_string_parameter("key") == \
-        "agent1"
+    assert candidate.covered_components[1].get_strict_string_parameter(
+        "key") == "agent1"
     assert candidate.created == 1735689600
     assert candidate.expires == 4889289600
     assert candidate.key_id == "poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U"

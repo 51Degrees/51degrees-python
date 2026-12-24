@@ -46,10 +46,13 @@ class SignatureCandidate:
         self.signature = signature
         self.created = member.get_integer_parameter("created")
         self.expires = member.get_integer_parameter("expires")
-        self.key_id = member.get_string_parameter("keyid")
-        self.tag = member.get_string_parameter("tag")
-        self.nonce = member.get_string_parameter("nonce")
-        self.algorithm = member.get_string_parameter("alg")
+        # RFC 9421 section 2.3 makes each of these a String, so one written
+        # as a token reads as absent. A keyid that is a token is then
+        # missing, and a tag that is a token is not web-bot-auth.
+        self.key_id = member.get_strict_string_parameter("keyid")
+        self.tag = member.get_strict_string_parameter("tag")
+        self.nonce = member.get_strict_string_parameter("nonce")
+        self.algorithm = member.get_strict_string_parameter("alg")
 
 
 def _is_byte_sequence(member):
@@ -93,7 +96,8 @@ def carries_web_bot_auth(signature_input, signature):
     tag="web-bot-auth", and a Signature member of the same label whose value
     is a byte sequence. RFC 9421 sections 4.1 and 4.2 define those value
     types, and section 5.2 of the Web Bot Auth protocol draft says the tag
-    must be web-bot-auth. Other members do not matter.
+    must be web-bot-auth. Section 2.3 makes the tag a String, so a tag
+    written as a token is not web-bot-auth. Other members do not matter.
 
     @type signature_input: Dictionary
     @param signature_input: The parsed Signature-Input header
@@ -103,7 +107,8 @@ def carries_web_bot_auth(signature_input, signature):
     """
     for label, member in signature_input.items():
         if member.is_inner_list and \
-                member.get_string_parameter("tag") == TAG_WEB_BOT_AUTH:
+                member.get_strict_string_parameter("tag") == \
+                TAG_WEB_BOT_AUTH:
             value = signature.get(label)
             if value is not None and _is_byte_sequence(value):
                 return True

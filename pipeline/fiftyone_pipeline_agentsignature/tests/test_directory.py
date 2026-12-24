@@ -230,13 +230,14 @@ def test_network_failure_is_a_failed_entry():
 
 
 def _signed_directory_route(body, tag="http-message-signatures-directory",
-                            digest_body=None, drop_signature=False):
+                            digest_body=None, drop_signature=False,
+                            tag_as_token=False):
     digest = base64.b64encode(hashlib.sha256(
         (digest_body or body).encode("utf-8")).digest()).decode()
     content_digest = "sha-256=:" + digest + ":"
     params = ('("@authority";req "content-digest");created=1735689600'
               ';keyid="' + ED25519_THUMBPRINT + '";alg="ed25519"'
-              ';tag="' + tag + '"')
+              ';tag=' + (tag if tag_as_token else '"' + tag + '"'))
     base = ('"@authority";req: signature-agent.test\n'
             '"content-digest": ' + content_digest + "\n"
             '"@signature-params": ' + params)
@@ -285,6 +286,17 @@ def test_directory_response_with_half_its_signature_is_refused():
 def test_directory_response_signed_for_another_purpose_is_read():
     body = directory_json(ED25519_TEST_KEY)
     route = _signed_directory_route(body, tag="other")
+    route.headers["Signature"] = "sig1=:" + base64.b64encode(
+        bytes(64)).decode() + ":"
+    http = StubHttpClient().add(AGENT_DIRECTORY_URL, route)
+    assert _fetch(http).success
+
+
+def test_directory_response_whose_tag_is_a_token_is_read_as_another_purpose():
+    # RFC 9421 section 2.3 makes the tag a String, so the directory tag
+    # written as a token is another tag, and its signature is not checked.
+    body = directory_json(ED25519_TEST_KEY)
+    route = _signed_directory_route(body, tag_as_token=True)
     route.headers["Signature"] = "sig1=:" + base64.b64encode(
         bytes(64)).decode() + ":"
     http = StubHttpClient().add(AGENT_DIRECTORY_URL, route)

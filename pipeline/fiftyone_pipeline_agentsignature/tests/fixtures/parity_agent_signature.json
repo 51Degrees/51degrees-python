@@ -1532,27 +1532,27 @@
   },
   "expected": {
    "status": "Invalid",
-   "reason": "SignatureMismatch",
+   "reason": "TagMismatch",
    "agent": {
     "value": "https://agent.parity.test"
    },
    "keyid": {
-    "value": "poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U"
+    "noValue": "No signature in the request was made for automated agent traffic"
    },
    "algorithm": {
-    "value": "ed25519"
+    "noValue": "No signature in the request was made for automated agent traffic"
    },
    "created": {
-    "value": 1735689600
+    "noValue": "No signature in the request was made for automated agent traffic"
    },
    "expires": {
-    "value": 4889289600
+    "noValue": "No signature in the request was made for automated agent traffic"
    },
    "nonce": {
-    "noValue": "The signature did not carry this information"
+    "noValue": "No signature in the request was made for automated agent traffic"
    },
    "purpose": {
-    "value": "parity"
+    "noValue": "The signature was not verified so the directory was not read"
    },
    "name": {
     "noValue": "No agent card available"
@@ -1563,7 +1563,7 @@
    "cardurl": {
     "noValue": "No agent card available"
    },
-   "iscrawler": true
+   "iscrawler": false
   }
  },
  {
@@ -4021,6 +4021,55 @@
    },
    "purpose": {
     "value": "parity"
+   },
+   "name": {
+    "noValue": "No agent card available"
+   },
+   "producttoken": {
+    "noValue": "No agent card available"
+   },
+   "cardurl": {
+    "noValue": "No agent card available"
+   },
+   "iscrawler": true
+  }
+ },
+ {
+  "id": "extra-token-key-other-header",
+  "about": "A covered Signature-Input member whose key is written as a token, so it names no member and cannot be rebuilt.",
+  "evidence": {
+   "header.host": "example.com",
+   "header.protocol": "https",
+   "server.request-method": "GET",
+   "server.request-path": "/articles/rust",
+   "server.request-query": "",
+   "header.signature": "sig1=:9TcnBpT2JqFWHKSoGtElfC3wpTbA6xIddspEhEDanuHd4NWHfOSAVDDyMgAcjcF6JCNv6G/KXH2JKBz5VXcRCA==:",
+   "header.signature-input": "sig1=(\"@authority\" \"signature-agent\";key=\"agent1\" \"signature-input\";key=sig1);created=1735689600;expires=4889289600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";tag=\"web-bot-auth\"",
+   "header.signature-agent": "agent1=\"https://agent.parity.test\""
+  },
+  "expected": {
+   "status": "Unverified",
+   "reason": "ComponentUnavailable",
+   "agent": {
+    "value": "https://agent.parity.test"
+   },
+   "keyid": {
+    "value": "poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U"
+   },
+   "algorithm": {
+    "value": "ed25519"
+   },
+   "created": {
+    "value": 1735689600
+   },
+   "expires": {
+    "value": 4889289600
+   },
+   "nonce": {
+    "noValue": "The signature did not carry this information"
+   },
+   "purpose": {
+    "noValue": "The signature was not verified so the directory was not read"
    },
    "name": {
     "noValue": "No agent card available"
