@@ -27,7 +27,8 @@ import re
 
 import pytest
 
-from live_cloud import find_resource_key, no_resource_key, read_environment
+from live_cloud import (
+    find_resource_key, missing_from_key, no_resource_key, read_environment)
 
 NO_KEY = no_resource_key(
     "the device, ip and countrynamestranslated products",
@@ -67,6 +68,25 @@ def credentials(keys):
     if "resource_key" in keys and not keys["resource_key"]:
         pytest.skip(NO_KEY)
     return keys
+
+
+def require_properties(keys, values):
+    """Fails the test, naming the property and the variable that holds the
+    key, when the resource key in keys does not include one of values, each
+    named "product.property" as a request to the cloud names it. A test run
+    with a licence key is not checked here. keys holds the key, and pytest
+    prints a failure's arguments with its traceback, so the failure reports
+    its message alone."""
+
+    if "resource_key" not in keys:
+        return
+    wanted = {}
+    for value in values:
+        product, name = value.split(".", 1)
+        wanted.setdefault(product, []).append(name)
+    fault = missing_from_key(wanted)
+    if fault:
+        pytest.fail(fault, pytrace=False)
 
 
 def cell_after(page, label):

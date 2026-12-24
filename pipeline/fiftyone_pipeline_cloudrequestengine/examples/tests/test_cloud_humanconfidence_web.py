@@ -23,8 +23,9 @@
 """
 Runs the Human Confidence web example against the cloud service through
 Flask's test client. The resource key has to carry HumanConfidence, which
-the example asks the cloud service about before anything else, and these
-tests skip themselves when no key is set or the key does not carry it.
+the example asks the cloud service about before anything else. These tests
+skip themselves when no key is set, and fail, naming the variable that holds
+the key, when the key does not carry it.
 
 The example's passive call presents the Resource Key, which is the
 browser's route, so the cloud seals HumanConfidence and the example gives
@@ -48,6 +49,8 @@ Only the passive step is run here. The active step needs the browser tests,
 which only a browser runs.
 """
 
+import urllib.parse
+
 import pytest
 import requests
 
@@ -57,7 +60,7 @@ from fiftyone_pipeline_examples.cloud.humanconfidence_web import (
 from fiftyone_pipeline_examples.example_utils import ExampleUtils
 
 from live_cloud import (
-    RESOURCE_KEY_NAMES, find_resource_key, read_environment)
+    RESOURCE_KEY_NAMES, find_resource_key, lacks_property, read_environment)
 
 DESKTOP_CHROME = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -133,12 +136,31 @@ def naming_the_properties(monkeypatch):
     return answers
 
 
+# The failures below hold the key in an argument or a local, which pytest
+# prints with a failure's traceback, so they fail with pytrace=False, which
+# reports the message alone.
+
+
+def carries_human_confidence(api, resource_key, name):
+    """Whether the resource key carries HumanConfidence. A failure to ask
+    fails the test with the error, with the key replaced by the name of the
+    variable that holds it, as the error can hold the request's URL."""
+    failure = None
+    try:
+        return example.carries_human_confidence(api, resource_key)
+    except Exception as error:  # pylint: disable=broad-exception-caught
+        failure = str(error).replace(
+            resource_key, "<" + name + ">").replace(
+            urllib.parse.quote(resource_key, safe=""), "<" + name + ">")
+    pytest.fail("Could not ask the cloud whether the resource key carries "
+                "HumanConfidence: " + failure, pytrace=False)
+
+
 @pytest.fixture(scope="module")
 def client(key, api):
-    if not example.carries_human_confidence(api, key):
-        pytest.skip(
-            "The resource key does not carry HumanConfidence, so the Human "
-            "Confidence cloud tests cannot run with it.")
+    if not carries_human_confidence(api, key, RESOURCE_KEY_NAMES[0]):
+        pytest.fail(lacks_property(example.PROPERTY, "derived"),
+                    pytrace=False)
     return example.create_app(
         key, ExampleUtils.get_license_key(), api).test_client()
 
@@ -161,10 +183,11 @@ def staging_client(staging_api):
         pytest.skip(
             f"{STAGING_KEY_NAME} is not set. Set it to a Bespoke resource "
             "key the staging cloud knows.")
-    if not example.carries_human_confidence(staging_api, staging_key):
-        pytest.skip(
-            f"The key in {STAGING_KEY_NAME} does not carry HumanConfidence "
-            "on the staging cloud.")
+    if not carries_human_confidence(
+            staging_api, staging_key, STAGING_KEY_NAME):
+        pytest.fail(lacks_property(
+            example.PROPERTY, "derived", names=(STAGING_KEY_NAME,)),
+            pytrace=False)
     # The passive step never uses the License Key.
     return example.create_app(staging_key, None, staging_api).test_client()
 
@@ -173,7 +196,10 @@ def test_page_is_served_and_never_kept(client, key):
     response = client.get("/", headers=HEADERS)
     assert response.status_code == 200
     assert response.headers["Cache-Control"] == "no-store"
-    assert key in response.get_data(as_text=True)
+    # key is an argument, so the failure reports its message alone, without
+    # the traceback that would show the key.
+    if key not in response.get_data(as_text=True):
+        pytest.fail("The page does not hold the resource key.", pytrace=False)
 
 
 def is_sealed(value):

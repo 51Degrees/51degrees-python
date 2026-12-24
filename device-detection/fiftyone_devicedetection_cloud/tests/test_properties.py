@@ -34,7 +34,7 @@ from fiftyone_devicedetection_shared.utils import (
     is_same_type,
 )
 
-from .live_cloud import find_resource_key, no_resource_key
+from .live_cloud import find_resource_key, missing_from_key, no_resource_key
 
 pytestmark = pytest.mark.live
 
@@ -128,7 +128,11 @@ class PropertyTests(unittest.TestCase):
         """!
         Tests value types of the properties present present in the engine 
         """
-        
+
+        fault = missing_from_key({"device": ()})
+        if fault:
+            self.fail(fault)
+
         flowData = self.pipeline.create_flowdata()
         flowData.evidence.add("header.user-agent", chrome_ua)
         flowData.process()

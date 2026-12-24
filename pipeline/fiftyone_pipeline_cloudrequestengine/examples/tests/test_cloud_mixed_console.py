@@ -34,13 +34,16 @@ from fiftyone_pipeline_examples.cloud.mixed.gettingstarted_console import (
     GettingStartedConsole, create_pipeline)
 from fiftyone_pipeline_examples.example_utils import ExampleUtils
 
-from helpers import KEYS, credentials
+from helpers import KEYS, credentials, require_properties
 
 SEPARATOR = "=" * 79
 
 
 @pytest.fixture(scope="module", params=KEYS)
 def output(request):
+    # The keys are not kept in a local, which pytest prints with -l.
+    require_properties(
+        credentials(request.param), GettingStartedConsole.values())
     lines = []
     pipeline = create_pipeline(
         Logger(min_level="info"),

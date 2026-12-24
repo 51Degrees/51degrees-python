@@ -34,10 +34,11 @@ import pytest
 from fiftyone_pipeline_core.logger import Logger
 
 from fiftyone_pipeline_examples.cloud.mixed.gettingstarted_web.app import (
-    create_app, create_pipeline)
+    create_app, create_pipeline, values)
 from fiftyone_pipeline_examples.example_utils import ExampleUtils
 
-from helpers import KEYS, cell_after, country_options, credentials
+from helpers import (
+    KEYS, cell_after, country_options, credentials, require_properties)
 
 DESKTOP_CHROME = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -51,6 +52,8 @@ LOOKUP_IP = "8.8.8.8"
 
 @pytest.fixture(scope="module", params=KEYS)
 def key(request):
+    # The keys are not kept in a local, which pytest prints with -l.
+    require_properties(credentials(request.param), values())
     return credentials(request.param)
 
 

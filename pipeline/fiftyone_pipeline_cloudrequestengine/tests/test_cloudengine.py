@@ -30,7 +30,7 @@ from fiftyone_pipeline_cloudrequestengine.cloudrequestexception import CloudRequ
 from fiftyone_pipeline_cloudrequestengine.cloudengine import CloudEngine
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 
-from .live_cloud import find_resource_key, no_resource_key
+from .live_cloud import find_resource_key, missing_from_key, no_resource_key
 
 
 class CloudEngineTests(unittest.TestCase):
@@ -48,6 +48,10 @@ class CloudEngineTests(unittest.TestCase):
         so any problems with that service could affect the result
         of this test.
         """
+        fault = missing_from_key({"device": ("IsMobile",)})
+        if fault:
+            self.fail(fault)
+
         cloud = CloudRequestEngine({"resource_key": self.resource_key})
 
         engine = CloudEngine()
