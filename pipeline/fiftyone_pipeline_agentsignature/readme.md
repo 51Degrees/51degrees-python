@@ -102,7 +102,7 @@ underscores.
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| http_client | the default client | What fetches key directories. The default client follows no redirects, uses no proxy, whether the environment or the system names one, and connects only to an address that is globally reachable. |
+| http_client | the default client | What fetches key directories. The default client follows no redirects, uses no proxy, whether the environment or the system names one, and connects only to an address that is globally reachable, checking every address a name resolves to. A client given here gets only the check of an address written in the URL, so it must check the addresses it resolves itself. |
 | cache_size | 1000 | The most key directories held. |
 | cache_lifetime_seconds | 86400 | How long a fetched directory is used. |
 | negative_cache_lifetime_seconds | 300 | How long a failed fetch is remembered. |
@@ -114,7 +114,7 @@ underscores.
 | allow_inline_directory | False | Whether a key set carried in a `data:` URI is used. |
 | trust_forwarded_evidence | False | Whether the `query.` forms of the evidence are read. Turn it on only in a service that receives evidence forwarded by a caller's own pipeline and that no browser can reach, because the query string of a page's address becomes `query.` evidence too. |
 | max_response_bytes | 262144 | The most bytes read from a directory or agent card. |
-| concurrency | the number of processors | The most fetches run at once. A fetch that finds them all running waits for one to finish. |
+| concurrency | the number of processors | The most fetches run at once. A fetch that finds them all running waits for one to finish. At most four fetches for each one run at once wait, and no more than `cache_size`. A fetch past that is not sent, reads as Unverified with the reason DirectoryUnavailable, and is not remembered as a failure. |
 | clock | the system clock | What gives the time in seconds since the epoch. |
 | timer | a timer in real time | What a request waits by and what stops a fetch at its time limit. |
 

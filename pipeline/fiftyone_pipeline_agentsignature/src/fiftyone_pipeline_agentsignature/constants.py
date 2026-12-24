@@ -134,8 +134,8 @@ DEFAULT_CACHE_LIFETIME_SECONDS = 24 * 60 * 60
 DEFAULT_NEGATIVE_CACHE_LIFETIME_SECONDS = 5 * 60
 # How long a request waits for a key directory before it reads Timeout.
 DEFAULT_WAIT_BUDGET_SECONDS = 0.35
-# The time limit on one key directory fetch, from when it is asked for to
-# the last byte read.
+# The time limit on one key directory fetch, from when it starts on a thread
+# to the last byte read.
 DEFAULT_FETCH_TIMEOUT_SECONDS = 5.0
 # The most key directory fetches run at once, one for each processor as the
 # .NET element's Concurrency defaults to.

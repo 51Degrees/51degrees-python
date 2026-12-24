@@ -76,7 +76,10 @@ class AgentSignatureConfiguration:
 
     @param http_client: What fetches key directories, an object with a
     get(url, headers, timeout_seconds) method returning an HttpResponse. The
-    default follows no redirects.
+    default follows no redirects, uses no proxy, and connects only to an
+    address that is globally reachable, checking every address a name
+    resolves to. A client given here gets only the check of an address
+    written in the URL, so it must check the addresses it resolves itself.
     @param cache_size: The most key directories held
     @param cache_lifetime_seconds: How long a fetched directory is used
     @param negative_cache_lifetime_seconds: How long a failed fetch is
@@ -84,9 +87,11 @@ class AgentSignatureConfiguration:
     @param wait_budget_seconds: How long a request waits for a fetch before
     it reads Timeout
     @param fetch_timeout_seconds: The time limit on one fetch, from when it
-    is asked for to the last byte read
+    starts on a thread to the last byte read. Time spent waiting for a free
+    thread does not count.
     @param concurrency: The most fetches run at once. A fetch that finds
-    them all running waits for one to finish.
+    them all running waits for one to finish, and at most four for each
+    fetch run at once wait, and no more than cache_size.
     @param clock_skew_seconds: The tolerance on 'created' and 'expires'
     @param max_lifetime_seconds: The longest a signature may be valid for,
     or zero for no limit
