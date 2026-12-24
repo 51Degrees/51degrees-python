@@ -36,13 +36,26 @@ Detection properties Human Confidence reads. With it, a request without a
 Web Bot Auth signature reads IsCrawler as the engine answers it, which is
 the engine's message that the property is not in the data file, and the
 Human Confidence tests that need those properties are skipped.
+
+On a free-threaded Python before 3.14 the tests are skipped, because
+cryptography, which the agent signature element needs, has no wheel there.
 """
 
 import base64
 import os
+import sys
+import sysconfig
 import threading
 
 import pytest
+
+# The agent signature element needs cryptography, which gives free-threaded
+# wheels from Python 3.14. On an earlier free-threaded Python there is none
+# to install, so these tests cannot run there.
+if sysconfig.get_config_var("Py_GIL_DISABLED") and sys.version_info < (3, 14):
+    pytest.skip("cryptography gives no free-threaded wheel before Python "
+                "3.14, and the agent signature element needs it.",
+                allow_module_level=True)
 
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
