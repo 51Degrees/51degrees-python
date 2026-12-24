@@ -1012,10 +1012,12 @@ class DirectoryFetcher:
 def _loggable(text):
     # Text the sender of a request or a remote server chose, as a warning
     # carries it. Each character that does not print is written as an
-    # escape, so the entry stays on one line, and no more than
-    # MAX_LOGGED_CHARACTERS are kept.
+    # escape, so the entry stays on one line, and a backslash is written as
+    # two, so an escape and the same characters sent as text read apart. No
+    # more than MAX_LOGGED_CHARACTERS are kept.
     text = "".join(
-        character if character.isprintable()
+        "\\\\" if character == "\\"
+        else character if character.isprintable()
         else "\\x%02x" % ord(character) if ord(character) < 0x100
         else "\\u%04x" % ord(character) if ord(character) < 0x10000
         else "\\U%08x" % ord(character)

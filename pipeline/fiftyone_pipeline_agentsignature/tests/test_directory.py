@@ -173,6 +173,24 @@ def test_a_warning_carries_remote_text_on_one_line_and_bounded(caplog):
     assert len(messages[0]) < 2 * directory.MAX_LOGGED_CHARACTERS + 200
 
 
+def test_a_warning_tells_an_escape_from_the_same_characters_sent(caplog):
+    # One address holds a carriage return, and the other the four
+    # characters a carriage return is written as.
+    escaped = AGENT_DIRECTORY_URL + "?a=\r"
+    literal = AGENT_DIRECTORY_URL + "?a=\\x0d"
+    http = StubHttpClient()
+    for url in (escaped, literal):
+        http.add_directory(url, directory_json(ED25519_TEST_KEY),
+                           media_type="text/plain")
+    caplog.set_level("WARNING", logger=directory.LOGGER.name)
+    for url in (escaped, literal):
+        assert not _fetch(http, url=url).success
+    first, second = [record.getMessage() for record in caplog.records]
+    assert first != second
+    assert "?a=\\x0d'" in first
+    assert "?a=\\\\x0d'" in second
+
+
 def test_redirected_directory_is_thrown_away():
     http = StubHttpClient().add_directory(
         AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY),
