@@ -28,7 +28,8 @@ from pathlib import Path
 from unittest import mock
 
 from .live_cloud import (
-    RESOURCE_KEY_VARIABLE, find_resource_key, no_resource_key)
+    RESOURCE_KEY_VARIABLE, find_resource_key, missing_from_key,
+    no_resource_key)
 
 
 class LocationExampleTests(unittest.TestCase):
@@ -38,6 +39,9 @@ class LocationExampleTests(unittest.TestCase):
             self.skipTest(no_resource_key(
                 "the location product",
                 "the country at a latitude and longitude"))
+        fault = missing_from_key({"location": ("Country",)})
+        if fault:
+            self.fail(fault)
         # this is required to import the example code,
         # since pytest sets sys.path to the test directory
         sys.path.append(str(Path(__file__).parent.parent.absolute() / "examples"))

@@ -37,7 +37,7 @@ LIVE_MODULES = {
     HERE / "test_properties51D.py",
 }
 
-BUILT_AT_IMPORT = {HERE / "test_properties51D.py"}
+SKIPPED_AT_IMPORT = {HERE / "test_properties51D.py"}
 
 
 def _is_live(item):
@@ -66,11 +66,11 @@ def _leaves_out_live(config):
         lambda name, **kwargs: name == "live")
 
 
-# A module that builds a cloud Pipeline when imported raises with no resource
-# key, so it is not collected when the live tests are left out. Every test in
-# it is live, so the selection is the same.
+# A module that reads its resource key when imported skips the whole module
+# with no key, so it is not collected when the live tests are left out. Every
+# test in it is live, so the selection is the same.
 def pytest_ignore_collect(collection_path, config):
-    if (Path(collection_path).resolve() in BUILT_AT_IMPORT and
+    if (Path(collection_path).resolve() in SKIPPED_AT_IMPORT and
             _leaves_out_live(config)):
         return True
     return None

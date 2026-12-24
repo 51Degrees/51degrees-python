@@ -25,7 +25,7 @@ import unittest
 from fiftyone_pipeline_core.logger import Logger
 from fiftyone_devicedetection_examples.cloud.gettingstarted_web.app import GettingStartedWeb
 
-from .live_cloud import find_resource_key, no_resource_key
+from .live_cloud import find_resource_key, missing_from_key, no_resource_key
 
 RESOURCE_KEY = find_resource_key()
 
@@ -65,6 +65,9 @@ class CloudGettingStartedWebTests(unittest.TestCase):
     # page renders a real one of its own, and that detection actually found a profile
     # rather than returning the all-zero id.
     def test_cloud_getting_started_web_device_id(self):
+        fault = missing_from_key({"device": ("DeviceId",)})
+        if fault:
+            self.fail(fault)
         response = self.client.get('/', headers={"User-Agent": self.CHROME_USER_AGENT})
         self.assertEqual(200, response.status_code)
         device_ids = re.findall(r"\d+-\d+-\d+-\d+", response.get_data(as_text=True))

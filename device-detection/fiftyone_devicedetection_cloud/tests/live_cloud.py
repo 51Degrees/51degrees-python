@@ -22,7 +22,7 @@
 
 """Where the tests that call the live 51Degrees cloud service find their
 resource key, what they skip with when there is none, and what they
-fail with when the answer lacks what they asked for. Also how a test reads a setting from an
+fail with when the key or the answer lacks what they asked for. Also how a test reads a setting from an
 environment variable.
 
 The same file is in each test folder whose tests read a setting from the
@@ -31,7 +31,10 @@ and never fails for want of one. CI checks that the key is set before
 it runs them, so a run that called nothing is not taken for a pass.
 """
 
+import json
 import os
+import urllib.parse
+import urllib.request
 
 # The key that carries every property, which a test reads unless it names
 # another.
@@ -43,6 +46,11 @@ RESOURCE_KEY_VARIABLE = "_51DEGREES_RESOURCE_KEY"
 
 ACCESSIBLE_PROPERTIES_URL = (
     "https://cloud.51degrees.com/api/v4/accessibleproperties?resource=<key>")
+
+# The variable that names the cloud service, which the Cloud Request Engine
+# and the 51Did client read too, and the cloud service when it is not set.
+CLOUD_ENDPOINT_VARIABLE = "_51DEGREES_CLOUD_ENDPOINT"
+DEFAULT_CLOUD_ENDPOINT = "https://cloud.51degrees.com/api/v4/"
 
 CREATE_KEY_URL = "https://51degrees.com/configure?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=live_cloud.py&utm_term=resource-key-required"
 
@@ -66,6 +74,121 @@ def find_resource_key(names=RESOURCE_KEY_NAMES):
         value = os.environ.get(name, "").strip()
         if value:
             return value
+    return None
+
+
+def resource_key_variable(names=RESOURCE_KEY_NAMES):
+    """The first of the names that holds a resource key, which is the one
+    find_resource_key reads, or the first name when none does."""
+    for name in names:
+        if os.environ.get(name, "").strip():
+            return name
+    return names[0]
+
+
+def lacks_property(property_name, product, names=RESOURCE_KEY_NAMES):
+    """What to fail with when the resource key is set but does not include
+    a property the test reads. product is the data key of the product the
+    property is under, as in "device". property_name is a name, or a tuple
+    of names any one of which would do. The message names the variable
+    that holds the key, never the key."""
+    if not isinstance(property_name, str):
+        property_name = " or ".join(property_name)
+    return (
+        f"The resource key in {resource_key_variable(names)} does not "
+        f"include the property {property_name} (product {product}), which "
+        f"the test reads. To see the properties a key carries, open "
+        f"{ACCESSIBLE_PROPERTIES_URL}. Create a key at {CREATE_KEY_URL}.")
+
+
+def lacks_product(product, names=RESOURCE_KEY_NAMES):
+    """What to fail with when the resource key is set but carries no
+    property of the product the test reads, which is named by its data
+    key."""
+    return (
+        f"The resource key in {resource_key_variable(names)} does not "
+        f"include any property of the product {product}, which the test "
+        f"reads. To see the properties a key carries, open "
+        f"{ACCESSIBLE_PROPERTIES_URL}. Create a key at {CREATE_KEY_URL}.")
+
+
+def cloud_endpoint():
+    """The cloud service the tests call, ending with a slash."""
+    endpoint = read_environment(CLOUD_ENDPOINT_VARIABLE) \
+        or DEFAULT_CLOUD_ENDPOINT
+    return endpoint if endpoint.endswith("/") else endpoint + "/"
+
+
+# The seconds to wait for the cloud's list of a key's properties.
+ACCESSIBLE_PROPERTIES_TIMEOUT = 10
+
+# The lists of properties read so far, by endpoint and key.
+_accessible = {}
+
+
+def accessible_properties(endpoint, resource_key):
+    """The properties the cloud service at endpoint says the resource key
+    carries, as a set of lower case property names for each lower case
+    product data key, or None when the answer could not be read. An answer
+    that was read is kept, so the service is asked once for each key. One
+    that could not be read is not kept, so the next test asks again."""
+    if (endpoint, resource_key) in _accessible:
+        return _accessible[(endpoint, resource_key)]
+    url = (endpoint + "accessibleproperties?resource="
+           + urllib.parse.quote(resource_key, safe=""))
+    try:
+        with urllib.request.urlopen(
+                url, timeout=ACCESSIBLE_PROPERTIES_TIMEOUT) as response:
+            answer = json.loads(response.read().decode("utf-8"))
+        carried = {
+            str(product).lower(): {
+                str(item.get("Name", "")).lower()
+                for item in (value or {}).get("Properties") or []}
+            for product, value in answer["Products"].items()}
+    # The error is not shown, as it can hold the URL and so the key. The
+    # test's own call to the service then says what went wrong.
+    except Exception:  # pylint: disable=broad-exception-caught
+        return None
+    _accessible[(endpoint, resource_key)] = carried
+    return carried
+
+
+def forget_accessible_properties():
+    """Forgets the lists of properties read so far."""
+    _accessible.clear()
+
+
+def missing_from_key(wanted, names=RESOURCE_KEY_NAMES, endpoint=None):
+    """What to fail with when the resource key set under the names does not
+    include every property the test reads, or None when it does.
+
+    wanted maps the data key of each product to the names of the
+    properties the test reads from it. A tuple in place of a name stands
+    for names any one of which will do. An empty list of names asks only
+    that the key carries some property of the product. endpoint is the
+    cloud service to ask, which is cloud_endpoint() when it is None.
+
+    None is also given when no key is set, as the test skips then, and when
+    the service's list of the key's properties could not be read, as the
+    test's own call then says what went wrong.
+    """
+    resource_key = find_resource_key(names)
+    if not resource_key:
+        return None
+    carried = accessible_properties(
+        endpoint or cloud_endpoint(), resource_key)
+    if carried is None:
+        return None
+    for product, properties in wanted.items():
+        listed = carried.get(product.lower())
+        if not listed and not properties:
+            return lacks_product(product, names)
+        for property_name in properties:
+            choices = (property_name,) if isinstance(property_name, str) \
+                else tuple(property_name)
+            if not any(choice.lower() in (listed or ())
+                       for choice in choices):
+                return lacks_property(property_name, product, names)
     return None
 
 
