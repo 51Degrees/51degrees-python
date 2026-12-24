@@ -85,8 +85,9 @@ class AgentSignatureConfiguration:
     @param cache_lifetime_seconds: How long a fetched directory is used
     @param negative_cache_lifetime_seconds: How long a failed fetch is
     remembered
-    @param wait_budget_seconds: How long a request waits for a fetch before
-    it reads Timeout
+    @param wait_budget_seconds: How long a request waits in all for its
+    fetches, the key directory, the agent card and those of every signature
+    it carries, counted from its first wait, before it reads Timeout
     @param fetch_timeout_seconds: The time limit on one fetch, from when it
     starts on a thread to the last byte read. Time spent waiting for a free
     thread does not count.
@@ -439,13 +440,15 @@ class AgentSignatureEvaluator:
             return outcome._fail(
                 c.STATUS_UNVERIFIED, c.REASON_COMPONENT_UNAVAILABLE,
                 Messages.NO_VALUE_DETAIL_NOT_SENT)
+        timer = self._configuration.timer
+        started = timer.monotonic()
         pending, entry = self._cache.lookup(agent, stop_event, budget)
         if pending:
             self._logger.debug(
-                "The key directory at '%s' had not been fetched after %sms, "
-                "so this request reports the Timeout status.",
-                agent.key_url,
-                self._configuration.wait_budget_seconds * 1000)
+                "The key directory at '%s' had not been fetched after this "
+                "request waited %.0fms for it, so this request reports the "
+                "Timeout status.", agent.key_url,
+                (timer.monotonic() - started) * 1000)
             return outcome._fail(
                 c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING,
                 Messages.NO_VALUE_DETAIL_NOT_SENT)

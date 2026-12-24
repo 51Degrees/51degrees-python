@@ -27,6 +27,7 @@ reason and values, and whether the request carries a Web Bot Auth signature.
 
 import base64
 import json
+import re
 import threading
 from datetime import datetime, timezone
 
@@ -450,7 +451,7 @@ def _slow_agents_request(origins):
     return evidence
 
 
-def test_a_request_waits_one_budget_in_all_for_its_signatures():
+def test_a_request_waits_one_budget_in_all_for_its_signatures(caplog):
     origins = ["https://slow%d.test" % i for i in range(1, 4)]
     http = StubHttpClient()
     routes = [Route(directory_json(ED25519_TEST_KEY), held=True)
@@ -459,6 +460,7 @@ def test_a_request_waits_one_budget_in_all_for_its_signatures():
         http.add(origin + "/.well-known/http-message-signatures-directory",
                  route)
     timer = _WaitRecordingTimer()
+    caplog.set_level("DEBUG", logger=evaluator_module.LOGGER.name)
     try:
         result = _evaluator(http, timer=timer, wait_budget_seconds=1.0) \
             .evaluate(_slow_agents_request(origins))
@@ -468,6 +470,12 @@ def test_a_request_waits_one_budget_in_all_for_its_signatures():
         # budget.
         assert len(timer.waits) == 3
         assert sum(timer.waits) == 1.0
+        # The debug line gives the time this request waited for each.
+        waited = [re.search(r"waited (\d+)ms", record.getMessage())
+                  for record in caplog.records
+                  if "had not been fetched" in record.getMessage()]
+        assert [found and found.group(1) for found in waited] == [
+            "1000", "0", "0"]
     finally:
         for route in routes:
             route.release()
