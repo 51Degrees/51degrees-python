@@ -345,10 +345,11 @@ def test_network_failure_is_a_failed_entry():
 
 def _signed_directory_route(body, tag="http-message-signatures-directory",
                             digest_body=None, drop_signature=False,
-                            tag_as_token=False):
-    digest = base64.b64encode(hashlib.sha256(
-        (digest_body or body).encode("utf-8")).digest()).decode()
-    content_digest = "sha-256=:" + digest + ":"
+                            tag_as_token=False, content_digest=None):
+    if content_digest is None:
+        digest = base64.b64encode(hashlib.sha256(
+            (digest_body or body).encode("utf-8")).digest()).decode()
+        content_digest = "sha-256=:" + digest + ":"
     params = ('("@authority";req "content-digest");created=1735689600'
               ';keyid="' + ED25519_THUMBPRINT + '";alg="ed25519"'
               ';tag=' + (tag if tag_as_token else '"' + tag + '"'))
@@ -404,6 +405,77 @@ def test_directory_response_signed_for_another_purpose_is_read():
         bytes(64)).decode() + ":"
     http = StubHttpClient().add(AGENT_DIRECTORY_URL, route)
     assert _fetch(http).success
+
+
+# How the signature and digest headers of a key directory response decide
+# whether it is used, one case for each rule of the specification.
+BAD_SIGNATURE = "sig1=:" + base64.b64encode(bytes(64)).decode() + ":"
+
+
+def _directory_route(change):
+    body = directory_json(ED25519_TEST_KEY)
+    if change == "digest-unreadable":
+        # Signed over the digest as it is sent, so the signature is good.
+        return _signed_directory_route(body, content_digest="sha-256=:AQ")
+    route = _signed_directory_route(body)
+    change(route.headers, body)
+    return route
+
+
+def _set(**headers):
+    def change(held, body):
+        for name, value in headers.items():
+            name = name.replace("_", "-")
+            if value is None:
+                held.pop(name, None)
+            else:
+                held[name] = value
+    return change
+
+
+def _unsigned_with_digest(digest_body):
+    def change(held, body):
+        held.pop("Signature", None)
+        held.pop("Signature-Input", None)
+        held["Content-Digest"] = "sha-256=:" + base64.b64encode(
+            hashlib.sha256(digest_body(body).encode("utf-8")).digest()
+        ).decode() + ":"
+    return change
+
+
+@pytest.mark.parametrize("change,used", [
+    # A Signature-Input that cannot be read carries no signature.
+    pytest.param(_set(Signature_Input="sig1=(", Signature=BAD_SIGNATURE),
+                 True, id="signature-input-unreadable"),
+    # A Signature with no Signature-Input carries no signature either.
+    pytest.param(_set(Signature_Input=None, Signature=BAD_SIGNATURE), True,
+                 id="signature-alone"),
+    # Under the directory tag, a Signature that cannot be read, or one with
+    # no member for the label, is a check that does not pass.
+    pytest.param(_set(Signature="sig1=:AQ"), False,
+                 id="directory-tag-signature-unreadable"),
+    pytest.param(_set(Signature=BAD_SIGNATURE.replace("sig1=", "sig2=")),
+                 False, id="directory-tag-no-member-for-the-label"),
+    # Under another tag the headers say nothing about the directory.
+    pytest.param(_set(Signature_Input='sig1=("@authority";req);tag="other"',
+                      Signature="sig1=:AQ"), True,
+                 id="other-tag-signature-unreadable"),
+    # A Content-Digest that cannot be read is not evidence against the
+    # response, and the signature is still checked.
+    pytest.param("digest-unreadable", True,
+                 id="digest-unreadable-signature-good"),
+    pytest.param(_set(Content_Digest="sha-256=:AQ", Signature=BAD_SIGNATURE),
+                 False, id="digest-unreadable-signature-bad"),
+    # A sha-256 digest is checked whether or not the response is signed.
+    pytest.param(_unsigned_with_digest(lambda body: body), True,
+                 id="unsigned-digest-matches"),
+    pytest.param(_unsigned_with_digest(lambda body: body + " "), False,
+                 id="unsigned-digest-does-not-match"),
+])
+def test_a_directory_response_is_used_as_its_signature_headers_say(
+        change, used):
+    http = StubHttpClient().add(AGENT_DIRECTORY_URL, _directory_route(change))
+    assert _fetch(http).success is used
 
 
 def test_directory_response_whose_tag_is_a_token_is_read_as_another_purpose():

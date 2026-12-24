@@ -59,7 +59,7 @@ from .constants import (
 from .keys import AgentCard, KeyDirectory
 from .signature_agent import parse_absolute_url
 from .signature_base import build_authority, build_signature_base
-from .signature_input import build_candidates
+from .signature_input import SignatureCandidate
 from .structured_field import parse_dictionary
 from .timer import SYSTEM_TIMER
 from .verifier import resolve_algorithm, verify
@@ -1081,30 +1081,44 @@ def _max_age(cache_control):
 
 def verify_response_signature(url, headers, body, directory):
     """!
-    Check the signature a key directory response may carry, which the
-    directory draft tags http-message-signatures-directory.
+    Check the digest and the signature a key directory response may carry,
+    the signature being the one the directory draft tags
+    http-message-signatures-directory.
+
+    A sha-256 Content-Digest is checked over the body whenever the header is
+    there, signed or not, and one that cannot be read is not evidence
+    against the response. A Signature-Input that is absent or cannot be read
+    carries no signature, and one under any other tag says nothing about the
+    directory, so either is accepted. Under the directory tag, a Signature
+    header or member for its label that cannot be read is a check that does
+    not pass.
 
     @rtype: str
-    @return: None when the response is unsigned, is signed for another
-    purpose, or its signature checks out, else why it was refused
+    @return: None when the response is accepted, else why it was refused
     """
-    signature_header = headers.get("signature")
-    input_header = headers.get("signature-input")
-    if signature_header is None and input_header is None:
-        return None
-    if signature_header is None or input_header is None:
-        return "the response signature headers were incomplete"
-    candidates = build_candidates(
-        parse_dictionary(input_header), parse_dictionary(signature_header))
-    if candidates is None:
-        return "the response signature headers could not be read"
-    candidate = next(
-        (c for c in candidates if c.tag == TAG_DIRECTORY), None)
-    if candidate is None:
-        return None
     digest = headers.get("content-digest")
     if digest is not None and not _digest_matches(digest, body):
         return "the content digest did not match the body"
+    input_header = headers.get("signature-input")
+    inputs = parse_dictionary(input_header) \
+        if input_header is not None else None
+    if inputs is None:
+        return None
+    label, member = next(
+        ((label, member) for label, member in inputs.items()
+         if member.is_inner_list and
+         member.get_strict_string_parameter("tag") == TAG_DIRECTORY),
+        (None, None))
+    if member is None:
+        return None
+    signature_header = headers.get("signature")
+    signatures = parse_dictionary(signature_header) \
+        if signature_header is not None else None
+    value = signatures.get(label) if signatures is not None else None
+    if value is None or value.is_inner_list or \
+            not isinstance(value.item.value, bytes):
+        return "the response signature could not be read"
+    candidate = SignatureCandidate(label, member, value.item.value)
     parts = parse_absolute_url(url)
     authority = build_authority(parts.netloc, parts.scheme) \
         if parts is not None else None
@@ -1139,7 +1153,7 @@ def verify_response_signature(url, headers, body, directory):
 def _digest_matches(header, body):
     dictionary = parse_dictionary(header)
     if dictionary is None:
-        return False
+        return True
     member = dictionary.get("sha-256")
     # Only SHA-256 is checked, as the directory draft uses. A digest that
     # cannot be checked is not evidence against the response.
