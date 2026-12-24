@@ -710,6 +710,31 @@ def test_a_stopped_fetch_is_remembered_for_the_negative_lifetime():
     assert cache.fetch_count == 2
 
 
+def test_a_fetch_stopped_at_its_limit_is_logged_by_its_own_thread(caplog):
+    # The timer's callbacks only signal, as a logging handler can wait.
+    timer = ManualTimer()
+    route = Route(directory_json(ED25519_TEST_KEY), held=True)
+    http = StubHttpClient().add(AGENT_DIRECTORY_URL, route)
+    cache = _cache(http, Clock(NOW_SECONDS), wait=0, timer=timer)
+    caplog.set_level("WARNING", logger=directory.LOGGER.name)
+    cache.lookup(AGENT)
+    assert wait_until(lambda: http.running == 1)
+    advancing = threading.Thread(
+        target=timer.advance, args=(FETCH_TIMEOUT_SECONDS,),
+        name="advancing")
+    advancing.start()
+    advancing.join(HOLD_LIMIT_SECONDS)
+    assert cache.lookup(AGENT)[1].failure_reason == TIMED_OUT
+    route.release()
+    assert wait_until(lambda: http.running == 0)
+    assert wait_until(lambda: any(
+        TIMED_OUT in record.getMessage() for record in caplog.records))
+    timed_out = [record for record in caplog.records
+                 if TIMED_OUT in record.getMessage()]
+    assert len(timed_out) == 1
+    assert timed_out[0].threadName != "advancing"
+
+
 def test_no_more_fetches_run_at_once_than_the_concurrency():
     timer = ManualTimer()
     http = StubHttpClient()

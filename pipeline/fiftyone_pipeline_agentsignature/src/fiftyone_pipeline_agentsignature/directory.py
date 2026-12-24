@@ -831,9 +831,17 @@ class DirectoryFetcher:
 
     def timed_out(self, url):
         """!
-        The entry for a fetch the cache stopped at its time limit.
+        The entry for a fetch the cache stopped at its time limit. The timer
+        asks for it, so it logs nothing, and report_timed_out logs from the
+        fetch's own thread.
         """
-        return self._failed(url, TIMED_OUT)
+        return DirectoryEntry.failed(self._clock(), TIMED_OUT)
+
+    def report_timed_out(self, url):
+        """!
+        Log that a fetch was stopped at its time limit.
+        """
+        self._failed(url, TIMED_OUT)
 
     def read_inline(self, url, content):
         """!
@@ -1218,9 +1226,12 @@ class DirectoryCache:
         lock = threading.Lock()
 
         def finish(result):
+            # Whether this result is the fetch's, rather than the stop's.
             with lock:
-                if not future.done():
-                    future.set_result(result)
+                if future.done():
+                    return False
+                future.set_result(result)
+                return True
 
         def stop():
             # The timer runs this, so it only signals and never waits. The
@@ -1248,7 +1259,10 @@ class DirectoryCache:
                 result = DirectoryEntry.failed(
                     self._clock(), str(exception))
             limit.cancel()
-            finish(result)
+            if not finish(result):
+                # The timer stopped the fetch, and the warning is written
+                # here rather than on the timer's thread.
+                self._fetcher.report_timed_out(url)
 
         try:
             self._runner.submit(load)
