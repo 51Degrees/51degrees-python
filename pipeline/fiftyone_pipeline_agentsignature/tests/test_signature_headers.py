@@ -179,6 +179,11 @@ def test_several_signatures_give_a_candidate_each_in_order():
      "https://signature-agent.test/card", AGENT_TYPE_CIMD),
     ('sig1="https://signature-agent.test";type="directory"',
      "https://signature-agent.test", AGENT_TYPE_DIRECTORY),
+    # The Web Bot Auth examples write a member's value as a token.
+    ("sig1=https://signature-agent.test",
+     "https://signature-agent.test", AGENT_TYPE_DIRECTORY),
+    ("sig1=https://signature-agent.test/jwks.json;type=jwks_uri",
+     "https://signature-agent.test/jwks.json", AGENT_TYPE_JWKS_URI),
 ])
 def test_signature_agent_member_and_its_key_address(header, uri, agent_type):
     entries = parse_signature_agent(header, True)
@@ -247,6 +252,9 @@ DATA_PREFIX = "data:application/http-message-signatures-directory+json,"
     'sig1="' + DATA_PREFIX + '%7B%7D";type="cimd"',
     'sig1="https://agent.example";type="other"',
     "sig1=agent",
+    # A token is checked as a string is.
+    "sig1=http://agent.example",
+    "sig1=https://agent.example/keys",
     'sig1=("https://agent.example")',
     'sig1="not a url"',
     'sig1="https://"',

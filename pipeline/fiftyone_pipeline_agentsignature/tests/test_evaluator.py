@@ -330,6 +330,28 @@ def test_a_parameter_written_as_a_token_is_not_read(
     assert result.web_bot_auth is web_bot_auth
 
 
+@pytest.mark.parametrize("tokens", [
+    pytest.param((), id="string"),
+    pytest.param(("agent",), id="token"),
+])
+def test_a_signature_agent_member_written_as_a_token_is_read(tokens):
+    # The Web Bot Auth examples write a member's value as a token, and its
+    # signature covers the member as written.
+    signed = sign(tokens=tokens)
+    assert ('agent1="' in signed.signature_agent) is (tokens == ())
+    result = _evaluator().evaluate(signed.evidence())
+    assert _outcome(result) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+    assert result.agent == AGENT_ORIGIN
+
+
+def test_a_signature_agent_member_written_as_a_token_is_checked():
+    # A token that is not an HTTPS address is refused, as the string is.
+    for tokens in ((), ("agent",)):
+        result = _evaluator().evaluate(sign(
+            agent="http://signature-agent.test", tokens=tokens).evidence())
+        assert _outcome(result) == (c.STATUS_INVALID, c.REASON_MALFORMED)
+
+
 def test_a_nonce_written_as_a_token_is_not_read():
     as_string = _evaluator().evaluate(sign(nonce="a-nonce").evidence())
     assert as_string.nonce == "a-nonce"

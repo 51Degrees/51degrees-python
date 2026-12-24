@@ -36,7 +36,7 @@ from .constants import (
     DIRECTORY_MEDIA_TYPE,
     DIRECTORY_PATH,
 )
-from .structured_field import parse_dictionary, parse_item
+from .structured_field import Token, parse_dictionary, parse_item
 
 AGENT_TYPES = (AGENT_TYPE_DIRECTORY, AGENT_TYPE_JWKS_URI, AGENT_TYPE_CIMD)
 DATA_SCHEME = "data"
@@ -102,6 +102,11 @@ def parse_signature_agent(header, allow_legacy_form):
 
 def _create(label, item):
     value = item.value
+    # The Web Bot Auth examples write a member's value as a token, such as
+    # agent1=https://agent.test, so a token is read as a string is, and
+    # checked the same way.
+    if isinstance(value, Token):
+        value = value.value
     if not isinstance(value, str):
         return None
     agent_type = item.get_string_parameter("type") or AGENT_TYPE_DIRECTORY

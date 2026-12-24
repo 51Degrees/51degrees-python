@@ -135,7 +135,8 @@ def sign(key=None,
     added after the authority and the agent. created and expires may be text,
     so that a test can write a value no integer holds. tokens names the
     parameters, of keyid, alg, nonce, tag and the agent component's key, to
-    write as tokens rather than strings. agent_key, when given, is the
+    write as tokens rather than strings, and "agent" writes the
+    Signature-Agent member's value as a token. agent_key, when given, is the
     agent component's key parameter as written, such as ";key=1".
     """
 
@@ -148,7 +149,7 @@ def sign(key=None,
         components.append(('"@authority"', host.lower()))
     agent_header = None
     if agent is not None:
-        quoted = '"' + agent + '"'
+        quoted = agent if "agent" in tokens else '"' + agent + '"'
         signed_value = quoted + agent_signed_parameters
         if agent_label is None:
             agent_header = quoted + agent_header_parameters
