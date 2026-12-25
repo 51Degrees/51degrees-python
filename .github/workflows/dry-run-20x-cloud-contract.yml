@@ -1,0 +1,144 @@
+# Temporary. Runs the browser contract tests against the device detection cloud
+# example 20 times in a row, at the head of #364, on the two systems where they
+# failed because a request to the live cloud service failed. The January rule
+# asks for 20 passes in a row where a test failed, and only CI has the key.
+#
+# It changes no product or test code. It runs on a push to this branch, because
+# a workflow_dispatch workflow has to be on the default branch to be dispatched.
+# Read the result, then delete the branch. Nothing merges.
+#
+# Each job stops at the first run that isn't 9 of 9, so a green job is 20 clean
+# passes in a row. A red one prints the example's own output, where #364 names
+# the cause.
+
+name: Dry run 20x cloud contract (temporary)
+
+on:
+  push:
+    branches: [ci/dry-run-20x-cloud-contract]
+
+permissions:
+  contents: read
+
+jobs:
+  contract-20x:
+    name: Cloud contract 20x (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # The images the failed jobs ran on.
+        os: [ubuntu-26.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    env:
+      _51DEGREES_CLOUD_ENDPOINT: ${{ vars._51DEGREES_CLOUD_ENDPOINT }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+          # The release plan, which gives the package versions, reads the tags.
+          fetch-depth: 0
+      # The suite's rc, which has the fixes to how it starts a browser (#54 and
+      # #55), so that a browser that doesn't start isn't taken for a cloud fault.
+      - uses: actions/checkout@v4
+        with:
+          repository: 51Degrees/selenium-api-tests
+          ref: 49499c4015bedb093f7bb209a4d34a2899e002ef
+          path: selenium-api-tests
+          persist-credentials: false
+          fetch-depth: 0
+      # Its release plan script gives the package versions.
+      - uses: actions/checkout@v4
+        with:
+          repository: 51Degrees/common-ci
+          path: common-ci
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Install the example
+        # As ci/setup-environment.ps1 and
+        # device-detection/ci/run-integration-tests.ps1 do it. Without its
+        # version each package is 0.0.0, and pip refuses them.
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:_51DEGREES_COMMON_CI_DIR = "$PWD/common-ci"
+          ./ci/write-package-versions.ps1 -RepoName .
+          Set-Location device-detection/fiftyone_devicedetection_examples
+          $deviceDetection = 'fiftyone_devicedetection', 'fiftyone_devicedetection_cloud',
+            'fiftyone_devicedetection_onpremise', 'fiftyone_devicedetection_shared'
+          $pipeline = 'fiftyone_pipeline_core', 'fiftyone_pipeline_engines',
+            'fiftyone_pipeline_engines_fiftyone', 'fiftyone_pipeline_cloudrequestengine'
+          $local = @($deviceDetection | ForEach-Object { '-e'; "../$_" }) +
+            @($pipeline | ForEach-Object { '-e'; "../../pipeline/$_" })
+          python -m pip install -e . @local
+          dotnet build ../../selenium-api-tests -c Release
+      - name: Run the contract 20 times in a row
+        shell: pwsh
+        env:
+          _51DEGREES_RESOURCE_KEY: ${{ secrets._51DEGREES_RESOURCE_KEY_BESPOKE }}
+          PYTHONUNBUFFERED: '1'
+          _51DEGREES_EXAMPLE_LANG: python
+          _51DEGREES_EXAMPLE_HTTP_PORTS: '8097'
+          _51DEGREES_EXAMPLE_URL: http://localhost:8097
+        run: |
+          if (-not $env:_51DEGREES_CLOUD_ENDPOINT) {
+            Remove-Item -Path 'Env:_51DEGREES_CLOUD_ENDPOINT' -ErrorAction SilentlyContinue
+          }
+          if (-not $env:_51DEGREES_RESOURCE_KEY) {
+            Write-Host '::error::_51DEGREES_RESOURCE_KEY_BESPOKE is empty or missing.'
+            exit 1
+          }
+          Write-Host "51degrees-python $(git rev-parse HEAD), parent $(git rev-parse HEAD~1 2>$null)"
+          Write-Host "selenium-api-tests $(git -C selenium-api-tests rev-parse HEAD)"
+          # The example's output is printed, where GitHub hides the key, and
+          # never uploaded, where it wouldn't.
+          $log = Join-Path '${{ runner.temp }}' 'example.log'
+          $example = Start-Process python -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err" `
+            -WorkingDirectory device-detection/fiftyone_devicedetection_examples `
+            -ArgumentList '-m', 'fiftyone_devicedetection_examples.cloud.gettingstarted_web'
+          $passed = 0
+          try {
+            $deadline = (Get-Date).AddSeconds(180)
+            $ready = $false
+            while (-not $ready -and (Get-Date) -lt $deadline -and -not $example.HasExited) {
+              try {
+                Invoke-WebRequest -Uri $env:_51DEGREES_EXAMPLE_URL -TimeoutSec 10 -SkipHttpErrorCheck | Out-Null
+                $ready = $true
+              } catch { Start-Sleep -Seconds 2 }
+            }
+            if (-not $ready) {
+              Write-Host '::error::The example did not answer, so no run was made.'
+            } else {
+              for ($i = 1; $i -le 20; $i++) {
+                $trx = "contract-$i.trx"
+                dotnet test selenium-api-tests -c Release --no-build --filter TestCategory=Contract `
+                  --results-directory '${{ runner.temp }}' --logger "trx;LogFileName=$trx" `
+                  --logger 'console;verbosity=normal'
+                $code = $LASTEXITCODE
+                $file = Join-Path '${{ runner.temp }}' $trx
+                $c = if (Test-Path $file) { ([xml](Get-Content -Raw $file)).TestRun.ResultSummary.Counters }
+                # A skipped test proves nothing, so all nine have to pass.
+                if ($code -ne 0 -or -not $c -or [int]$c.total -ne 9 -or [int]$c.passed -ne 9) {
+                  Write-Host "::error::Run $i of 20 did not pass: $($c.passed) of $($c.total) passed, exit $code."
+                  break
+                }
+                $passed++
+                Write-Host "Run $i of 20 passed, 9 of 9."
+              }
+            }
+          } finally {
+            if (-not $example.HasExited) { Stop-Process -Id $example.Id -Force }
+          }
+          Write-Host "PASSED $passed of 20 in a row on ${{ matrix.os }}."
+          if ($passed -ne 20) {
+            Write-Host '::group::The example, last 200 lines'
+            Get-Content $log, "$log.err" -Tail 200 -ErrorAction SilentlyContinue
+            Write-Host '::endgroup::'
+            exit 1
+          }
