@@ -86,7 +86,7 @@ $resultsDir = (New-Item -ItemType Directory -Force -Path "$RepoName/test-results
 
 # Get the shared contract tests.
 if (-not (Test-Path selenium-api-tests)) {
-    git clone --depth 1 https://github.com/51Degrees/selenium-api-tests.git
+    git clone --depth 1 --branch rc https://github.com/51Degrees/selenium-api-tests.git
     if ($LASTEXITCODE -ne 0) { throw "failed to clone selenium-api-tests" }
 }
 
