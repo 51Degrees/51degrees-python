@@ -593,6 +593,20 @@ def test_outcome_of_the_key_the_directory_holds(key, outcome):
     assert result.web_bot_auth is True
 
 
+@pytest.mark.parametrize("change", [
+    {"crv": None}, {"crv": "ed25519"}, {"kty": "okp"}])
+def test_a_key_not_named_as_its_rfc_does_reads_signature_mismatch(change):
+    key = {name: value for name, value in dict(
+        public_part(ED25519_TEST_KEY), **change).items() if value is not None}
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, json.dumps({"keys": [key]}))
+    result = _evaluator(http).evaluate(
+        sign(key_id="test-key-ed25519").evidence())
+    assert _outcome(result) == (
+        c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH)
+    assert result.algorithm == "ed25519"
+
+
 def test_key_times_in_milliseconds_are_read_as_seconds():
     now = 1767225600
     http = StubHttpClient().add_directory(

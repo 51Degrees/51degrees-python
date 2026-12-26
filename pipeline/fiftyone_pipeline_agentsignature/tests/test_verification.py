@@ -393,6 +393,38 @@ def test_an_ec_coordinate_of_the_wrong_length_does_not_verify(name):
         _signature(vector))
 
 
+@pytest.mark.parametrize("section,change", [
+    pytest.param("B.2.6", {"crv": None}, id="Ed25519 with no curve"),
+    pytest.param("B.2.6", {"crv": "ed25519"}, id="Ed25519 curve case"),
+    pytest.param("B.2.6", {"kty": "okp"}, id="Ed25519 type case"),
+    pytest.param("B.2.4", {"crv": None}, id="P-256 with no curve"),
+    pytest.param("B.2.4", {"crv": "p-256"}, id="P-256 curve case"),
+    pytest.param("B.2.4", {"kty": "ec"}, id="P-256 type case"),
+    pytest.param("B.2.1", {"kty": "rsa"}, id="RSA type case"),
+])
+def test_a_key_type_or_curve_not_named_as_its_rfc_does_does_not_verify(
+        section, change):
+    vector = _vector(section)
+    source = {name: value for name, value in dict(
+        vector["key"], **change).items() if value is not None}
+    assert not verify(
+        vector["algorithm"],
+        JsonWebKey.parse(source),
+        vector["signature_base"].encode("ascii"),
+        _signature(vector))
+
+
+def test_an_rsa_modulus_that_starts_with_a_zero_byte_does_not_verify():
+    vector = _vector("B.2.1")
+    source = dict(vector["key"], n=b64url_encode(
+        b"\x00" + b64url_decode(vector["key"]["n"])))
+    assert not verify(
+        vector["algorithm"],
+        JsonWebKey.parse(source),
+        vector["signature_base"].encode("ascii"),
+        _signature(vector))
+
+
 def test_a_key_that_cannot_be_read_does_not_verify():
     key = JsonWebKey.parse({"kty": "OKP", "crv": "Ed25519", "x": "AAAA"})
     assert not verify("ed25519", key, b"text", bytes(64))
