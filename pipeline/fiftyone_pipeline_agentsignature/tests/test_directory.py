@@ -819,7 +819,7 @@ def test_a_fetch_with_no_place_is_logged_with_the_agents_lock_free(
 
     monkeypatch.setattr(cache._fetcher, "_logger", Logger())
     monkeypatch.setattr(cache._runner, "submit", lambda job: False)
-    assert cache.lookup(AGENT)[1].failure_reason ==         directory.QUEUE_FULL
+    assert cache.lookup(AGENT)[1].failure_reason == directory.QUEUE_FULL
     # The first fetch and the one asked for again, as the failure is not
     # remembered.
     assert held == [False, False]
