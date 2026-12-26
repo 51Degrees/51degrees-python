@@ -24,12 +24,13 @@
 the engine's exception shows only the key's last four characters."""
 
 import json
-from unittest.mock import Mock
+import time
+from unittest.mock import Mock, patch
 
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_pipeline_cloudrequestengine.cloudengine import CloudEngine
 from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import \
-    CloudRequestEngine
+    CloudRequestEngine, _hide
 from fiftyone_pipeline_cloudrequestengine.cloudrequestexception import \
     CloudRequestException
 
@@ -157,13 +158,56 @@ class LicenceKeyReasonTests(CloudRequestEngineTestsBase):
         self.assertNotIn(KEY.lower(), str(caught.exception))
         self.assertIn(HIDDEN, str(caught.exception))
 
-    def test_a_long_sealed_result_is_hidden_with_the_key(self):
-        engine = LicenceKeyErrorTests.engine(self)
-        sealed = "Ab1." * 100000
-        engine._hidden.values = [sealed]
-        self.assertEqual(
-            "Refused " + HIDDEN + " " + HIDDEN,
-            engine.masked("Refused " + KEY.lower() + " " + sealed))
+    def test_a_sealed_result_of_a_million_characters_is_hidden(self):
+        # It comes from the browser, so it can be anything. Each takes about
+        # 0.1 seconds, and the limit leaves room for a busy machine.
+        half = 500000
+        for name, sealed in (
+                ("letters", "Ab1." * (half // 2)),
+                ("characters an expression escapes", "+" * (2 * half)),
+                ("one that nearly matches everywhere",
+                 "a" * half + "b" + "a" * (half - 1))):
+            with self.subTest(name):
+                engine = LicenceKeyErrorTests.engine(self)
+                engine._hidden.values = [sealed]
+                almost = "a" * (2 * half)
+                text = " ".join(
+                    ("Refused", KEY.lower(), "and", sealed, almost))
+                started = time.monotonic()
+
+                # No expression may be made while the values are hidden.
+                with patch("re.compile", side_effect=AssertionError), \
+                        patch("re.sub", side_effect=AssertionError):
+                    hidden = _hide(text, [sealed, KEY])
+                with self.assertRaises(CloudRequestException) as caught:
+                    engine.validate_response(answer(500, text))
+
+                self.assertLess(time.monotonic() - started, 5)
+                # Compared first, so a failure doesn't print the whole text.
+                self.assertTrue(
+                    hidden == "Refused " + HIDDEN + " and " + HIDDEN + " "
+                    + almost)
+                error = str(caught.exception).lower()
+                self.assertFalse(KEY.lower() in error)
+                self.assertFalse(sealed.lower()[:half + 1] in error)
+
+    def test_a_sealed_result_that_overlaps_the_key_leaves_no_part_of_it(self):
+        # A page can guess the words around the key in the cloud's answer.
+        after = " for this account of yours, sorry"
+        for sealed, shown in (
+                (KEY[-1] + after, "The license key " + HIDDEN),
+                ("The license key " + KEY[0], HIDDEN + after),
+                (KEY[4:8], "The license key " + HIDDEN + after),
+                (after, "The license key " + HIDDEN)):
+            with self.subTest(sealed=sealed):
+                engine = LicenceKeyErrorTests.engine(self)
+                engine._hidden.values = [sealed]
+                self.assertEqual(
+                    shown, engine.masked("The license key " + KEY + after))
+
+    def test_a_value_that_overlaps_itself_is_hidden_whole(self):
+        self.assertEqual("is " + HIDDEN + ".",
+                         _hide("is abcabcabc.", ["abcabc"]))
 
     def test_text_that_cannot_be_encoded_is_hidden(self):
         engine = LicenceKeyErrorTests.engine(self)

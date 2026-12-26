@@ -27,6 +27,7 @@ import logging
 import os
 import struct
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.parse
@@ -2654,13 +2655,45 @@ class ErrorsHoldNoKeyTests(unittest.TestCase):
                             self.assertNotIn("key1", text.lower())
                             self.assertNotIn("key2", text.lower())
 
-    def test_a_long_sealed_result_is_hidden_with_the_key(self):
-        sealed = "Ab1." * 100000
-        self.transport.answers["id/redeem"] = (400, json.dumps({
-            "errors": ["Refused " + self.LICENCE_KEY + " " + sealed]}))
-        with self.assertRaises(DidArgumentError) as raised:
-            run(self.client.redeem(self.fod_id, sealed))
-        self.assertEqual("Refused (hidden) (hidden)", str(raised.exception))
+    def test_a_sealed_result_of_a_million_characters_is_hidden(self):
+        # Each takes about 0.2 seconds, and the limit leaves room for a busy
+        # machine.
+        half = 500000
+        for name, sealed in (
+                ("letters", "Ab1." * (half // 2)),
+                ("characters an expression escapes", "+" * (2 * half)),
+                ("one that nearly matches everywhere",
+                 "a" * half + "b" + "a" * (half - 1))):
+            with self.subTest(name):
+                self.transport.answers["id/redeem"] = (400, json.dumps({
+                    "errors": ["Refused " + self.LICENCE_KEY + " and "
+                               + sealed + " " + "a" * (2 * half)]}))
+                started = time.monotonic()
+                with self.assertRaises(DidArgumentError) as raised:
+                    run(self.client.redeem(self.fod_id, sealed))
+                self.assertLess(time.monotonic() - started, 5)
+                # Compared first, so a failure doesn't print the whole text.
+                self.assertTrue(str(raised.exception).startswith(
+                    "Refused (hidden) and (hidden) a"))
+
+    def test_no_expression_is_made_from_what_is_hidden(self):
+        with mock.patch("re.compile", side_effect=AssertionError), \
+                mock.patch("re.sub", side_effect=AssertionError):
+            self.assertEqual("a (hidden) b (hidden)", did_client._hidden(
+                "a key+1 b Ab1.", ("KEY+1", "Ab1.")))
+
+    def test_a_sealed_result_that_overlaps_the_key_leaves_no_part_of_it(self):
+        # A page can guess the words around the key in the cloud's answer.
+        after = " for this account, sorry"
+        for sealed, shown in (
+                (self.LICENCE_KEY[-1] + after, "The key (hidden)"),
+                ("The key " + self.LICENCE_KEY[0], "(hidden)" + after)):
+            with self.subTest(sealed=sealed):
+                self.transport.answers["id/redeem"] = (400, json.dumps({
+                    "errors": ["The key " + self.LICENCE_KEY + after]}))
+                with self.assertRaises(DidArgumentError) as raised:
+                    run(self.client.redeem(self.fod_id, sealed))
+                self.assertEqual(shown, str(raised.exception))
 
     def test_a_key_that_cannot_be_a_header_is_not_quoted(self):
         # Nothing listens here, and the header is refused before it matters.

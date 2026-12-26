@@ -179,8 +179,9 @@ def _hide(text, values):
 
     """!
     The text with each value left out whole, as written or percent-encoded
-    and in any letter case. The longest goes first, so a short value that is
-    part of a longer one can't break it up before it's found.
+    and in any letter case. Each is looked for in the text as it came, and
+    matches that overlap or touch are replaced as one, so hiding one value
+    can't leave part of another.
 
     @type text: string
     @param text: the text
@@ -190,24 +191,49 @@ def _hide(text, values):
     @return: the text without them
     """
 
-    forms = {form for value in values
+    forms = {form.translate(_LOWER_CASE) for value in values
              for form in (value, urllib.parse.quote(
                  value, safe="", errors="replace"))}
-    # Searched for and not made into an expression, as a sealed result can
-    # be any length.
-    for form in sorted(forms, key=len, reverse=True):
-        within = text.translate(_LOWER_CASE)
-        sought = form.translate(_LOWER_CASE)
-        kept = []
-        start = 0
-        at = within.find(sought)
-        while at != -1:
-            kept += (text[start:at], Constants.HIDDEN_VALUE)
-            start = at + len(sought)
-            at = within.find(sought, start)
-        if start > 0:
-            text = "".join(kept) + text[start:]
-    return text
+    within = text.translate(_LOWER_CASE)
+    kept = []
+    end = 0
+    for start, stop in sorted(
+            match for form in forms for match in _matches(within, form)):
+        if len(kept) == 0 or start > end:
+            kept += (text[end:start], Constants.HIDDEN_VALUE)
+        end = max(end, stop)
+    return "".join(kept) + text[end:]
+
+
+def _matches(text, value):
+
+    """!
+    Where the value is in the text, the matches that overlap included. A
+    sealed result comes from the browser and can be any length, so no
+    expression is made from it.
+
+    @type text: string
+    @param text: the text
+    @type value: string
+    @param value: the value to look for, not empty
+    @rtype: list
+    @return: the start and the end of each match, or of several that
+        follow on from each other
+    """
+
+    # A match can start again one repeat later, so the end moves on by one
+    # repeat for as long as the text does.
+    repeat = (value + value).find(value, 1)
+    last = value[-repeat:]
+    matches = []
+    start = text.find(value)
+    while start != -1:
+        end = start + len(value)
+        while text.startswith(last, end):
+            end += repeat
+        matches.append((start, end))
+        start = text.find(value, end - len(value) + 1)
+    return matches
 
 
 def _license_keys(setting):

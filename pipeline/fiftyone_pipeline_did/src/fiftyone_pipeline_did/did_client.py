@@ -488,11 +488,9 @@ def _hidden(text: str, values: Tuple[Optional[str], ...]) -> str:
     transaction reaches one, as the specification asks:
     https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
 
-    The longest value goes first, so a short one that is part of a longer
-    one can't break it up before it's found. A JSON body can hold a value
-    escaped, so a body that changes once decoded is written again from the
-    decoded form. A value is also found in its URL encoded forms, and in
-    any letter case."""
+    A JSON body can hold a value escaped, so a body that changes once decoded
+    is written again from the decoded form. A value is also found in its URL
+    encoded forms, and in any letter case."""
     forms = {form for value in values if value
              for form in (value,
                           urllib.parse.quote(value, safe="",
@@ -500,7 +498,7 @@ def _hidden(text: str, values: Tuple[Optional[str], ...]) -> str:
                           urllib.parse.quote_plus(value, errors="replace"))}
     if not forms:
         return text
-    hidden = sorted(forms, key=len, reverse=True)
+    hidden = list({form.translate(_LOWER_CASE) for form in forms})
     parsed = _try_parse_json(text)
     if isinstance(parsed, (dict, list, str)):
         cleaned = _hidden_in(parsed, hidden)
@@ -524,22 +522,38 @@ _LOWER_CASE = {upper: upper + 32 for upper in range(65, 91)}
 
 
 def _replaced(text: str, forms: List[str]) -> str:
-    """The text with each form replaced, in any letter case, the first
-    form first. The forms are searched for and not made into an
-    expression, as a sealed result can be any length."""
-    for form in forms:
-        within = text.translate(_LOWER_CASE)
-        sought = form.translate(_LOWER_CASE)
-        kept: List[str] = []
-        start = 0
-        at = within.find(sought)
-        while at != -1:
-            kept += (text[start:at], _HIDDEN)
-            start = at + len(sought)
-            at = within.find(sought, start)
-        if start > 0:
-            text = "".join(kept) + text[start:]
-    return text
+    """The text with each form, given in lower case, replaced in any letter
+    case. Each is looked for in the text as it came, and matches that
+    overlap or touch are replaced as one, so hiding one value can't leave
+    part of another."""
+    within = text.translate(_LOWER_CASE)
+    kept: List[str] = []
+    end = 0
+    for start, stop in sorted(
+            match for form in forms for match in _matches(within, form)):
+        if not kept or start > end:
+            kept += (text[end:start], _HIDDEN)
+        end = max(end, stop)
+    return "".join(kept) + text[end:]
+
+
+def _matches(text: str, value: str) -> List[Tuple[int, int]]:
+    """The start and the end of each match of the value in the text, the
+    ones that overlap included. A sealed result comes from the browser and
+    can be any length, so no expression is made from it."""
+    # A match can start again one repeat later, so the end moves on by one
+    # repeat for as long as the text does.
+    repeat = (value + value).find(value, 1)
+    last = value[-repeat:]
+    matches = []
+    start = text.find(value)
+    while start != -1:
+        end = start + len(value)
+        while text.startswith(last, end):
+            end += repeat
+        matches.append((start, end))
+        start = text.find(value, end - len(value) + 1)
+    return matches
 
 
 def _hidden_in(parsed: Any, hidden: List[str]) -> Any:
