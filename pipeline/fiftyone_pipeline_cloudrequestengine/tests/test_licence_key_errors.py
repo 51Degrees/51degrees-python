@@ -26,6 +26,8 @@ the engine's exception shows only the key's last four characters."""
 import json
 from unittest.mock import Mock
 
+from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+from fiftyone_pipeline_cloudrequestengine.cloudengine import CloudEngine
 from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import \
     CloudRequestEngine
 from fiftyone_pipeline_cloudrequestengine.cloudrequestexception import \
@@ -74,3 +76,79 @@ class LicenceKeyErrorTests(CloudRequestEngineTestsBase):
         self.assertNotIn(KEY[:8], str(caught.exception))
         self.assertNotIn(KEY[-4:], str(caught.exception))
         self.assertIn(HIDDEN, str(caught.exception))
+
+
+class ReasonHttp:
+    """Answers discovery, then answers for data with the text given."""
+
+    def __init__(self, text):
+        self.text = text
+
+    def request(self, method, url, *_):
+        if "evidencekeys" in url.lower():
+            return answer(200, '["header.user-agent"]')
+        if "accessibleproperties" in url.lower():
+            return answer(200, json.dumps({"Products": {"device": {
+                "DataTier": "CloudV4Free",
+                "Properties": [{"Name": "IsMobile", "Type": "Boolean",
+                                "Category": "Device"}]}}}))
+        return answer(200, self.text)
+
+
+class LicenceKeyReasonTests(CloudRequestEngineTestsBase):
+
+    def process(self, key, text):
+        device = CloudEngine()
+        device.datakey = "device"
+        pipeline = PipelineBuilder().add(CloudRequestEngine({
+            "license_key": key,
+            "requested_properties": ["device.ismobile"],
+            "http_client": ReasonHttp(text),
+        })).add(device).build()
+        self.addCleanup(pipeline.close)
+        data = pipeline.create_flowdata()
+        data.process()
+        return data
+
+    def test_no_value_and_no_reason_holds_the_key(self):
+        key = "ABCD+EFGHIJKL"
+        for sent in (key, key.lower(), "ABCD\\u002BEFGHIJKL",
+                     "ABCD%2BEFGHIJKL"):
+            with self.subTest(sent=sent):
+                data = self.process(key, (
+                    '{"device": {"ismobile": null, '
+                    '"ismobilenullreason": "Not with KEY.", '
+                    '"name": "Is KEY", "names": [{"inner": "KEY"}]}}'
+                ).replace("KEY", sent))
+                self.assertEqual("Not with " + HIDDEN + ".",
+                                 data.device.ismobile.no_value_message())
+                self.assertEqual(
+                    "Not with " + HIDDEN + ".",
+                    data.jsonbundler.json["device"]["ismobilenullreason"])
+                self.assertEqual({
+                    "ismobile": None,
+                    "ismobilenullreason": "Not with " + HIDDEN + ".",
+                    "name": "Is " + HIDDEN,
+                    "names": [{"inner": HIDDEN}],
+                }, json.loads(
+                    data.get("cloud-response").get("cloud"))["device"])
+
+    def test_an_error_hides_the_key_in_lower_case(self):
+        text = json.dumps({"errors": ["Refused " + KEY.lower()]})
+        with self.assertRaises(CloudRequestException) as caught:
+            LicenceKeyErrorTests.engine(self).validate_response(
+                answer(400, text))
+        self.assertNotIn(KEY.lower(), str(caught.exception))
+        self.assertIn(HIDDEN, str(caught.exception))
+
+    def test_text_that_cannot_be_encoded_is_hidden(self):
+        engine = LicenceKeyErrorTests.engine(self)
+        engine._hidden.values = ["\ud800"]
+        self.assertEqual("Is " + HIDDEN, engine.masked("Is \ud800"))
+
+    def test_an_answer_without_the_key_is_kept_as_it_came(self):
+        for name in ("No match", "EFGHIJKL"):
+            text = '{ "device": {"price": 51.50, "name": "' + name + '" } }'
+            with self.subTest(name=name):
+                self.assertEqual(text, self.process(
+                    "ABCD+EFGHIJKL", text).get("cloud-response").get("cloud"))
