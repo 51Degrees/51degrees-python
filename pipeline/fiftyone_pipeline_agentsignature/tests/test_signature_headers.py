@@ -240,6 +240,68 @@ def test_directory_member_that_is_a_bare_origin_is_read(header):
     assert len(parse_signature_agent(header, False)) == 1
 
 
+TYPES = ["", ";type=jwks_uri", ";type=cimd"]
+
+
+@pytest.mark.parametrize("member_type", TYPES)
+@pytest.mark.parametrize("host", [
+    "a", "a.b", "a.", "-a", "a-", "a-.b", "a.-b", "a_b", "_a", "a_",
+    "xn--a", "A.B", "1", "1.2.3.4", "1.2.3.4.", "1.2.3.256", "123a",
+    "a" * 64, "[::1]", "[::ffff:1.2.3.4]", "a:", "a:0", "a:443", "a:0443",
+    "a:65535", "[::1]:443",
+])
+def test_a_host_of_labels_or_an_ipv6_address_is_read(host, member_type):
+    entries = parse_signature_agent(
+        'sig1="https://' + host + '"' + member_type, False)
+    assert entries is not None
+    assert entries[0].value == "https://" + host
+
+
+@pytest.mark.parametrize("member_type", TYPES)
+@pytest.mark.parametrize("host", [
+    ".", "a..b", "a..", ".a", "*", "a*b", "a%67ent", "%61", "a%00b", "a%",
+    "a+b", "a~b", "a!b", "a'b", "a(b)", "a,b", "a;b", "a=b", "a$b", "a&b",
+    "a|b", "a^b", "a<b", "a>b", "a{b", "a}b", "a`b", "a b", "a\\\\b",
+    "a\\\"b", "[::1", "[fe80::1%25eth0]", "[fe80::1%eth0]", "[v1.a]",
+    "[1.2.3.4]", "[::g]", "[]", "[::1]a", "[::1]a:443", "a:65536", "a:-1",
+    "a:+1", "a: 1", "a:1a", "a:1_1",
+])
+def test_any_other_host_is_refused(host, member_type):
+    assert parse_signature_agent(
+        'sig1="https://' + host + '"' + member_type, False) is None
+
+
+@pytest.mark.parametrize("member_type", TYPES[1:])
+@pytest.mark.parametrize("rest", [
+    "/", "/a/b.json", "/a//b", "/%7e", "/a:b@c;d=e,f", "/a!$&'()*+", "?a",
+    "/a?b=/c?d", "/a?b=%2F", "/a#b/c?d", "/a#",
+])
+def test_an_address_rfc_3986_allows_is_read(rest, member_type):
+    entries = parse_signature_agent(
+        'sig1="https://a.test' + rest + '"' + member_type, False)
+    assert entries is not None
+    assert entries[0].key_url == "https://a.test" + rest
+
+
+@pytest.mark.parametrize("member_type", TYPES[1:])
+@pytest.mark.parametrize("rest", [
+    "/a|b", "/%", "/%2", "/a?b=%zz", "/a#%", "/a^b", "/a`b", "/{a}",
+    "/<a>", "/a\\\"b", "/[a]", "/a?[b]", "/a#b#c", "/a\\\\b", "\\\\",
+])
+def test_an_address_rfc_3986_does_not_allow_is_refused(rest, member_type):
+    assert parse_signature_agent(
+        'sig1="https://a.test' + rest + '"' + member_type, False) is None
+
+
+@pytest.mark.parametrize("header", [
+    '"https://a.test\\\\"',
+    '"https://a..test"',
+    '"https://a<b.test"',
+])
+def test_a_bare_quoted_address_is_checked_as_a_member_is(header):
+    assert parse_signature_agent(header, True) is None
+
+
 DATA_PREFIX = "data:application/http-message-signatures-directory+json,"
 
 

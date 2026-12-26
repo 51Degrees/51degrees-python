@@ -27,6 +27,8 @@ keys.
 
 import base64
 import binascii
+import ipaddress
+import re
 from urllib.parse import unquote, urlsplit
 
 from .constants import (
@@ -43,6 +45,27 @@ DATA_SCHEME = "data"
 HTTPS_SCHEME = "https"
 DEFAULT_HTTPS_PORT = 443
 BASE64_SUFFIX = ";base64"
+MAX_PORT = 65535
+
+# What RFC 3986 section 3.3 allows in a path besides its '/', and what its
+# section 3.2.1 allows in user information, being a character it names or a
+# '%' followed by two hexadecimal digits.
+_ESCAPE = "%[0-9A-Fa-f]{2}"
+_USER_CHARACTER = r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:]|" + _ESCAPE + ")"
+_PATH_CHARACTER = r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/]|" + _ESCAPE + ")"
+_QUERY_CHARACTER = r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|" + _ESCAPE + ")"
+# A host is an IPv6 address in square brackets, or labels of letters,
+# digits, hyphens, and underscores with a single dot between them and
+# perhaps one at the end, which an IPv4 address is as well.
+_URL = re.compile(
+    r"[A-Za-z][A-Za-z0-9+\-.]*://"
+    r"(?:" + _USER_CHARACTER + r"*@)?"
+    r"(?:\[(?P<ipv6>[0-9A-Fa-f:.]+)\]"
+    r"|[A-Za-z0-9_\-]+(?:\.[A-Za-z0-9_\-]+)*\.?)"
+    r"(?::[0-9]*)?"
+    r"(?:/" + _PATH_CHARACTER + r"*)?"
+    r"(?:\?" + _QUERY_CHARACTER + r"*)?"
+    r"(?:#" + _QUERY_CHARACTER + r"*)?")
 
 
 class SignatureAgentEntry:
@@ -147,11 +170,13 @@ def _create(label, item):
 
 def parse_absolute_url(value):
     """!
-    Split an absolute URL, or give None when the text is not one. A URL with
-    an authority must name a host, and the text may hold no white space or
-    control characters.
+    Split an absolute URL, or give None when the text is not one. It must
+    name a host, which is an IPv6 address without a zone or a name of
+    letters, digits, hyphens, underscores, and dots, and it may hold only
+    what RFC 3986 allows. A 'data:' URL names no host, and may hold no white
+    space, control characters, or backslashes.
     """
-    if any(character <= " " or character == "\x7f" for character in value):
+    if any(character <= " " or character in "\\\x7f" for character in value):
         return None
     try:
         parts = urlsplit(value)
@@ -162,10 +187,14 @@ def parse_absolute_url(value):
         return None
     if parts.scheme.lower() == DATA_SCHEME:
         return parts
-    if not parts.netloc or not parts.hostname:
+    match = _URL.fullmatch(value)
+    if match is None or port is not None and port > MAX_PORT:
         return None
-    if port is not None and not 0 <= port <= 65535:
-        return None
+    if match.group("ipv6") is not None:
+        try:
+            ipaddress.IPv6Address(match.group("ipv6"))
+        except ValueError:
+            return None
     return parts
 
 
