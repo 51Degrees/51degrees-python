@@ -232,6 +232,16 @@ class HumanConfidenceClientTests(unittest.TestCase):
                     self.assertNotIn(secret, str(raised.exception))
                     self.assertNotIn(secret, raised.exception.body or "")
 
+    def test_each_key_of_several_is_hidden_in_any_letter_case(self):
+        for status in (400, 404, 500):
+            with self.subTest(status=status):
+                with StandIn(status, "Refused secondkey2") as server:
+                    client = HumanConfidenceClient(
+                        "FIRSTKEY1|SECONDKEY2", server.endpoint)
+                    with self.assertRaises(DidClientError) as raised:
+                        run(client.redeem(SEALED, TRANSACTION))
+                self.assertIn("Refused (hidden)", str(raised.exception))
+
     def test_a_request_that_does_not_complete_raises(self):
         with StandIn() as server:
             endpoint = server.endpoint

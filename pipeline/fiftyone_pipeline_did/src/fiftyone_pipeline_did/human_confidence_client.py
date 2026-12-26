@@ -50,6 +50,7 @@ from .did_client import (
     HumanConfidenceValue,
     RedeemStatus,
     _endpoint_from_environment,
+    _license_keys,
     _redeem_error,
     _send,
     _status_of,
@@ -231,7 +232,8 @@ class HumanConfidenceClient:
             ("license", self._license_key),
         ]
         url = self._endpoint + "hc/redeem"
-        hidden = (self._license_key, sealed_text, transaction_text)
+        hidden = _license_keys(self._license_key) + (
+            sealed_text, transaction_text)
         status, body = await _send(
             self._transport, self._timeout,
             urllib.request.Request(

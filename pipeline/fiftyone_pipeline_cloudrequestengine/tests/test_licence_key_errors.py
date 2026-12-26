@@ -133,6 +133,22 @@ class LicenceKeyReasonTests(CloudRequestEngineTestsBase):
                 }, json.loads(
                     data.get("cloud-response").get("cloud"))["device"])
 
+    def test_each_key_of_several_is_hidden(self):
+        for setting in ("FIRSTKEY1,SECONDKEY2", "FIRSTKEY1 | SECONDKEY2"):
+            for sent in ("FIRSTKEY1", "secondkey2"):
+                with self.subTest(setting=setting, sent=sent):
+                    data = self.process(setting, json.dumps({"device": {
+                        "ismobile": None,
+                        "ismobilenullreason": "Not with " + sent + "."}}))
+                    self.assertEqual("Not with " + HIDDEN + ".",
+                                     data.device.ismobile.no_value_message())
+                    engine = CloudRequestEngine({
+                        "license_key": setting,
+                        "requested_properties": ["device.ismobile"],
+                        "http_client": ReasonHttp("{}")})
+                    self.assertEqual("Refused " + HIDDEN,
+                                     engine.masked("Refused " + sent))
+
     def test_an_error_hides_the_key_in_lower_case(self):
         text = json.dumps({"errors": ["Refused " + KEY.lower()]})
         with self.assertRaises(CloudRequestException) as caught:

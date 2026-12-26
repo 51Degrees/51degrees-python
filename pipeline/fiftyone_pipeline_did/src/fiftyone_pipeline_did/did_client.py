@@ -491,30 +491,41 @@ def _hidden(text: str, values: Tuple[Optional[str], ...]) -> str:
     The longest value goes first, so a short one that is part of a longer
     one can't break it up before it's found. A JSON body can hold a value
     escaped, so a body that changes once decoded is written again from the
-    decoded form. A value is also found in its URL encoded forms."""
-    hidden = sorted({value for value in values if value}, key=len,
-                    reverse=True)
-    if not hidden:
+    decoded form. A value is also found in its URL encoded forms, and in
+    any letter case."""
+    forms = {form for value in values if value
+             for form in (value,
+                          urllib.parse.quote(value, safe="",
+                                             errors="replace"),
+                          urllib.parse.quote_plus(value, errors="replace"))}
+    if not forms:
         return text
+    hidden = re.compile("|".join(
+        re.escape(form) for form in sorted(forms, key=len, reverse=True)),
+        re.IGNORECASE)
     parsed = _try_parse_json(text)
     if isinstance(parsed, (dict, list, str)):
         cleaned = _hidden_in(parsed, hidden)
         if cleaned != parsed:
             text = json.dumps(cleaned, ensure_ascii=False)
-    for value in hidden:
-        for form in (value, urllib.parse.quote(value, safe=""),
-                     urllib.parse.quote_plus(value)):
-            text = text.replace(form, _HIDDEN)
-    return text
+    return hidden.sub(_HIDDEN, text)
 
 
-def _hidden_in(parsed: Any, hidden: List[str]) -> Any:
+def _license_keys(setting: Optional[str]) -> Tuple[str, ...]:
+    """What to hide for a License Key setting, being the setting whole and,
+    where it joins several keys with ``,`` or ``|``, each of them, because
+    an answer can repeat just one."""
+    if not setting:
+        return ()
+    return (setting,) + tuple(
+        key.strip() for key in re.split("[,|]", setting) if key.strip())
+
+
+def _hidden_in(parsed: Any, hidden: "re.Pattern[str]") -> Any:
     """Decoded JSON with each value left out of every string in it, names
     included."""
     if isinstance(parsed, str):
-        for value in hidden:
-            parsed = parsed.replace(value, _HIDDEN)
-        return parsed
+        return hidden.sub(_HIDDEN, parsed)
     if isinstance(parsed, list):
         return [_hidden_in(item, hidden) for item in parsed]
     if isinstance(parsed, dict):
@@ -998,7 +1009,7 @@ class DidClient:
         status, body = await self._send(urllib.request.Request(
             url, headers=headers, method="GET"))
         parsed = _try_parse_json(body)
-        hidden = (self._license_key,)
+        hidden = _license_keys(self._license_key)
         # Only a 200 can verify, and only a 200 carries the Human
         # Confidence fields. A 400 is invalid whatever its body says.
         # Every other status is an error, whatever its body says.
@@ -1124,7 +1135,8 @@ class DidClient:
             return RedeemResult.from_response(status, body)
         raise _redeem_error(
             status, body, url,
-            (self._license_key, sealed_text, transaction_text),
+            _license_keys(self._license_key)
+            + (sealed_text, transaction_text),
             "the creator context")
 
     # ----- Internals -----
@@ -1134,7 +1146,8 @@ class DidClient:
         """Sends the request as :func:`_send` does, with the resource key
         and licence key left out of any error."""
         return await _send(self._transport, self._timeout, request,
-                           (self._resource_key, self._license_key))
+                           (self._resource_key,)
+                           + _license_keys(self._license_key))
 
     def _loop_lock(self) -> asyncio.Lock:
         """The lock guarding the key cache, for the running event loop.
@@ -1325,14 +1338,14 @@ async def _send(transport: Optional[Any], timeout: float,
     stays free while the cloud answers. An injected callable must be an
     async one, and a plain callable is refused by name rather than left to
     fail on the await, so the mistake reads as what it is."""
-    if transport is None:
-        status, body = await asyncio.to_thread(
-            _urlopen,
-            lambda: _NO_REDIRECT_OPENER.open(request, timeout=timeout))
-    elif hasattr(transport, "open"):
-        status, body = await asyncio.to_thread(
-            _urlopen,
-            lambda: transport.open(request, timeout=timeout))
+    if transport is None or hasattr(transport, "open"):
+        opener = _NO_REDIRECT_OPENER if transport is None else transport
+        try:
+            status, body = await asyncio.to_thread(
+                _urlopen, lambda: opener.open(request, timeout=timeout))
+        except ValueError as error:
+            # A header that can't be sent is quoted, and one is the key.
+            raise ValueError(_hidden(str(error), hidden)) from None
     else:
         answer = transport(request)
         if not inspect.isawaitable(answer):

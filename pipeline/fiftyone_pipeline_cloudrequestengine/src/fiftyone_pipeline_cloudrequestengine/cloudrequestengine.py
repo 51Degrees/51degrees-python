@@ -197,6 +197,23 @@ def _hide(text, values):
         Constants.HIDDEN_VALUE, text, flags=re.IGNORECASE)
 
 
+def _license_keys(setting):
+
+    """!
+    What to hide for a License Key setting, being the setting whole and,
+    where it joins several keys with a comma or a pipe, each of them,
+    because an answer can repeat just one.
+
+    @type setting: string
+    @param setting: the setting, empty where there is none
+    @rtype: list
+    @return: the values to hide, none of them empty
+    """
+
+    return [key for key in [setting] + [
+        part.strip() for part in re.split("[,|]", setting)] if key != ""]
+
+
 def is_answer_key(key):
 
     """!
@@ -854,8 +871,7 @@ class CloudRequestEngine(Engine):
         text = str(text)
         hidden = [value for value in getattr(self._hidden, "values", ())
                   if value]
-        if self.license_key != "":
-            hidden.append(self.license_key)
+        hidden.extend(_license_keys(self.license_key))
         return mask_licence_keys_in_text(_hide(text, hidden))
 
     def _hide_key_in_answer(self, text):
@@ -873,13 +889,16 @@ class CloudRequestEngine(Engine):
         @return: the JSON text with the key hidden
         """
 
-        # Serializers escape symbols and not letters or digits, so the key
+        # Serializers escape symbols and not letters or digits, so each key
         # is looked for by its longest run of those before anything is
         # parsed.
-        run = max(re.findall("[a-z0-9]+", self.license_key.lower()),
-                  key=len, default="")
-        if (run == "" or not isinstance(text, str)
-                or run not in text.lower()):
+        if not isinstance(text, str):
+            return text
+        keys = _license_keys(self.license_key)
+        runs = {max(re.findall("[a-z0-9]+", key.lower()), key=len,
+                    default="") for key in keys} - {""}
+        lower = text.lower()
+        if not any(run in lower for run in runs):
             return text
         try:
             answer = json.loads(text)
@@ -893,7 +912,7 @@ class CloudRequestEngine(Engine):
             if isinstance(value, list):
                 return [hidden(item) for item in value]
             if isinstance(value, str):
-                return _hide(value, [self.license_key])
+                return _hide(value, keys)
             return value
 
         safe = hidden(answer)

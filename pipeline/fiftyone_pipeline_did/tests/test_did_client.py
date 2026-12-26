@@ -2636,6 +2636,33 @@ class ErrorsHoldNoKeyTests(unittest.TestCase):
                     self.assertEqual(status, error.status_code)
                     self.assert_no_part(texts, (self.LICENCE_KEY,))
 
+    def test_each_key_of_several_is_hidden_in_any_letter_case(self):
+        client = DidClient(RESOURCE, "FIRSTKEY1,SECONDKEY2", ENDPOINT,
+                           transport=self.transport)
+        for status in self.STATUSES:
+            for sent in ("FIRSTKEY1", "secondkey2", "firstkey1%2csecondkey2"):
+                body = json.dumps({"errors": ["Refused " + sent]})
+                self.transport.answers["id/redeem"] = (status, body)
+                self.transport.answers["id/verify/"] = (status, body)
+                for call in (
+                        lambda: client.redeem(self.fod_id, self.SEALED),
+                        lambda: client.verify_detailed(self.fod_id)):
+                    with self.subTest(status=status, sent=sent):
+                        _, texts = self.raised(call)
+                        self.assertIn("Refused (hidden)", texts[0])
+                        for text in texts:
+                            self.assertNotIn("key1", text.lower())
+                            self.assertNotIn("key2", text.lower())
+
+    def test_a_key_that_cannot_be_a_header_is_not_quoted(self):
+        # Nothing listens here, and the header is refused before it matters.
+        client = DidClient(RESOURCE, "FIRSTKEY1\n", "http://127.0.0.1:9/")
+        with self.assertRaises(Exception) as raised:
+            run(client.verify_detailed(self.fod_id))
+        self.assertIsInstance(raised.exception, ValueError)
+        self.assertNotIn("FIRSTKEY1", str(raised.exception))
+        self.assertIsNone(raised.exception.__cause__)
+
     def test_a_message_without_the_values_is_kept(self):
         self.transport.answers["id/redeem"] = (
             400, '{"errors":["\'zzz\' is not a valid Base64-encoded 51Did."]}')
