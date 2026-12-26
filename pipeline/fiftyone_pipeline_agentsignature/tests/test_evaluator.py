@@ -39,6 +39,7 @@ from fiftyone_pipeline_agentsignature import (
     AgentSignatureEvaluator,
 )
 from fiftyone_pipeline_agentsignature import constants as c
+from fiftyone_pipeline_agentsignature import directory as directory_module
 from fiftyone_pipeline_agentsignature import evaluator as evaluator_module
 from fiftyone_pipeline_agentsignature.messages import Messages
 from fiftyone_pipeline_agentsignature.structured_field import (
@@ -60,7 +61,7 @@ from .signing import (
     sign,
 )
 from .parity import PARITY_CASES, PARITY_WAIT_SECONDS, parity_http_client
-from .stub_http import Clock, ManualTimer, Route, StubHttpClient
+from .stub_http import Clock, ManualTimer, Route, StubHttpClient, wait_until
 
 LONG_WAIT_SECONDS = 5
 SHORT_WAIT_SECONDS = 0.2
@@ -669,6 +670,25 @@ def test_directory_that_cannot_be_had_is_directory_unavailable(status):
     result = _evaluator(http).evaluate(GOOD.evidence())
     assert _outcome(result) == (
         c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)
+
+
+def test_requests_naming_many_addresses_write_a_limited_number_of_warnings(
+        caplog):
+    limit = 1000
+    over = 25
+    caplog.set_level("DEBUG", logger=directory_module.LOGGER.name)
+    evaluator = _evaluator(StubHttpClient())
+    for i in range(limit + over):
+        result = evaluator.evaluate(
+            sign(agent="https://a%d.test" % i).evidence())
+        assert _outcome(result) == (
+            c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)
+    # Each fetch's thread logs after it answers its request.
+    assert wait_until(lambda: evaluator._cache._runner._running == 0)
+    levels = [record.levelname for record in caplog.records
+              if "could not be read because" in record.getMessage()]
+    assert levels.count("WARNING") == limit
+    assert levels.count("DEBUG") == over
 
 
 def test_directory_still_being_fetched_is_timeout_and_found_later():

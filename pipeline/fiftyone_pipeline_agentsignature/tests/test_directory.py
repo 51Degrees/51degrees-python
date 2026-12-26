@@ -191,6 +191,32 @@ def test_a_warning_tells_an_escape_from_the_same_characters_sent(caplog):
     assert "?a=\\\\x0d'" in second
 
 
+def test_an_address_is_logged_with_its_quote_marks_and_controls_escaped(
+        caplog):
+    caplog.set_level("WARNING", logger=directory.LOGGER.name)
+    assert not _fetch(
+        StubHttpClient(),
+        url="https://10.0.0.1/x' could not be read. FAKE\n\\").success
+    messages = [record.getMessage() for record in caplog.records]
+    assert len(messages) == 1
+    assert "'https://10.0.0.1/x\\x27 could not be read. FAKE\\x0a\\\\' " \
+        in messages[0]
+
+
+def test_an_address_that_fails_again_is_warned_of_once(caplog):
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY), status=404)
+    fetcher = _fetcher(http)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    for _ in range(3):
+        assert not fetcher.fetch(AGENT_DIRECTORY_URL, AGENT_TYPE_DIRECTORY,
+                                 FETCH_TIMEOUT_SECONDS).success
+    assert [record.levelname for record in caplog.records] == [
+        "WARNING", "DEBUG", "DEBUG"]
+    # A repeat says the same as the warning, at its lower level.
+    assert len({record.getMessage() for record in caplog.records}) == 1
+
+
 def test_redirected_directory_is_thrown_away():
     http = StubHttpClient().add_directory(
         AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY),

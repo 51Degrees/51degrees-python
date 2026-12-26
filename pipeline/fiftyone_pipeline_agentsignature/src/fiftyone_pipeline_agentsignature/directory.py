@@ -79,6 +79,10 @@ TIMED_OUT = "the fetch took longer than its limit"
 ADDRESS_REFUSED = "the address may not be fetched"
 # The most characters of an address or a reason a warning carries.
 MAX_LOGGED_CHARACTERS = 200
+# The most addresses a failed fetch is warned of for the life of an element.
+# The sender of a request chooses the address, so past this, and for an
+# address already warned of, the failure is logged at debug level.
+MAX_WARNED_ADDRESSES = 1000
 # How many fetches may wait for a free thread for each thread. When every
 # fetch ahead of it stalls, a fetch that far back waits several time
 # limits, which is long past the default wait budget, so the request that
@@ -821,6 +825,16 @@ class DirectoryFetcher:
         self._max_response_bytes = max_response_bytes
         self._logger = logger
         self._timer = timer or SYSTEM_TIMER
+        # Each address warned of, as the warning writes it.
+        self._warned = set()
+        self._warned_lock = threading.Lock()
+
+    def after_fork(self):
+        """!
+        Take a new lock in a child process, as a thread of the parent may
+        have held the old one.
+        """
+        self._warned_lock = threading.Lock()
 
     def fetch(self, url, agent_type, timeout_seconds, attempt=None):
         """!
@@ -956,7 +970,7 @@ class DirectoryFetcher:
             media_type = _media_type(response.headers.get("content-type"))
             if not _is_acceptable_media_type(media_type, agent_type):
                 return self._failed(
-                    url, "the media type was '%s'" % (media_type or "absent"),
+                    url, "the media type was " + (media_type or "absent"),
                     attempt)
             body = self._read_body(response, deadline)
             if body is None:
@@ -1016,12 +1030,22 @@ class DirectoryFetcher:
 
     def _failed(self, url, reason, attempt=None):
         if attempt is None or (attempt.logs and not attempt.stopped):
-            self._logger.warning(
-                "The key directory at '%s' could not be read because %s. "
+            address = _loggable(url)
+            log = self._logger.warning if self._is_warned_of(address) \
+                else self._logger.debug
+            log("The key directory at '%s' could not be read because %s. "
                 "The request reports the Unverified status, which is not "
-                "evidence against the agent.", _loggable(url),
-                _loggable(reason))
+                "evidence against the agent.", address, _loggable(reason))
         return DirectoryEntry.failed(self._clock(), reason, url)
+
+    def _is_warned_of(self, address):
+        # Whether this failure is the one its address is warned of for.
+        with self._warned_lock:
+            if address in self._warned or \
+                    len(self._warned) >= MAX_WARNED_ADDRESSES:
+                return False
+            self._warned.add(address)
+            return True
 
     @staticmethod
     def _card_failed(url, reason):
@@ -1029,14 +1053,15 @@ class DirectoryFetcher:
 
 
 def _loggable(text):
-    # Text the sender of a request or a remote server chose, as a warning
+    # Text the sender of a request or a remote server chose, as a log entry
     # carries it. Each character that does not print is written as an
-    # escape, so the entry stays on one line, and a backslash is written as
-    # two, so an escape and the same characters sent as text read apart. No
-    # more than MAX_LOGGED_CHARACTERS are kept.
+    # escape, so the entry stays on one line, and so is the quote mark the
+    # entry puts around an address. A backslash is written as two, so an
+    # escape and the same characters sent as text read apart. No more than
+    # MAX_LOGGED_CHARACTERS are kept.
     text = "".join(
         "\\\\" if character == "\\"
-        else character if character.isprintable()
+        else character if character.isprintable() and character != "'"
         else "\\x%02x" % ord(character) if ord(character) < 0x100
         else "\\u%04x" % ord(character) if ord(character) < 0x10000
         else "\\U%08x" % ord(character)
@@ -1317,6 +1342,7 @@ class DirectoryCache:
         self._lock = threading.Lock()
         self._slots = OrderedDict()
         self._runner = self._make_runner()
+        self._fetcher.after_fork()
 
     @property
     def fetch_count(self):
