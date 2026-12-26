@@ -460,6 +460,20 @@ def test_device_detection_after_the_element_writes_one_warning():
     assert is_crawler(flowdata) is False
 
 
+def test_a_logger_that_raises_leaves_the_pipeline_built():
+    class Raising(Recorder):
+
+        def log_internal(self, level, log):
+            super().log_internal(level, log)
+            raise RuntimeError("the logger failed")
+
+    logger = Raising()
+    pipeline = build(element(), device_detection(), logger=logger)
+    assert len(logger.warnings()) == 1
+    assert outcome(process(pipeline, sign().evidence())) == (
+        c.STATUS_VERIFIED, c.REASON_VERIFIED)
+
+
 def test_device_detection_before_the_element_writes_no_warning():
     logger = Recorder()
     build(device_detection(), element(), logger=logger)

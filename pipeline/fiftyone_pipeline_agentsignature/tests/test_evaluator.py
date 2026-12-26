@@ -27,12 +27,13 @@ reason and values, and whether the request carries a Web Bot Auth signature.
 
 import base64
 import json
+import logging
 import re
 import threading
 from datetime import datetime, timezone
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
 from fiftyone_pipeline_agentsignature import (
     AgentSignatureConfiguration,
@@ -52,6 +53,7 @@ from .signing import (
     ED25519_THUMBPRINT,
     EXPIRES_SECONDS,
     NOW_SECONDS,
+    b64url_encode,
     corrupt,
     directory_json,
     merge,
@@ -59,7 +61,7 @@ from .signing import (
     sign,
 )
 from .parity import PARITY_CASES, PARITY_WAIT_SECONDS, parity_http_client
-from .stub_http import Clock, ManualTimer, Route, StubHttpClient
+from .stub_http import Clock, ManualTimer, Route, StubHttpClient, wait_until
 
 LONG_WAIT_SECONDS = 5
 SHORT_WAIT_SECONDS = 0.2
@@ -105,7 +107,8 @@ def test_defaults_are_the_reference_defaults():
     "clock_skew_seconds",
     "max_lifetime_seconds",
 ])
-@pytest.mark.parametrize("value", [-1, 365 * 24 * 60 * 60 + 1])
+@pytest.mark.parametrize("value", [
+    -1, 365 * 24 * 60 * 60 + 1, float("nan"), float("inf"), "60"])
 def test_a_period_out_of_range_is_refused(name, value):
     with pytest.raises(ValueError):
         AgentSignatureConfiguration(**{name: value})
@@ -156,6 +159,8 @@ GOOD = sign()
                  id="missing closing parenthesis"),
     pytest.param(GOOD.signature.replace(":", ""), GOOD.signature_input,
                  id="signature without its colons"),
+    pytest.param(GOOD.signature[:6] + GOOD.signature[8:],
+                 GOOD.signature_input, id="signature two characters short"),
     pytest.param(GOOD.signature + ", sig9=:AQID:", GOOD.signature_input,
                  id="label only in Signature"),
     pytest.param(GOOD.signature,
@@ -281,6 +286,21 @@ def test_a_base_over_the_limit_is_not_checked_and_counts(
     assert result.web_bot_auth is True
 
 
+def test_a_base_over_the_limit_says_the_signature_did_not_carry_a_value():
+    signed = sign(extra_components=[
+        ('"host";x=' + str(i), "example.com") for i in range(3000)])
+    result = _evaluator().evaluate(signed.evidence())
+    assert result.properties()[c.PROPERTY_NONCE] == (
+        False, "The signature did not carry this information")
+
+
+def test_a_repeated_component_says_the_headers_could_not_be_read():
+    signed = sign(extra_components=[('"@authority"', "example.com")])
+    result = _evaluator().evaluate(signed.evidence())
+    assert result.properties()[c.PROPERTY_NONCE] == (
+        False, "The signature headers could not be read")
+
+
 def test_a_forwarded_signature_counts_when_forwarded_evidence_is_trusted():
     evidence = {k.replace("header.", "query."): v
                 for k, v in GOOD.evidence().items()}
@@ -385,7 +405,8 @@ def test_a_component_key_written_as_a_token_cannot_be_rebuilt(key, rebuilt):
     assert resolver.resolve("signature-agent", component) == rebuilt
 
 
-def test_a_fetch_that_finds_the_queue_full_reads_directory_unavailable():
+def test_a_fetch_that_finds_the_queue_full_reads_directory_unavailable(
+        caplog):
     # One thread and a cache of one, so one fetch runs, one waits, and the
     # queue is full.
     http = StubHttpClient()
@@ -397,6 +418,7 @@ def test_a_fetch_that_finds_the_queue_full_reads_directory_unavailable():
                  route)
     evaluator = _evaluator(http, wait_budget_seconds=0, concurrency=1,
                            cache_size=1)
+    caplog.set_level("DEBUG", logger=evaluator_module.LOGGER.name)
     try:
         outcomes = [_outcome(evaluator.evaluate(sign(agent=o).evidence()))
                     for o in origins]
@@ -404,6 +426,12 @@ def test_a_fetch_that_finds_the_queue_full_reads_directory_unavailable():
             (c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING),
             (c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING),
             (c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)]
+        # The one that found no place was not tried, so it is no warning. The
+        # request asks for it twice, as the failure is not remembered.
+        assert [(record.levelname, origins[2] in record.getMessage())
+                for record in caplog.records
+                if "could not be read because" in record.getMessage()] == [
+                    ("DEBUG", True)] * 2
     finally:
         for route in routes:
             route.release()
@@ -593,6 +621,59 @@ def test_outcome_of_the_key_the_directory_holds(key, outcome):
     assert result.web_bot_auth is True
 
 
+@pytest.mark.parametrize("change", [
+    {"crv": None}, {"crv": "ed25519"}, {"kty": "okp"}])
+def test_a_key_not_named_as_its_rfc_does_reads_signature_mismatch(change):
+    key = {name: value for name, value in dict(
+        public_part(ED25519_TEST_KEY), **change).items() if value is not None}
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, json.dumps({"keys": [key]}))
+    result = _evaluator(http).evaluate(
+        sign(key_id="test-key-ed25519").evidence())
+    assert _outcome(result) == (
+        c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH)
+    assert result.algorithm == "ed25519"
+
+
+@pytest.mark.parametrize("zeros,outcome", [
+    (0, (c.STATUS_VERIFIED, c.REASON_VERIFIED)),
+    (1, (c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH)),
+])
+def test_a_p_256_coordinate_over_32_bytes_reads_signature_mismatch(
+        zeros, outcome):
+    private = ec.generate_private_key(ec.SECP256R1())
+    numbers = private.public_key().public_numbers()
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, json.dumps({"keys": [{
+            "kty": "EC", "crv": "P-256", "kid": "ec",
+            "x": b64url_encode(
+                bytes(zeros) + numbers.x.to_bytes(32, "big")),
+            "y": b64url_encode(numbers.y.to_bytes(32, "big"))}]}))
+    result = _evaluator(http).evaluate(sign(
+        key=private, key_id="ec", algorithm="ecdsa-p256-sha256").evidence())
+    assert _outcome(result) == outcome
+
+
+@pytest.mark.parametrize("algorithm", [None, "ecdsa-p256-sha256"])
+@pytest.mark.parametrize("curve,outcome", [
+    ("P-256", (c.STATUS_VERIFIED, c.REASON_VERIFIED)),
+    ("p-256", (c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH)),
+    ("P-384", (c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM)),
+])
+def test_an_ec_curve_in_another_case_reads_signature_mismatch(
+        curve, outcome, algorithm):
+    private = ec.generate_private_key(ec.SECP256R1())
+    numbers = private.public_key().public_numbers()
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, json.dumps({"keys": [{
+            "kty": "EC", "crv": curve, "kid": "ec",
+            "x": b64url_encode(numbers.x.to_bytes(32, "big")),
+            "y": b64url_encode(numbers.y.to_bytes(32, "big"))}]}))
+    result = _evaluator(http).evaluate(sign(
+        key=private, key_id="ec", algorithm=algorithm).evidence())
+    assert _outcome(result) == outcome
+
+
 def test_key_times_in_milliseconds_are_read_as_seconds():
     now = 1767225600
     http = StubHttpClient().add_directory(
@@ -621,6 +702,134 @@ def test_directory_that_cannot_be_had_is_directory_unavailable(status):
         c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)
 
 
+def _shared_secret_lines(caplog, key_ids, algorithm=None):
+    """The level and key id of each line logged, in order, where a request
+    names each of these and the directory holds a shared secret for it."""
+    http = StubHttpClient().add_directory(AGENT_DIRECTORY_URL, json.dumps(
+        {"keys": [{"kty": "oct", "kid": key_id}
+                  for key_id in dict.fromkeys(key_ids)]}))
+    evaluator = _evaluator(http)
+    caplog.set_level("DEBUG", logger=evaluator_module.LOGGER.name)
+    for key_id in key_ids:
+        written = key_id.replace("\\", "\\\\")
+        result = evaluator.evaluate(
+            sign(key_id=written, algorithm=algorithm).evidence())
+        assert _outcome(result) == (
+            c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM)
+    return [(record.levelname, re.search(
+        "using key id '(.*?)'", record.getMessage()).group(1))
+        for record in caplog.records
+        if "shared secret algorithm 'hmac-sha256'" in record.getMessage()]
+
+
+@pytest.mark.parametrize("algorithm", [None, "hmac-sha256"])
+def test_a_shared_secret_is_warned_of_once_for_each_key_id(
+        caplog, algorithm):
+    assert _shared_secret_lines(
+        caplog, ["one", "one", "two", "one"], algorithm) == [
+            ("WARNING", "one"), ("DEBUG", "one"),
+            ("WARNING", "two"), ("DEBUG", "one")]
+
+
+def test_another_algorithm_not_supported_gives_no_shared_secret_warning(
+        caplog):
+    assert _shared_secret_lines(caplog, ["one"], "rsa-v1_5-sha256") == []
+
+
+def test_requests_naming_many_key_ids_write_a_limited_number_of_warnings(
+        caplog):
+    key_ids = ["k%d" % i for i in range(1500)]
+    # The first is held still, so it is not warned of again.
+    assert _shared_secret_lines(caplog, key_ids + ["k0"]) == [
+        ("WARNING" if i < 1000 else "DEBUG", key_id)
+        for i, key_id in enumerate(key_ids + ["k0"])]
+
+
+def test_a_key_id_warned_of_is_held_cut_however_long_it_is():
+    evaluator = _evaluator(StubHttpClient())
+    evaluator._report_shared_secret("hmac-sha256", "a" * 5000)
+    key_id, = evaluator._warned_key_ids
+    assert len(key_id) < 250
+
+
+def test_the_key_ids_warned_of_are_forgotten_after_an_hour(caplog):
+    hour = 60 * 60
+    key_ids = ["k%d" % i for i in range(1000)]
+    http = StubHttpClient().add_directory(AGENT_DIRECTORY_URL, json.dumps(
+        {"keys": [{"kty": "oct", "kid": key_id}
+                  for key_id in key_ids + ["new"]]}))
+    timer = ManualTimer()
+    evaluator = _evaluator(http, timer=timer)
+    clock = evaluator._configuration.clock
+    caplog.set_level("DEBUG", logger=evaluator_module.LOGGER.name)
+
+    def level_of(key_id):
+        caplog.clear()
+        assert evaluator.evaluate(sign(
+            key_id=key_id, algorithm=None).evidence()).reason == \
+            c.REASON_UNSUPPORTED_ALGORITHM
+        return [record.levelname for record in caplog.records
+                if "shared secret" in record.getMessage()]
+
+    assert all(level_of(key_id) == ["WARNING"] for key_id in key_ids)
+    timer.now = hour - 1
+    assert level_of("k0") == ["DEBUG"]
+    assert level_of("new") == ["DEBUG"]
+    timer.now = hour
+    assert level_of("k0") == ["WARNING"]
+    assert level_of("new") == ["WARNING"]
+    assert level_of("k0") == ["DEBUG"]
+    # The system clock set back does not move the hour.
+    clock.now = NOW_SECONDS - 60
+    timer.now = 2 * hour - 1
+    assert level_of("k0") == ["DEBUG"]
+    timer.now = 2 * hour
+    assert level_of("k0") == ["WARNING"]
+
+
+def test_a_shared_secret_warning_has_its_key_id_escaped_and_cut(caplog):
+    assert _shared_secret_lines(caplog, ["k" * 300, "a\\b'c"]) == [
+        ("WARNING", "k" * 200 + "..."),
+        ("WARNING", "a\\\\b\\x27c")]
+
+
+def test_requests_naming_many_addresses_write_a_limited_number_of_warnings(
+        caplog):
+    limit = 1000
+    over = 25
+    caplog.set_level("DEBUG", logger=evaluator_module.LOGGER.name)
+    evaluator = _evaluator(StubHttpClient())
+    for i in range(limit + over):
+        result = evaluator.evaluate(
+            sign(agent="https://a%d.test" % i).evidence())
+        assert _outcome(result) == (
+            c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)
+    # Each fetch's thread logs after it answers its request.
+    assert wait_until(lambda: evaluator._cache._runner._running == 0)
+    levels = [record.levelname for record in caplog.records
+              if "could not be read because" in record.getMessage()]
+    assert levels.count("WARNING") == limit
+    assert levels.count("DEBUG") == over
+
+
+def test_addresses_that_may_not_be_fetched_use_up_no_warnings(caplog):
+    caplog.set_level("DEBUG", logger=evaluator_module.LOGGER.name)
+    evaluator = _evaluator(StubHttpClient())
+    refused = ["https://10.0.%d.%d" % divmod(i, 256) for i in range(1500)]
+    for agent in refused + [AGENT_ORIGIN]:
+        result = evaluator.evaluate(sign(agent=agent).evidence())
+        assert _outcome(result) == (
+            c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)
+    # Each fetch's thread logs after it answers its request.
+    assert wait_until(lambda: evaluator._cache._runner._running == 0)
+    lines = [(record.levelname, AGENT_ORIGIN in record.getMessage())
+             for record in caplog.records
+             if "could not be read because" in record.getMessage()]
+    assert lines.count(("DEBUG", False)) == len(refused)
+    assert lines.count(("WARNING", True)) == 1
+    assert len(lines) == len(refused) + 1
+
+
 def test_directory_still_being_fetched_is_timeout_and_found_later():
     timer = ManualTimer()
     http = _held_http(timer)
@@ -633,6 +842,35 @@ def test_directory_still_being_fetched_is_timeout_and_found_later():
     http.release()
     result = evaluator.evaluate(GOOD.evidence())
     assert _outcome(result) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+
+
+def test_the_address_of_a_directory_still_being_fetched_is_logged_escaped(
+        caplog):
+    # The address is escaped and cut as the fetch warnings write it.
+    address = "https://signature-agent.test/a'b"
+    long_address = "https://signature-agent.test/" + "a" * 300
+    http = StubHttpClient()
+    routes = [Route(directory_json(ED25519_TEST_KEY), held=True)
+              for _ in range(2)]
+    http.add(address, routes[0]).add(long_address, routes[1])
+    caplog.set_level("DEBUG", logger=evaluator_module.LOGGER.name)
+    evaluator = _evaluator(http, wait_budget_seconds=0)
+    try:
+        for url in (address, long_address):
+            result = evaluator.evaluate(sign(
+                agent=url, agent_header_parameters=";type=jwks_uri",
+                agent_signed_parameters=";type=jwks_uri").evidence())
+            assert _outcome(result) == (
+                c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING)
+        logged = [re.search("at '(.*?)' had not", record.getMessage())
+                  for record in caplog.records
+                  if "had not been fetched" in record.getMessage()]
+        assert [found.group(1) for found in logged] == [
+            "https://signature-agent.test/a\\x27b",
+            long_address[:200] + "..."]
+    finally:
+        for route in routes:
+            route.release()
 
 
 def test_abandoned_request_waits_for_no_fetch():
@@ -654,11 +892,10 @@ INLINE_AGENT = (
     '"')
 
 
-def _inline_request():
+def _inline_request(agent=INLINE_AGENT):
     signed = sign(agent=None, extra_components=[(
-        '"signature-agent";key="agent1"',
-        INLINE_AGENT[len("agent1="):])])
-    return signed.evidence(extra={"header.signature-agent": INLINE_AGENT})
+        '"signature-agent";key="agent1"', agent[len("agent1="):])])
+    return signed.evidence(extra={"header.signature-agent": agent})
 
 
 def test_inline_key_set_is_refused_by_default():
@@ -783,6 +1020,102 @@ def test_components_are_rebuilt_from_the_evidence(components, extra, outcome):
     signed = sign(extra_components=components)
     result = _evaluator().evaluate(signed.evidence(extra=extra))
     assert result.reason == outcome
+
+
+@pytest.mark.parametrize("parameter", [
+    "sf", "bs", "tr", "sf=?0", 'bs="a"', "tr=?0"])
+@pytest.mark.parametrize("identifier,value", [
+    pytest.param('"@authority"', "example.com", id="authority"),
+    pytest.param('"@scheme"', "https", id="scheme"),
+    pytest.param('"@method"', "GET", id="method"),
+    pytest.param('"@path"', "/path/to/resource", id="path"),
+    pytest.param('"@query"', "?a=1", id="query"),
+    pytest.param('"@target-uri"', "https://example.com/path/to/resource?a=1",
+                 id="target URI"),
+    pytest.param('"host"', "example.com", id="header"),
+    pytest.param('"signature-agent";key="agent1"', '"' + AGENT_ORIGIN + '"',
+                 id="member of a header"),
+])
+def test_a_component_in_a_rewritten_form_cannot_be_rebuilt(
+        identifier, value, parameter):
+    # The signature is good over the value as it was sent.
+    signed = sign(extra_components=[(identifier + ";" + parameter, value)])
+    result = _evaluator().evaluate(signed.evidence(extra=REQUEST_LINE))
+    assert _outcome(result) == (
+        c.STATUS_UNVERIFIED, c.REASON_COMPONENT_UNAVAILABLE)
+
+
+@pytest.mark.parametrize("host,components,extra", [
+    pytest.param("example.com", [('"@scheme"', "https")],
+                 {"header.protocol": "https\u00a0"},
+                 id="no-break space after the scheme"),
+    pytest.param("example.com", [
+        ('"@target-uri"', "https://example.com/path/to/resource?a=1")],
+        dict(REQUEST_LINE, **{"header.protocol": "https\u2003"}),
+        id="em space after the scheme of the target URI"),
+    pytest.param("example.com", [('"host"', "example.com")],
+                 {"header.host": "example.com\u00a0"},
+                 id="no-break space after a header"),
+    pytest.param("example.com", [('"@path"', "/?")],
+                 dict(REQUEST_LINE, **{"server.request-path": "/\u00e9"}),
+                 id="path"),
+    pytest.param("example.com", [('"@query"', "??")],
+                 dict(REQUEST_LINE, **{"server.request-query": "\u20ac"}),
+                 id="query"),
+    pytest.param("example.com", [('"@method"', "?")],
+                 dict(REQUEST_LINE, **{"server.request-method": "\u00e9"}),
+                 id="method"),
+    pytest.param("ex?mple.com", [], {"header.host": "ex\u00e4mple.com"},
+                 id="host"),
+    # The Kelvin sign, whose lower case is the ASCII letter k.
+    pytest.param("k.test", [], {"header.host": "\u212a.test"},
+                 id="host whose lower case is ASCII"),
+    pytest.param("example.com", [('"@scheme"', "k")],
+                 {"header.protocol": "\u212a"},
+                 id="scheme whose lower case is ASCII"),
+])
+def test_a_value_that_is_not_ascii_cannot_be_rebuilt(
+        host, components, extra):
+    # The signature is good over the value with its white space trimmed, its
+    # case lowered, or '?' in place of the character.
+    signed = sign(host=host, extra_components=components)
+    result = _evaluator().evaluate(signed.evidence(extra=extra))
+    assert _outcome(result) == (
+        c.STATUS_UNVERIFIED, c.REASON_COMPONENT_UNAVAILABLE)
+
+
+def test_spaces_and_tabs_around_a_value_are_trimmed():
+    signed = sign(extra_components=[
+        ('"@scheme"', "https"), ('"host"', "example.com")])
+    result = _evaluator().evaluate(signed.evidence(
+        host="\t example.com \t", scheme=" https\t"))
+    assert _outcome(result) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+
+
+@pytest.mark.parametrize("host", [" ", "\t", "  \t "])
+def test_a_host_of_only_white_space_gives_no_authority(host):
+    result = _evaluator().evaluate(sign(host="").evidence(host=host))
+    assert _outcome(result) == (
+        c.STATUS_UNVERIFIED, c.REASON_COMPONENT_UNAVAILABLE)
+
+
+@pytest.mark.parametrize("host,value", [
+    (":443", ""), (" :443", ""), (":", ":"), (":8443", ":8443"),
+    ("::1", "::1")])
+@pytest.mark.parametrize("target_uri", [False, True])
+def test_a_host_with_no_name_before_the_port_gives_no_authority(
+        host, value, target_uri):
+    # The signature is good over what is left of the host without its
+    # default port.
+    signed = sign(host=value, cover_authority=not target_uri,
+                  extra_components=[(
+                      '"@target-uri"',
+                      "https://" + value + "/path/to/resource?a=1")]
+                  if target_uri else ())
+    result = _evaluator().evaluate(
+        signed.evidence(host=host, extra=REQUEST_LINE))
+    assert _outcome(result) == (
+        c.STATUS_UNVERIFIED, c.REASON_COMPONENT_UNAVAILABLE)
 
 
 def test_legal_spacing_in_the_headers_still_verifies():
@@ -917,3 +1250,81 @@ def test_parity_with_the_reference_element(parity_evaluators, case):
     evaluator = parity_evaluators(case.get("settings", {}))
     result = evaluator.evaluate(case["evidence"])
     assert _as_reference(result) == case["expected"]
+
+
+# A log handler that raises.
+
+@pytest.fixture
+def raising_handler():
+    """A handler of the element's log that raises for every line, and holds
+    the lines it was given."""
+    class Raising(logging.Handler):
+
+        lines = []
+
+        def emit(self, record):
+            self.lines.append((record.levelname, record.getMessage()))
+            raise RuntimeError("the handler failed")
+
+    logger = evaluator_module.LOGGER
+    handler, level = Raising(), logger.level
+    handler.lines = []
+    logger.addHandler(handler)
+    logger.setLevel("DEBUG")
+    yield handler
+    logger.removeHandler(handler)
+    logger.setLevel(level)
+
+
+def _evaluated(evaluator, evidence):
+    # What a handler raises fails the test here rather than as an error.
+    try:
+        return _outcome(evaluator.evaluate(evidence))
+    except RuntimeError as exception:
+        return str(exception)
+
+
+def test_a_shared_secret_keeps_its_answer_where_the_log_raises(
+        raising_handler):
+    evaluator = _evaluator(StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, json.dumps(
+            {"keys": [{"kty": "oct", "kid": "k1"}]})))
+    for level in ("WARNING", "DEBUG"):
+        assert _evaluated(evaluator, sign(
+            key_id="k1", algorithm=None).evidence()) == (
+                c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM)
+        assert [line[0] for line in raising_handler.lines] == [level]
+        assert "shared secret" in raising_handler.lines.pop()[1]
+
+
+def test_a_timeout_keeps_its_answer_where_the_log_raises(raising_handler):
+    http = StubHttpClient()
+    http.hold()
+    try:
+        assert _evaluated(
+            _evaluator(http, wait_budget_seconds=0), GOOD.evidence()) == (
+                c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING)
+        assert "had not been fetched" in raising_handler.lines[0][1]
+    finally:
+        http.release()
+    # The fetch ends with a line of its own, which is this test's to wait for.
+    assert wait_until(lambda: len(raising_handler.lines) == 2)
+
+
+def test_an_inline_directory_keeps_its_answer_where_the_log_raises(
+        raising_handler):
+    unreadable = INLINE_AGENT[:INLINE_AGENT.index(",") + 1] + 'e30="'
+    assert _evaluated(
+        _evaluator(allow_inline_directory=True),
+        _inline_request(unreadable)) == (
+            c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)
+    assert len(raising_handler.lines) == 1
+
+
+def test_a_fetch_with_no_place_keeps_its_answer_where_the_log_raises(
+        monkeypatch, raising_handler):
+    evaluator = _evaluator()
+    monkeypatch.setattr(evaluator._cache._runner, "submit", lambda job: False)
+    assert _evaluated(evaluator, GOOD.evidence()) == (
+        c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)
+    assert raising_handler.lines

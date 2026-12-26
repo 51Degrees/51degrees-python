@@ -33,7 +33,7 @@ RFC 9421 puts on each line of a signature base.
 """
 
 import base64
-import binascii
+import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
 
 # RFC 8941 section 3.3.1 limits an integer to fifteen digits.
@@ -50,6 +50,7 @@ DECIMAL_STEP = Decimal("0.001")
 
 TOKEN_PUNCTUATION = "!#$%&'*+-.^_`|~:/"
 BASE64_PUNCTUATION = "+/="
+BASE64_TEXT = re.compile("[A-Za-z0-9+/]*={0,2}")
 KEY_PUNCTUATION = "_-.*"
 
 
@@ -416,10 +417,8 @@ class _Parser:
         if remainder == 1:
             return False, None
         encoded += "=" * ((4 - remainder) % 4)
-        try:
-            return True, base64.b64decode(encoded, validate=True)
-        except (binascii.Error, ValueError):
-            return False, None
+        decoded = decode_base64(encoded)
+        return decoded is not None, decoded
 
     def boolean(self):
         self.position += 1
@@ -495,6 +494,20 @@ def _is_digit(character):
 def _is_token_character(character):
     return _is_alpha(character) or _is_digit(character) or \
         (character != "" and character in TOKEN_PUNCTUATION)
+
+
+def decode_base64(text):
+    """!
+    Decode base64 text that has its padding. The length and the padding are
+    checked here, because which of them b64decode refuses depends on the
+    version of Python.
+
+    @rtype: bytes
+    @return: The bytes, or None when the text is not base64
+    """
+    if len(text) % 4 != 0 or BASE64_TEXT.fullmatch(text) is None:
+        return None
+    return base64.b64decode(text, validate=True)
 
 
 def _is_base64_character(character):

@@ -225,9 +225,12 @@ class StubHttpClient:
         closed = threading.Event()
 
         def close():
+            # Counts the responses closed, not the calls, as the stop and
+            # the fetch's own thread may both close one.
             with self._lock:
-                self.closed += 1
-            closed.set()
+                if not closed.is_set():
+                    self.closed += 1
+                closed.set()
 
         chunks = self._trickle(route.body, closed) if route.trickle \
             else self._chunks(route.body)

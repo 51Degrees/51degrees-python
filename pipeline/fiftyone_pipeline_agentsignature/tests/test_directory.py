@@ -56,6 +56,7 @@ from fiftyone_pipeline_agentsignature.constants import (
     JSON_MEDIA_TYPE,
 )
 from fiftyone_pipeline_agentsignature.directory import (
+    REPORT_THREAD_NAME,
     TIMED_OUT,
     DirectoryCache,
     DirectoryFetcher,
@@ -182,13 +183,121 @@ def test_a_warning_tells_an_escape_from_the_same_characters_sent(caplog):
     for url in (escaped, literal):
         http.add_directory(url, directory_json(ED25519_TEST_KEY),
                            media_type="text/plain")
-    caplog.set_level("WARNING", logger=directory.LOGGER.name)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
     for url in (escaped, literal):
         assert not _fetch(http, url=url).success
     first, second = [record.getMessage() for record in caplog.records]
     assert first != second
     assert "?a=\\x0d'" in first
     assert "?a=\\\\x0d'" in second
+
+
+def test_an_address_is_logged_with_its_quote_marks_and_controls_escaped(
+        caplog):
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    assert not _fetch(
+        StubHttpClient(),
+        url="https://10.0.0.1/x' could not be read. FAKE\n\\").success
+    messages = [record.getMessage() for record in caplog.records]
+    assert len(messages) == 1
+    assert "'https://10.0.0.1/x\\x27 could not be read. FAKE\\x0a\\\\' " \
+        in messages[0]
+
+
+@pytest.mark.parametrize("last", ["\n", "\\", "'", "\u200b", "\U000e0001"])
+def test_logged_text_is_cut_before_an_escape_that_would_pass_the_limit(
+        caplog, last):
+    kept = "https://agent.test/".ljust(199, "a")
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    assert not _fetch(StubHttpClient(), url=kept + last).success
+    messages = [record.getMessage() for record in caplog.records]
+    assert len(messages) == 1
+    assert "'" + kept + "...' could not be read" in messages[0]
+
+
+def test_an_address_that_fails_again_is_warned_of_once(caplog):
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY), status=404)
+    fetcher = _fetcher(http)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    for _ in range(3):
+        assert not fetcher.fetch(AGENT_DIRECTORY_URL, AGENT_TYPE_DIRECTORY,
+                                 FETCH_TIMEOUT_SECONDS).success
+    assert [record.levelname for record in caplog.records] == [
+        "WARNING", "DEBUG", "DEBUG"]
+    # A repeat says the same as the warning, at its lower level.
+    assert len({record.getMessage() for record in caplog.records}) == 1
+
+
+def test_the_addresses_warned_of_are_forgotten_after_an_hour(caplog):
+    hour = 60 * 60
+    timer = ManualTimer()
+    fetcher = _fetcher(StubHttpClient(), timer=timer)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+
+    def level_of(name):
+        caplog.clear()
+        assert not fetcher.fetch(
+            "https://%s.test/keys" % name, AGENT_TYPE_DIRECTORY,
+            FETCH_TIMEOUT_SECONDS).success
+        return [record.levelname for record in caplog.records]
+
+    assert all(level_of("a%d" % i) == ["WARNING"] for i in range(1000))
+    timer.now = hour - 1
+    assert level_of("a0") == ["DEBUG"]
+    assert level_of("new") == ["DEBUG"]
+    timer.now = hour
+    assert level_of("a0") == ["WARNING"]
+    assert level_of("new") == ["WARNING"]
+    assert level_of("a0") == ["DEBUG"]
+    # The next hour runs from the first warning after the last one.
+    timer.now = 2 * hour - 1
+    assert level_of("new") == ["DEBUG"]
+    timer.now = 2 * hour
+    assert level_of("new") == ["WARNING"]
+
+
+def test_the_system_clock_does_not_move_the_hour_of_the_addresses(caplog):
+    hour = 60 * 60
+    clock = Clock(NOW_SECONDS)
+    timer = ManualTimer()
+    fetcher = _fetcher(StubHttpClient(), clock, timer=timer)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+
+    def level():
+        caplog.clear()
+        assert not fetcher.fetch(
+            "https://agent.test/keys", AGENT_TYPE_DIRECTORY,
+            FETCH_TIMEOUT_SECONDS).success
+        return [record.levelname for record in caplog.records]
+
+    assert level() == ["WARNING"]
+    clock.now = NOW_SECONDS - 24 * hour
+    timer.now = hour - 1
+    assert level() == ["DEBUG"]
+    timer.now = hour
+    assert level() == ["WARNING"]
+
+
+@pytest.mark.parametrize("agent_type", [
+    AGENT_TYPE_DIRECTORY, AGENT_TYPE_JWKS_URI, AGENT_TYPE_CIMD])
+@pytest.mark.parametrize("url", [
+    "https://10.0.0.1/keys", "http://agent.test/keys",
+    "https://user@agent.test/keys"])
+def test_an_address_that_may_not_be_fetched_is_no_warning(
+        caplog, url, agent_type):
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    assert not _fetch(StubHttpClient(), url=url,
+                      agent_type=agent_type).success
+    assert [record.levelname for record in caplog.records] == ["DEBUG"]
+    assert directory.ADDRESS_REFUSED in caplog.records[0].getMessage()
+
+
+def test_an_inline_directory_that_cannot_be_read_is_no_warning(caplog):
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    assert not _fetcher(StubHttpClient()).read_inline(
+        "data:,", b"{}").success
+    assert [record.levelname for record in caplog.records] == ["DEBUG"]
 
 
 def test_redirected_directory_is_thrown_away():
@@ -345,16 +454,20 @@ def test_network_failure_is_a_failed_entry():
 
 def _signed_directory_route(body, tag="http-message-signatures-directory",
                             digest_body=None, drop_signature=False,
-                            tag_as_token=False, content_digest=None):
+                            tag_as_token=False, content_digest=None,
+                            authority_parameters="", digest_parameters=""):
     if content_digest is None:
         digest = base64.b64encode(hashlib.sha256(
             (digest_body or body).encode("utf-8")).digest()).decode()
         content_digest = "sha-256=:" + digest + ":"
-    params = ('("@authority";req "content-digest");created=1735689600'
+    authority_name = '"@authority";req' + authority_parameters
+    digest_name = '"content-digest"' + digest_parameters
+    params = ("(" + authority_name + " " + digest_name + ")"
+              ";created=1735689600"
               ';keyid="' + ED25519_THUMBPRINT + '";alg="ed25519"'
               ';tag=' + (tag if tag_as_token else '"' + tag + '"'))
-    base = ('"@authority";req: signature-agent.test\n'
-            '"content-digest": ' + content_digest + "\n"
+    base = (authority_name + ": signature-agent.test\n" +
+            digest_name + ": " + content_digest + "\n"
             '"@signature-params": ' + params)
     signature = base64.b64encode(
         sign_bytes(ED25519_TEST_KEY, base.encode("ascii"))).decode()
@@ -388,6 +501,32 @@ def test_directory_response_signature_that_does_not_check_out_is_refused():
         bytes(64)).decode() + ":"
     http = StubHttpClient().add(AGENT_DIRECTORY_URL, route)
     assert not _fetch(http).success
+
+
+def test_directory_response_covering_a_value_not_ascii_is_refused():
+    # The signature is good over the digest with '?' in place of the
+    # character, and the digest cannot be read, so it decides nothing.
+    body = directory_json(ED25519_TEST_KEY)
+    route = _signed_directory_route(body, content_digest="?")
+    route.headers["Content-Digest"] = "\u00e9"
+    http = StubHttpClient().add(AGENT_DIRECTORY_URL, route)
+    entry = _fetch(http)
+    assert not entry.success
+    assert "could not be rebuilt" in entry.failure_reason
+
+
+@pytest.mark.parametrize("parameter", [
+    ";sf", ";bs", ";tr", ";sf=?0", ';key="sha-256"'])
+@pytest.mark.parametrize("component", [
+    "authority_parameters", "digest_parameters"])
+def test_directory_response_covering_a_form_not_rebuilt_is_refused(
+        component, parameter):
+    # The signature is good over each value as it was sent.
+    route = _signed_directory_route(directory_json(ED25519_TEST_KEY),
+                                    **{component: parameter})
+    entry = _fetch(StubHttpClient().add(AGENT_DIRECTORY_URL, route))
+    assert not entry.success
+    assert "could not be rebuilt" in entry.failure_reason
 
 
 def test_directory_response_with_half_its_signature_is_refused():
@@ -560,6 +699,20 @@ def test_a_jwks_an_agent_card_names_is_warned_of_with_its_own_address(
     assert "the response status was 404" in _warnings(caplog)[0]
 
 
+def test_an_agent_card_naming_an_address_that_may_not_be_fetched_is_no_warning(
+        caplog):
+    http = StubHttpClient().add_directory(
+        CARD_URL, _card(jwks_uri="https://10.0.0.1/keys"),
+        media_type=JSON_MEDIA_TYPE)
+    cache = _cache(http, Clock(NOW_SECONDS))
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    assert not cache.lookup(_cimd_agent())[1].success
+    assert wait_until(lambda: cache._runner._running == 0)
+    assert [record.levelname for record in caplog.records] == ["DEBUG"]
+    assert "names an address that may not be fetched" in \
+        caplog.records[0].getMessage()
+
+
 def test_an_agent_card_that_cannot_be_read_is_warned_of_once(caplog):
     http = StubHttpClient().add_directory(CARD_URL, _card(), status=404)
     cache = _cache(http, Clock(NOW_SECONDS))
@@ -594,6 +747,7 @@ def test_a_stop_after_an_agent_card_fails_is_warned_of_once(caplog):
     assert wait_until(lambda: cache.lookup(_cimd_agent())[1] is not None)
     assert cache.lookup(_cimd_agent())[1].failure_reason == TIMED_OUT
     assert wait_until(lambda: cache._runner._running == 0)
+    _join_reports()
     assert len(_warnings(caplog)) == 1
     assert TIMED_OUT in _warnings(caplog)[0]
 
@@ -624,6 +778,7 @@ def test_a_stalled_jwks_an_agent_card_names_is_warned_of_with_its_address(
     finally:
         stalled.release()
     assert wait_until(lambda: cache._runner._running == 0)
+    _join_reports()
     assert len(_warnings(caplog)) == 1
     assert "'%s'" % JWKS_URL in _warnings(caplog)[0]
     assert TIMED_OUT in _warnings(caplog)[0]
@@ -646,10 +801,30 @@ def test_a_fetch_thread_carries_on_after_a_logger_that_raises(caplog):
         assert wait_until(lambda: cache.lookup(_agent(name))[1] is not None)
     assert http.requested == [_url("a"), _url("b")]
     assert wait_until(lambda: cache._runner._running == 0)
-    # Each job that raised leaves a trace in the module's log.
+    # What the logger raised never reached the thread, so there is no trace.
     assert [record.getMessage() for record in caplog.records
-            if record.levelname == "ERROR"] == [
-        "A key directory fetch raised."] * 2
+            if record.levelname == "ERROR"] == []
+
+
+def test_a_fetch_thread_carries_on_when_the_trace_cannot_be_logged(
+        monkeypatch):
+    def raising(*args, **kwargs):
+        raise RuntimeError("the logger failed")
+
+    monkeypatch.setattr(directory.LOGGER, "exception", raising)
+    runner = directory._FetchRunner(1, 1)
+    held = threading.Event()
+    done = threading.Event()
+
+    def failing():
+        held.wait(HOLD_LIMIT_SECONDS)
+        raise RuntimeError("the job failed")
+
+    assert runner.submit(failing)
+    assert runner.submit(done.set)
+    held.set()
+    assert done.wait(HOLD_LIMIT_SECONDS)
+    assert wait_until(lambda: runner._running == 0)
 
 
 def test_a_fetch_the_cache_runs_that_fails_is_warned_once_with_why(caplog):
@@ -724,6 +899,20 @@ def test_inline_directory_is_read_without_a_fetch():
 # The cache.
 
 AGENT = parse_signature_agent('a="https://signature-agent.test"', False)[0]
+
+
+def _join_reports():
+    """Wait for each line that a stopped fetch is still writing."""
+    for thread in threading.enumerate():
+        if thread.name == REPORT_THREAD_NAME:
+            thread.join(HOLD_LIMIT_SECONDS)
+
+
+@pytest.fixture(autouse=True)
+def _reports_written():
+    # A line still being written when a test ends is not the next one's.
+    yield
+    _join_reports()
 
 
 def _cache(http, clock, wait=WAIT_SECONDS, size=10, concurrency=4,
@@ -971,7 +1160,7 @@ def test_a_fetch_that_trickles_is_stopped_at_its_time_limit():
     assert entry.failure_reason == TIMED_OUT
     # The response it was reading is closed, and the fetch ends.
     assert http.closed == 1
-    assert wait_until(lambda: http.running == 0)
+    assert wait_until(lambda: cache._runner._running == 0)
     assert cache.fetch_count == 1
 
 
@@ -987,7 +1176,7 @@ def test_a_stopped_fetch_is_remembered_for_the_negative_lifetime():
     timer.advance(FETCH_TIMEOUT_SECONDS)
     assert cache.lookup(AGENT)[1].failure_reason == TIMED_OUT
     route.release()
-    assert wait_until(lambda: http.running == 0)
+    assert wait_until(lambda: cache._runner._running == 0)
     # The fetch finished after its limit, which changes nothing.
     assert cache.lookup(AGENT)[1].failure_reason == TIMED_OUT
     clock.now += NEGATIVE_LIFETIME_SECONDS
@@ -995,7 +1184,7 @@ def test_a_stopped_fetch_is_remembered_for_the_negative_lifetime():
     assert cache.fetch_count == 2
 
 
-def test_a_fetch_stopped_at_its_limit_is_logged_by_its_own_thread(caplog):
+def test_a_fetch_stopped_at_its_limit_is_not_logged_by_the_timer(caplog):
     # The timer's callbacks only signal, as a logging handler can wait.
     timer = ManualTimer()
     route = Route(directory_json(ED25519_TEST_KEY), held=True)
@@ -1020,6 +1209,107 @@ def test_a_fetch_stopped_at_its_limit_is_logged_by_its_own_thread(caplog):
     assert timed_out[0].threadName != "advancing"
 
 
+def test_a_fetch_whose_client_never_returns_is_logged_at_its_limit(caplog):
+    timer = ManualTimer()
+    route = Route(directory_json(ED25519_TEST_KEY), held=True)
+    http = StubHttpClient().add(AGENT_DIRECTORY_URL, route)
+    cache = _cache(http, Clock(NOW_SECONDS), wait=0, timer=timer)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+
+    def lines():
+        return [record.levelname for record in caplog.records
+                if TIMED_OUT in record.getMessage()]
+
+    try:
+        cache.lookup(AGENT)
+        assert route.sent.wait(HOLD_LIMIT_SECONDS)
+        timer.advance(FETCH_TIMEOUT_SECONDS)
+        # The client still has the request, and the line is written.
+        assert wait_until(lambda: lines() == ["WARNING"])
+        assert http.running == 1
+    finally:
+        route.release()
+    # The fetch adds no line of its own when the client does return.
+    assert wait_until(lambda: cache._runner._running == 0)
+    _join_reports()
+    assert lines() == ["WARNING"]
+
+
+def test_a_fetch_whose_client_raises_in_its_abort_is_logged_at_its_limit(
+        monkeypatch, caplog):
+    timer = ManualTimer()
+    http = StubHttpClient().add(AGENT_DIRECTORY_URL, Route(
+        directory_json(ED25519_TEST_KEY), trickle=True))
+    aborts, get = [], http.get
+
+    def raising(*args):
+        response = get(*args)
+        aborts.append(response.abort)
+
+        def abort():
+            raise RuntimeError("the client could not abort")
+
+        response.abort = abort
+        return response
+
+    monkeypatch.setattr(http, "get", raising)
+    cache = _cache(http, Clock(NOW_SECONDS), wait=0, timer=timer)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+
+    def lines():
+        return [record.levelname for record in caplog.records
+                if TIMED_OUT in record.getMessage()]
+
+    try:
+        cache.lookup(AGENT)
+        assert wait_until(lambda: http.bytes_pulled > 0)
+        try:
+            timer.advance(FETCH_TIMEOUT_SECONDS)
+        except RuntimeError:
+            # The timer that calls this drops what it raises.
+            pass
+        _join_reports()
+        assert lines() == ["WARNING"]
+        assert cache.lookup(AGENT)[1].failure_reason == TIMED_OUT
+    finally:
+        for abort in aborts:
+            abort()
+    assert wait_until(lambda: cache._runner._running == 0)
+
+
+def test_a_stop_ends_where_its_log_line_has_no_thread_and_raises(monkeypatch):
+    timer = ManualTimer()
+    route = Route(directory_json(ED25519_TEST_KEY), held=True)
+    http = StubHttpClient().add(AGENT_DIRECTORY_URL, route)
+    cache = _cache(http, Clock(NOW_SECONDS), wait=0, timer=timer)
+    reported = []
+
+    class Logger(_RaisingLogger):
+
+        def warning(self, message, url, reason):
+            reported.append((url, reason))
+            super().warning()
+
+    start = threading.Thread.start
+
+    def refuse(thread):
+        if thread.name == REPORT_THREAD_NAME:
+            raise RuntimeError("can't start new thread")
+        start(thread)
+
+    monkeypatch.setattr(cache._fetcher, "_logger", Logger())
+    monkeypatch.setattr(directory.threading.Thread, "start", refuse)
+    try:
+        cache.lookup(AGENT)
+        assert route.sent.wait(HOLD_LIMIT_SECONDS)
+        timer.advance(FETCH_TIMEOUT_SECONDS)
+        assert reported == [(AGENT_DIRECTORY_URL, TIMED_OUT)]
+        assert cache.lookup(AGENT)[1].failure_reason == TIMED_OUT
+    finally:
+        route.release()
+    assert wait_until(lambda: cache._runner._running == 0)
+
+
 class _ClientStoppedAtItsLimit:
 
     """A client whose request is stopped by the cache's timer as it runs,
@@ -1031,6 +1321,60 @@ class _ClientStoppedAtItsLimit:
     def get(self, url, headers, timeout_seconds):
         self._timer.advance(FETCH_TIMEOUT_SECONDS)
         raise TimeoutError(TIMED_OUT)
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+def test_an_address_is_warned_of_once_for_each_kind_of_document(
+        caplog, stopped):
+    # Fetched through the cache, which writes the line for a fetch that
+    # failed and for one stopped at its time limit.
+    timer = ManualTimer()
+    clock = Clock(NOW_SECONDS)
+    cache = _cache(_ClientStoppedAtItsLimit(timer) if stopped
+                   else StubHttpClient(), clock, timer=timer)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    kinds = (AGENT_TYPE_DIRECTORY, AGENT_TYPE_JWKS_URI, AGENT_TYPE_CIMD)
+    url = "https://agent.test/keys"
+
+    def look(kind):
+        before = len(caplog.records)
+        cache.lookup(SignatureAgentEntry("a", url, kind, url, None))
+        # The fetch's thread writes the line after it gives the result.
+        assert wait_until(lambda: len(caplog.records) == before + 1)
+
+    for _ in range(2):
+        for kind in kinds:
+            look(kind)
+        clock.now += NEGATIVE_LIFETIME_SECONDS + 1
+    assert [record.levelname for record in caplog.records] == \
+        ["WARNING"] * 3 + ["DEBUG"] * 3
+
+
+def test_an_address_warned_of_is_held_cut_however_long_it_is():
+    fetcher = _fetcher(StubHttpClient())
+    url = AGENT_DIRECTORY_URL + "?" + "a" * 5000
+    assert not fetcher.fetch(
+        url, AGENT_TYPE_DIRECTORY, FETCH_TIMEOUT_SECONDS).success
+    (_, address), = fetcher._warned
+    assert len(address) < 250
+
+
+def test_the_keys_a_card_names_are_warned_of_as_a_jwks(caplog):
+    card_url = "https://agent.test/card"
+    keys_url = "https://agent.test/keys"
+    http = StubHttpClient().add_directory(card_url, json.dumps({
+        "client_id": card_url, "client_name": "Bot", "jwks_uri": keys_url}),
+        media_type=JSON_MEDIA_TYPE)
+    fetcher = _fetcher(http)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    for url, kind in ((card_url, AGENT_TYPE_CIMD),
+                      (keys_url, AGENT_TYPE_JWKS_URI),
+                      (keys_url, AGENT_TYPE_CIMD)):
+        assert not fetcher.fetch(url, kind, FETCH_TIMEOUT_SECONDS).success
+    assert all("'" + keys_url + "'" in record.getMessage()
+               for record in caplog.records)
+    assert [record.levelname for record in caplog.records] == [
+        "WARNING", "DEBUG", "WARNING"]
 
 
 def test_a_fetch_that_fails_at_its_limit_as_it_is_stopped_warns_once(
@@ -1051,6 +1395,7 @@ def test_a_fetch_that_fails_at_its_limit_as_it_is_stopped_warns_once(
     cache.lookup(AGENT)
     assert wait_until(lambda: cache.lookup(AGENT)[1] is not None)
     assert wait_until(lambda: cache._runner._running == 0)
+    _join_reports()
     assert len([record for record in caplog.records
                 if TIMED_OUT in record.getMessage()]) == 1
 
@@ -1074,8 +1419,11 @@ def test_no_more_fetches_run_at_once_than_the_concurrency():
     assert http.most_running == 2
     routes["b"].release()
     routes["c"].release()
-    assert wait_until(lambda: http.running == 0)
-    assert all(cache.lookup(_agent(name))[1].success for name in "abc")
+    # A result is recorded a little after the client has answered.
+    for name in "abc":
+        assert wait_until(
+            lambda: cache.lookup(_agent(name))[1] is not None)
+        assert cache.lookup(_agent(name))[1].success
 
 
 def test_a_fetch_waiting_for_a_thread_is_not_failed_by_the_wait():
@@ -1464,7 +1812,8 @@ def _connecting_to(monkeypatch):
 @pytest.mark.parametrize("address", [
     "127.0.0.1", "10.0.0.1", "169.254.169.254"])
 def test_a_name_that_resolves_to_a_refused_address_is_not_fetched(
-        monkeypatch, address):
+        monkeypatch, caplog, address):
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
     monkeypatch.setattr(directory, "_connectable", CONNECTABLE)
     _resolving_name_to(monkeypatch, address)
     targets = _connecting_to(monkeypatch)
@@ -1476,6 +1825,8 @@ def test_a_name_that_resolves_to_a_refused_address_is_not_fetched(
     assert not entry.success
     assert entry.failure_reason == directory.ADDRESS_REFUSED
     assert targets == []
+    # Nothing was connected to, so nothing failed to warn of.
+    assert [record.levelname for record in caplog.records] == ["DEBUG"]
 
 
 def test_a_refused_address_is_passed_over_for_one_that_may_be_connected(

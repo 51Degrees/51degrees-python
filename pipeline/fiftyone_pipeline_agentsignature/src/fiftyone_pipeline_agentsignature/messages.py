@@ -42,12 +42,6 @@ class Messages:
     NO_VALUE_DETAIL_INLINE_DIRECTORY = \
         "The agent sent its key with the request rather than publishing " \
         "it, which this element does not accept."
-    NO_VALUE_DETAIL_REPEATED_COMPONENT = \
-        "The signature listed one part of the request more than once, so " \
-        "it was not checked."
-    NO_VALUE_DETAIL_BASE_TOO_LARGE = \
-        "The signature covered more of the request than this element " \
-        "checks, so it was not checked."
     NO_VALUE_PURPOSE_NOT_READ = \
         "The signature was not verified so the directory was not read"
     NO_VALUE_PURPOSE_NOT_STATED = \

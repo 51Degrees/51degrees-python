@@ -98,8 +98,10 @@ def _from_key(key):
         return ALGORITHM_ED25519 if key.curve == "Ed25519" \
             else (key.curve.lower() if key.curve else None)
     if key.key_type == "EC":
-        return ALGORITHM_ECDSA_P256_SHA256 if key.curve == "P-256" \
-            else (key.curve.lower() if key.curve else None)
+        # The name of a curve has a case, so a key with P-256 written in
+        # another case is one that cannot be read, which the check finds.
+        curve = key.curve.lower() if key.curve else None
+        return ALGORITHM_ECDSA_P256_SHA256 if curve == "p-256" else curve
     if key.key_type == "oct":
         # A shared secret, which the Web Bot Auth protocol forbids.
         return ALGORITHM_HMAC_SHA256
@@ -136,6 +138,11 @@ def verify(algorithm, key, signature_base, signature):
 
 
 def _verify_ed25519(key, signature_base, signature):
+    # RFC 7518 and RFC 8037 name each key type and curve with its case, so a
+    # key that names no curve, or either name in another case, is not one of
+    # that type.
+    if key.key_type != "OKP" or key.curve != "Ed25519":
+        return False
     public_bytes = base64url_decode(key.x)
     if public_bytes is None or len(public_bytes) != ED25519_PUBLIC_KEY_BYTES:
         return False
@@ -153,6 +160,8 @@ def modulus_bits(modulus):
 
 
 def _verify_rsa_pss(key, signature_base, signature):
+    if key.key_type != "RSA":
+        return False
     modulus = base64url_decode(key.modulus)
     exponent = base64url_decode(key.exponent)
     # A key larger than the limit is refused before it is used, so a sender
@@ -161,6 +170,10 @@ def _verify_rsa_pss(key, signature_base, signature):
     if modulus is None or exponent is None or not \
             MIN_RSA_MODULUS_BITS <= modulus_bits(modulus) <= \
             MAX_RSA_MODULUS_BITS:
+        return False
+    # RFC 7518 section 6.3.1.1 writes the modulus in the fewest bytes that
+    # hold it, so one that starts with a zero byte cannot be read.
+    if modulus[0] == 0:
         return False
     public = rsa.RSAPublicNumbers(
         int.from_bytes(exponent, "big"),
@@ -176,6 +189,8 @@ def _verify_rsa_pss(key, signature_base, signature):
 
 
 def _verify_ecdsa(key, signature_base, signature):
+    if key.key_type != "EC" or key.curve != "P-256":
+        return False
     x = base64url_decode(key.x)
     y = base64url_decode(key.y)
     # RFC 7518 sections 6.2.1.2 and 6.2.1.3 make each coordinate of a P-256

@@ -26,11 +26,12 @@ which are JSON Web Key sets (RFC 7517).
 """
 
 import base64
-import binascii
 import hashlib
 import json
 import math
 import unicodedata
+
+from .structured_field import decode_base64
 
 # A key time above this is taken to be in milliseconds, which some agents
 # write where the standard uses seconds. It is about the year 5138 in
@@ -70,10 +71,7 @@ def base64url_decode(text):
     if remainder == 1:
         return None
     padded += "=" * ((4 - remainder) % 4)
-    try:
-        return base64.b64decode(padded, validate=True)
-    except (binascii.Error, ValueError):
-        return None
+    return decode_base64(padded)
 
 
 def base64url_encode(data):

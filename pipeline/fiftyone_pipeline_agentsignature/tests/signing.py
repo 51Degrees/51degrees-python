@@ -29,7 +29,9 @@ import base64
 import json
 
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ed25519, padding
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding
+from cryptography.hazmat.primitives.asymmetric.utils import (
+    decode_dss_signature)
 
 # The Ed25519 test key of RFC 9421 Appendix B.1.4, as a JSON Web Key.
 ED25519_TEST_KEY = {
@@ -78,11 +80,16 @@ def directory_json(*keys, **members):
 
 
 def sign_bytes(key, content):
-    """Sign with an OKP JSON Web Key or a cryptography RSA private key."""
+    """Sign with an OKP JSON Web Key, or a cryptography P-256 or RSA private
+    key."""
     if isinstance(key, dict):
         private = ed25519.Ed25519PrivateKey.from_private_bytes(
             b64url_decode(key["d"]))
         return private.sign(content)
+    if isinstance(key, ec.EllipticCurvePrivateKey):
+        r, s = decode_dss_signature(key.sign(content, ec.ECDSA(
+            hashes.SHA256())))
+        return r.to_bytes(32, "big") + s.to_bytes(32, "big")
     return key.sign(
         content,
         padding.PSS(mgf=padding.MGF1(hashes.SHA512()), salt_length=64),
