@@ -1,0 +1,79 @@
+# Temporary. Shows that a build step given the variables it names, as common-ci's
+# draft has it, no longer sees an organization variable it doesn't name.
+# CLOUD_STAGING_ENDPOINT stands in for that variable, because no step asks for it.
+#
+# It changes no product or test code. It runs on a push to this branch, because
+# a workflow_dispatch workflow has to be on the default branch to be dispatched.
+# Read the result, then delete the branch. Nothing merges.
+#
+# This log is public, so each job says only whether the variable is set. GitHub
+# prints every value a step is given, so main's list is never given to a step
+# here. Only the answer to "is the name in it" is.
+
+name: Dry run named variables (temporary)
+
+on:
+  push:
+    branches: [ci/dry-run-named-variables]
+
+permissions:
+  contents: read
+
+jobs:
+  main:
+    name: The step as main has it
+    runs-on: ubuntu-latest
+    steps:
+      - name: Is CLOUD_STAGING_ENDPOINT in what the step is given
+        shell: pwsh
+        env:
+          IN_LIST: ${{ contains(toJSON(vars), '"CLOUD_STAGING_ENDPOINT"') }}
+        run: |
+          Write-Host "CLOUD_STAGING_ENDPOINT: $($env:IN_LIST -eq 'true' ? 'set' : 'not set')"
+          # Without it here, the other job would prove nothing.
+          if ($env:IN_LIST -ne 'true') {
+            Write-Host '::error::The stand-in variable is not in the list, so this run shows nothing.'
+            exit 1
+          }
+
+  draft:
+    name: The step as the draft has it
+    runs-on: ubuntu-latest
+    steps:
+      # Asked first, so that a list that did hold the variable is never given to
+      # the next step, which would print it.
+      - name: Is CLOUD_STAGING_ENDPOINT in what the step is given
+        shell: pwsh
+        env:
+          IN_LIST: ${{ contains(format('{{ "_51DEGREES_CLOUD_ENDPOINT":{0} }}', toJSON(vars._51DEGREES_CLOUD_ENDPOINT)), '"CLOUD_STAGING_ENDPOINT"') }}
+        run: |
+          Write-Host "CLOUD_STAGING_ENDPOINT: $($env:IN_LIST -eq 'true' ? 'set' : 'not set')"
+          if ($env:IN_LIST -ne 'false') {
+            Write-Host '::error::The step is given a variable it does not name.'
+            exit 1
+          }
+      # The export script is the same on main and in the draft, but for its help.
+      - uses: actions/checkout@v4
+        with:
+          repository: 51Degrees/common-ci
+          ref: 995bc14bd45e36683e5c59bf6ed995a50631adeb
+          persist-credentials: false
+      - name: Export secrets and variables
+        shell: pwsh
+        env:
+          _51DEGREES_SECRETS: '{}'
+          _51DEGREES_VARS: '{ "_51DEGREES_CLOUD_ENDPOINT": ${{ toJSON(vars._51DEGREES_CLOUD_ENDPOINT) }} }'
+        run: |
+          ./steps/export-secrets.ps1 -Secrets $env:_51DEGREES_SECRETS -Vars $env:_51DEGREES_VARS
+          $seen = ($env:_51DEGREES_VARS | ConvertFrom-Json -AsHashtable).ContainsKey('CLOUD_STAGING_ENDPOINT')
+          Write-Host "CLOUD_STAGING_ENDPOINT in this step: $($seen ? 'set' : 'not set')"
+          if ($seen) { exit 1 }
+      - name: A later step
+        shell: pwsh
+        run: |
+          $staging = Test-Path Env:CLOUD_STAGING_ENDPOINT
+          $cloud = Test-Path Env:_51DEGREES_CLOUD_ENDPOINT
+          Write-Host "CLOUD_STAGING_ENDPOINT in a later step: $($staging ? 'set' : 'not set')"
+          Write-Host "_51DEGREES_CLOUD_ENDPOINT in a later step: $($cloud ? 'set' : 'not set')"
+          # The variable the step names has to arrive still.
+          if ($staging -or -not $cloud) { exit 1 }
