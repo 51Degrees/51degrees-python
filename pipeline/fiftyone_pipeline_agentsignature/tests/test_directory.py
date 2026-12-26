@@ -806,10 +806,34 @@ def test_a_fetch_thread_carries_on_after_a_logger_that_raises(caplog):
             if record.levelname == "ERROR"] == []
 
 
-def test_a_fetch_thread_carries_on_when_the_trace_cannot_be_logged(
+def test_a_fetch_with_no_place_is_logged_with_the_agents_lock_free(
         monkeypatch):
+    cache = _cache(StubHttpClient(), Clock(NOW_SECONDS))
+    held = []
+
+    class Logger:
+
+        @staticmethod
+        def debug(*args):
+            held.extend(slot._lock.locked() for slot in cache._slots.values())
+
+    monkeypatch.setattr(cache._fetcher, "_logger", Logger())
+    monkeypatch.setattr(cache._runner, "submit", lambda job: False)
+    assert cache.lookup(AGENT)[1].failure_reason == directory.QUEUE_FULL
+    # The first fetch and the one asked for again, as the failure is not
+    # remembered.
+    assert held == [False, False]
+
+
+@pytest.mark.parametrize("job_raises,log_raises", [
+    (RuntimeError, RuntimeError),
+    (RuntimeError, SystemExit),
+    (SystemExit, RuntimeError),
+])
+def test_a_fetch_thread_carries_on_whatever_its_job_and_the_log_raise(
+        monkeypatch, job_raises, log_raises):
     def raising(*args, **kwargs):
-        raise RuntimeError("the logger failed")
+        raise log_raises("the logger failed")
 
     monkeypatch.setattr(directory.LOGGER, "exception", raising)
     runner = directory._FetchRunner(1, 1)
@@ -818,7 +842,7 @@ def test_a_fetch_thread_carries_on_when_the_trace_cannot_be_logged(
 
     def failing():
         held.wait(HOLD_LIMIT_SECONDS)
-        raise RuntimeError("the job failed")
+        raise job_raises("the job failed")
 
     assert runner.submit(failing)
     assert runner.submit(done.set)
@@ -1275,6 +1299,71 @@ def test_a_fetch_whose_client_raises_in_its_abort_is_logged_at_its_limit(
         for abort in aborts:
             abort()
     assert wait_until(lambda: cache._runner._running == 0)
+
+
+class _TimerTheTestEnds(SystemTimer):
+
+    """The real timer, whose latest time limit runs out when the test says
+    so, on the timer's own thread."""
+
+    def call_later(self, seconds, callback):
+        self._latest = TimerHandle(callback)
+        return self._latest
+
+    def end_latest(self):
+        ended = threading.Event()
+        super().call_later(0, self._latest.run)
+        super().call_later(0, ended.set)
+        assert ended.wait(HOLD_LIMIT_SECONDS)
+
+
+@pytest.mark.parametrize("raised", [
+    RuntimeError, SystemExit, KeyboardInterrupt])
+def test_each_response_of_a_fetch_is_aborted_whatever_the_first_abort_raises(
+        monkeypatch, caplog, raised):
+    timer = _TimerTheTestEnds()
+    card = _card(jwks_uri=JWKS_URL)
+    http = StubHttpClient().add_directory(
+        CARD_URL, card, media_type=JSON_MEDIA_TYPE)
+    for url in (JWKS_URL, AGENT_DIRECTORY_URL):
+        http.add(url, Route(directory_json(ED25519_TEST_KEY), trickle=True))
+    closes, aborted, get = [], [], http.get
+
+    def raising_for_the_card(url, *args):
+        response = get(url, *args)
+        closes.append(response.close)
+
+        def abort():
+            aborted.append(url)
+            if url == CARD_URL:
+                raise raised("the client could not abort")
+            response.close()
+
+        response.abort = abort
+        return response
+
+    monkeypatch.setattr(http, "get", raising_for_the_card)
+    cache = _cache(http, Clock(NOW_SECONDS), wait=0, timer=timer)
+    caplog.set_level("WARNING", logger=directory.LOGGER.name)
+    try:
+        # The card is read and the keys it names are being read, and then,
+        # on the same timer, the keys of another agent.
+        for agent, pulled in ((_cimd_agent(), len(card) + 1),
+                              (AGENT, len(card) + 2)):
+            cache.lookup(agent)
+            assert wait_until(lambda: http.bytes_pulled == pulled)
+            timer.end_latest()
+            assert aborted[-1] == http.requested[-1]
+            assert wait_until(lambda: cache._runner._running == 0)
+            assert cache.lookup(agent)[1].failure_reason == TIMED_OUT
+        assert aborted == [CARD_URL, JWKS_URL, AGENT_DIRECTORY_URL]
+        _join_reports()
+        assert [record.args[0] for record in caplog.records
+                if TIMED_OUT in record.getMessage()] == [
+                    JWKS_URL, AGENT_DIRECTORY_URL]
+    finally:
+        for close in closes:
+            close()
 
 
 def test_a_stop_ends_where_its_log_line_has_no_thread_and_raises(monkeypatch):
