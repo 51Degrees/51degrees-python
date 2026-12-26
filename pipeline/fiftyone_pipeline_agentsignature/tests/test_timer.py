@@ -58,6 +58,19 @@ def test_a_start_that_fails_is_tried_again(monkeypatch):
     assert ran.wait(HOLD_LIMIT_SECONDS)
 
 
+def test_a_callback_and_its_log_line_that_both_raise_stop_no_later_one(
+        monkeypatch):
+    def fail(*args):
+        raise RuntimeError("no log")
+
+    monkeypatch.setattr(timer_module.LOGGER, "exception", fail)
+    timer = SystemTimer()
+    timer.call_later(0, fail)
+    ran = threading.Event()
+    timer.call_later(0, ran.set)
+    assert ran.wait(HOLD_LIMIT_SECONDS)
+
+
 def test_a_child_process_starts_with_nothing_queued(monkeypatch):
     timer = SystemTimer()
     # A child process has none of its parent's threads, so the parent's
