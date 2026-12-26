@@ -1,4 +1,4 @@
-# 51Degrees Pipeline API
+# 51Degrees Pipeline for Python
 
 ![51Degrees](https://raw.githubusercontent.com/51Degrees/51degrees-python/main/.github/images/logo-160.png "Data rewards the curious") **Python Pipeline**
 
