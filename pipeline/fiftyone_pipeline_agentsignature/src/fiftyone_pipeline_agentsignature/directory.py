@@ -79,8 +79,8 @@ TIMED_OUT = "the fetch took longer than its limit"
 ADDRESS_REFUSED = "the address may not be fetched"
 # The most characters of an address or a reason a warning carries.
 MAX_LOGGED_CHARACTERS = 200
-# How long the addresses warned of are remembered, from the first of them.
-WARNED_ADDRESSES_RESET_MINUTES = 60
+# How long what was warned of is remembered, from the first of it.
+WARNINGS_RESET_MINUTES = 60
 # The most addresses a failed fetch is warned of before they are forgotten.
 # The sender of a request chooses the address, so past this, and for an
 # address already warned of, the failure is logged at debug level. So is one
@@ -1056,8 +1056,7 @@ class DirectoryFetcher:
         # Whether this failure is the one its address is warned of for.
         now = self._clock()
         with self._warned_lock:
-            if now - self._warned_since >= \
-                    WARNED_ADDRESSES_RESET_MINUTES * 60:
+            if now - self._warned_since >= WARNINGS_RESET_MINUTES * 60:
                 self._warned.clear()
             if address in self._warned or \
                     len(self._warned) >= MAX_WARNED_ADDRESSES:

@@ -37,7 +37,7 @@ from datetime import datetime, timedelta, timezone
 from . import constants as c
 from .directory import (
     DirectoryCache, DirectoryFetcher, UrllibHttpClient, WaitBudget,
-    _after_fork, _loggable)
+    WARNINGS_RESET_MINUTES, _after_fork, _loggable)
 from .keys import MAX_UNIX_SECONDS, MIN_UNIX_SECONDS
 from .messages import Messages
 from .signature_agent import parse_signature_agent
@@ -72,7 +72,7 @@ REQUEST_LINE_KEYS = (
     c.EVIDENCE_REQUEST_PATH_KEY,
     c.EVIDENCE_REQUEST_QUERY_KEY,
 )
-# The most key ids a shared secret is warned of for the life of an element.
+# The most key ids a shared secret is warned of before they are forgotten.
 # Past this, and for a key id already warned of, the same line is logged at
 # debug level.
 MAX_WARNED_KEY_IDS = 1000
@@ -288,8 +288,10 @@ class AgentSignatureEvaluator:
             configuration.concurrency,
             timer)
         # Each key id a shared secret was warned of for, as the warning
-        # writes it.
+        # writes it, and when the first of them was, in seconds since the
+        # epoch.
         self._warned_key_ids = set()
+        self._warned_since = 0
         self._warned_lock = threading.Lock()
         if hasattr(os, "register_at_fork"):
             # Held weakly, so the handler keeps no evaluator alive.
@@ -368,10 +370,15 @@ class AgentSignatureEvaluator:
 
     def _is_warned_of(self, key_id):
         # Whether this request is the one its key id is warned of for.
+        now = self._configuration.clock()
         with self._warned_lock:
+            if now - self._warned_since >= WARNINGS_RESET_MINUTES * 60:
+                self._warned_key_ids.clear()
             if key_id in self._warned_key_ids or \
                     len(self._warned_key_ids) >= MAX_WARNED_KEY_IDS:
                 return False
+            if not self._warned_key_ids:
+                self._warned_since = now
             self._warned_key_ids.add(key_id)
             return True
 

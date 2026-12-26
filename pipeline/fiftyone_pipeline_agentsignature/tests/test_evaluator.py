@@ -742,6 +742,34 @@ def test_requests_naming_many_key_ids_write_a_limited_number_of_warnings(
         for i, key_id in enumerate(key_ids + ["k0"])]
 
 
+def test_the_key_ids_warned_of_are_forgotten_after_an_hour(caplog):
+    hour = 60 * 60
+    key_ids = ["k%d" % i for i in range(1000)]
+    http = StubHttpClient().add_directory(AGENT_DIRECTORY_URL, json.dumps(
+        {"keys": [{"kty": "oct", "kid": key_id}
+                  for key_id in key_ids + ["new"]]}))
+    evaluator = _evaluator(http)
+    clock = evaluator._configuration.clock
+    caplog.set_level("DEBUG", logger=evaluator_module.LOGGER.name)
+
+    def level_of(key_id):
+        caplog.clear()
+        assert evaluator.evaluate(sign(
+            key_id=key_id, algorithm=None).evidence()).reason == \
+            c.REASON_UNSUPPORTED_ALGORITHM
+        return [record.levelname for record in caplog.records
+                if "shared secret" in record.getMessage()]
+
+    assert all(level_of(key_id) == ["WARNING"] for key_id in key_ids)
+    clock.now = NOW_SECONDS + hour - 1
+    assert level_of("k0") == ["DEBUG"]
+    assert level_of("new") == ["DEBUG"]
+    clock.now = NOW_SECONDS + hour
+    assert level_of("k0") == ["WARNING"]
+    assert level_of("new") == ["WARNING"]
+    assert level_of("k0") == ["DEBUG"]
+
+
 def test_a_shared_secret_warning_has_its_key_id_escaped_and_cut(caplog):
     assert _shared_secret_lines(caplog, ["k" * 300, "a\\b'c"]) == [
         ("WARNING", "k" * 200 + "..."),
