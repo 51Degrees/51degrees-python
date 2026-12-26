@@ -1144,7 +1144,7 @@ def test_a_fetch_that_trickles_is_stopped_at_its_time_limit():
     assert entry.failure_reason == TIMED_OUT
     # The response it was reading is closed, and the fetch ends.
     assert http.closed == 1
-    assert wait_until(lambda: http.running == 0)
+    assert wait_until(lambda: cache._runner._running == 0)
     assert cache.fetch_count == 1
 
 
@@ -1160,7 +1160,7 @@ def test_a_stopped_fetch_is_remembered_for_the_negative_lifetime():
     timer.advance(FETCH_TIMEOUT_SECONDS)
     assert cache.lookup(AGENT)[1].failure_reason == TIMED_OUT
     route.release()
-    assert wait_until(lambda: http.running == 0)
+    assert wait_until(lambda: cache._runner._running == 0)
     # The fetch finished after its limit, which changes nothing.
     assert cache.lookup(AGENT)[1].failure_reason == TIMED_OUT
     clock.now += NEGATIVE_LIFETIME_SECONDS
