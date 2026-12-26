@@ -24,7 +24,8 @@ name: Cloud 51Did Tests
 # CLOUD_STAGING_ENDPOINT names, because they check what the staging cloud
 # does. A page's call that requests HumanConfidence and is handed the
 # browser tests gets no 51Did on its first answer there, so the browser
-# tests then ask with the license key alone.
+# tests send the sealed HumanConfidence back as 51D_BTDone and get the
+# 51Did on that next call.
 
 on:
   workflow_dispatch:
