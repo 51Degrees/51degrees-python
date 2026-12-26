@@ -732,29 +732,40 @@ def test_a_shared_secret_is_warned_of_once_for_each_key_id(
             ("WARNING", "two"), ("DEBUG", "one")]
 
 
-@pytest.mark.parametrize("signed,answer,warned", [
+@pytest.mark.parametrize("signed,answer,logged", [
     # The second signature verifies, and answers the request.
     ([sign(key_id="one", algorithm=None), sign(label="sig2")],
-     (c.STATUS_VERIFIED, c.REASON_VERIFIED), ["one"]),
+     (c.STATUS_VERIFIED, c.REASON_VERIFIED), [("WARNING", "one")]),
     # The first signature's outcome is reported.
     ([corrupt(sign()), sign(label="sig2", key_id="one", algorithm=None)],
-     (c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH), ["one"]),
+     (c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH), [("WARNING", "one")]),
     ([sign(key_id="one", algorithm=None),
       sign(label="sig2", key_id="two", algorithm=None)],
-     (c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM), ["one", "two"]),
+     (c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM),
+     [("WARNING", "one"), ("WARNING", "two")]),
+    # Both name the same key id.
+    ([sign(key_id="one", algorithm=None),
+      sign(label="sig2", key_id="one", algorithm=None)],
+     (c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM),
+     [("WARNING", "one"), ("DEBUG", "one")]),
+    # The fourth signature is not checked.
+    ([corrupt(sign()), corrupt(sign(label="sig2")),
+      corrupt(sign(label="sig3")),
+      sign(label="sig4", key_id="one", algorithm=None)],
+     (c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH), []),
 ])
 def test_a_shared_secret_is_logged_for_each_signature_checked(
-        caplog, signed, answer, warned):
+        caplog, signed, answer, logged):
     keys = json.loads(directory_json(ED25519_TEST_KEY))
-    keys["keys"] += [{"kty": "oct", "kid": key_id} for key_id in warned]
+    keys["keys"] += [{"kty": "oct", "kid": key_id}
+                     for key_id in ("one", "two")]
     evaluator = _evaluator(StubHttpClient().add_directory(
         AGENT_DIRECTORY_URL, json.dumps(keys)))
     caplog.set_level("DEBUG", logger=evaluator_module.LOGGER.name)
     assert _outcome(evaluator.evaluate(merge(*signed).evidence())) == answer
     assert [(record.levelname, re.search(
         "using key id '(.*?)'", record.getMessage()).group(1))
-        for record in caplog.records] == [
-            ("WARNING", key_id) for key_id in warned]
+        for record in caplog.records] == logged
 
 
 def test_another_algorithm_not_supported_gives_no_shared_secret_warning(
