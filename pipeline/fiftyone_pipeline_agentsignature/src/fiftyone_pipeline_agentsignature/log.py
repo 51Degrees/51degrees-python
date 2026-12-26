@@ -26,8 +26,8 @@ The guard every log line of the element is written under.
 
 import contextlib
 
-# Drops what a logger, or a handler of it, raises while a line is written.
-# Nothing raises out of the element, so a line that cannot be written leaves a
-# request its answer, a pipeline built, and a thread running. It holds no
-# state, so every thread shares it.
+# Drops an Exception a logger, or a handler of it, raises while a line is
+# written, so a line that cannot be written leaves a request its answer, a
+# pipeline built, and a thread running. Anything else, such as SystemExit, is
+# not dropped here. It holds no state, so every thread shares it.
 LOG_GUARD = contextlib.suppress(Exception)
