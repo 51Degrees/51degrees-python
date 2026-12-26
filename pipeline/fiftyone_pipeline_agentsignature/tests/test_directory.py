@@ -1233,6 +1233,15 @@ def test_an_address_is_warned_of_once_for_each_kind_of_document(
         ["WARNING"] * 3 + ["DEBUG"] * 3
 
 
+def test_an_address_warned_of_is_held_cut_however_long_it_is():
+    fetcher = _fetcher(StubHttpClient())
+    url = AGENT_DIRECTORY_URL + "?" + "a" * 5000
+    assert not fetcher.fetch(
+        url, AGENT_TYPE_DIRECTORY, FETCH_TIMEOUT_SECONDS).success
+    (_, address), = fetcher._warned
+    assert len(address) < 250
+
+
 def test_the_keys_a_card_names_are_warned_of_as_a_jwks(caplog):
     card_url = "https://agent.test/card"
     keys_url = "https://agent.test/keys"

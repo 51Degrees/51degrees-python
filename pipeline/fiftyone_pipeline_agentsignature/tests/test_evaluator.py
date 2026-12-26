@@ -744,6 +744,13 @@ def test_requests_naming_many_key_ids_write_a_limited_number_of_warnings(
         for i, key_id in enumerate(key_ids + ["k0"])]
 
 
+def test_a_key_id_warned_of_is_held_cut_however_long_it_is():
+    evaluator = _evaluator(StubHttpClient())
+    evaluator._report_shared_secret("hmac-sha256", "a" * 5000)
+    key_id, = evaluator._warned_key_ids
+    assert len(key_id) < 250
+
+
 def test_the_key_ids_warned_of_are_forgotten_after_an_hour(caplog):
     hour = 60 * 60
     key_ids = ["k%d" % i for i in range(1000)]
