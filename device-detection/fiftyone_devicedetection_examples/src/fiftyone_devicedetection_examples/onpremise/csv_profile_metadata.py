@@ -49,9 +49,18 @@ from fiftyone_pipeline_core.logger import Logger
 # CSV file name to search for
 CSV_FILE_NAME = "51Degrees-Tac-HardwarePlatform.csv"
 
-# Target columns to extract (CSV header names)
-TARGET_COLUMNS = ["ProfileId", "HardwareVendor", "HardwareModel", "HardwareName",
-                  "NativeModel", "NativeName", "TAC"]
+# Target columns to extract (CSV header names), each with the name it has in
+# the JSON. These are the names the list made from the Lite data file uses,
+# so the output is the same whichever file it comes from.
+TARGET_COLUMNS = {
+    "ProfileId": "profileId",
+    "HardwareVendor": "hardwarevendor",
+    "HardwareModel": "hardwaremodel",
+    "HardwareName": "hardwarename",
+    "NativeModel": "nativemodel",
+    "NativeName": "nativename",
+    "TAC": "tac",
+}
 
 # Columns whose values are pipe-delimited lists
 MULTI_VALUE_COLUMNS = ["TAC", "HardwareName", "NativeName", "NativeModel"]
@@ -98,12 +107,12 @@ def run(csv_file, output_file, output, limit=None):
                     break
 
                 record = {}
-                for col in TARGET_COLUMNS:
+                for col, name in TARGET_COLUMNS.items():
                     value = row.get(col, "")
                     if col in MULTI_VALUE_COLUMNS:
-                        record[col.lower()] = value.split("|") if value else []
+                        record[name] = value.split("|") if value else []
                     else:
-                        record[col.lower()] = value
+                        record[name] = value
 
                 if count > 0:
                     out_stream.write(",\n")
