@@ -402,7 +402,8 @@ def test_a_component_key_written_as_a_token_cannot_be_rebuilt(key, rebuilt):
     assert resolver.resolve("signature-agent", component) == rebuilt
 
 
-def test_a_fetch_that_finds_the_queue_full_reads_directory_unavailable():
+def test_a_fetch_that_finds_the_queue_full_reads_directory_unavailable(
+        caplog):
     # One thread and a cache of one, so one fetch runs, one waits, and the
     # queue is full.
     http = StubHttpClient()
@@ -414,6 +415,7 @@ def test_a_fetch_that_finds_the_queue_full_reads_directory_unavailable():
                  route)
     evaluator = _evaluator(http, wait_budget_seconds=0, concurrency=1,
                            cache_size=1)
+    caplog.set_level("DEBUG", logger=evaluator_module.LOGGER.name)
     try:
         outcomes = [_outcome(evaluator.evaluate(sign(agent=o).evidence()))
                     for o in origins]
@@ -421,6 +423,12 @@ def test_a_fetch_that_finds_the_queue_full_reads_directory_unavailable():
             (c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING),
             (c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING),
             (c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)]
+        # The one that found no place was not tried, so it is no warning. The
+        # request asks for it twice, as the failure is not remembered.
+        assert [(record.levelname, origins[2] in record.getMessage())
+                for record in caplog.records
+                if "could not be read because" in record.getMessage()] == [
+                    ("DEBUG", True)] * 2
     finally:
         for route in routes:
             route.release()
@@ -757,6 +765,24 @@ def test_requests_naming_many_addresses_write_a_limited_number_of_warnings(
               if "could not be read because" in record.getMessage()]
     assert levels.count("WARNING") == limit
     assert levels.count("DEBUG") == over
+
+
+def test_addresses_that_may_not_be_fetched_use_up_no_warnings(caplog):
+    caplog.set_level("DEBUG", logger=evaluator_module.LOGGER.name)
+    evaluator = _evaluator(StubHttpClient())
+    refused = ["https://10.0.%d.%d" % divmod(i, 256) for i in range(1500)]
+    for agent in refused + [AGENT_ORIGIN]:
+        result = evaluator.evaluate(sign(agent=agent).evidence())
+        assert _outcome(result) == (
+            c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)
+    # Each fetch's thread logs after it answers its request.
+    assert wait_until(lambda: evaluator._cache._runner._running == 0)
+    lines = [(record.levelname, AGENT_ORIGIN in record.getMessage())
+             for record in caplog.records
+             if "could not be read because" in record.getMessage()]
+    assert lines.count(("DEBUG", False)) == len(refused)
+    assert lines.count(("WARNING", True)) == 1
+    assert len(lines) == len(refused) + 1
 
 
 def test_directory_still_being_fetched_is_timeout_and_found_later():

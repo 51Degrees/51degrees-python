@@ -182,7 +182,7 @@ def test_a_warning_tells_an_escape_from_the_same_characters_sent(caplog):
     for url in (escaped, literal):
         http.add_directory(url, directory_json(ED25519_TEST_KEY),
                            media_type="text/plain")
-    caplog.set_level("WARNING", logger=directory.LOGGER.name)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
     for url in (escaped, literal):
         assert not _fetch(http, url=url).success
     first, second = [record.getMessage() for record in caplog.records]
@@ -193,7 +193,7 @@ def test_a_warning_tells_an_escape_from_the_same_characters_sent(caplog):
 
 def test_an_address_is_logged_with_its_quote_marks_and_controls_escaped(
         caplog):
-    caplog.set_level("WARNING", logger=directory.LOGGER.name)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
     assert not _fetch(
         StubHttpClient(),
         url="https://10.0.0.1/x' could not be read. FAKE\n\\").success
@@ -207,7 +207,7 @@ def test_an_address_is_logged_with_its_quote_marks_and_controls_escaped(
 def test_logged_text_is_cut_before_an_escape_that_would_pass_the_limit(
         caplog, last):
     kept = "https://agent.test/".ljust(199, "a")
-    caplog.set_level("WARNING", logger=directory.LOGGER.name)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
     assert not _fetch(StubHttpClient(), url=kept + last).success
     messages = [record.getMessage() for record in caplog.records]
     assert len(messages) == 1
@@ -226,6 +226,27 @@ def test_an_address_that_fails_again_is_warned_of_once(caplog):
         "WARNING", "DEBUG", "DEBUG"]
     # A repeat says the same as the warning, at its lower level.
     assert len({record.getMessage() for record in caplog.records}) == 1
+
+
+@pytest.mark.parametrize("agent_type", [
+    AGENT_TYPE_DIRECTORY, AGENT_TYPE_JWKS_URI, AGENT_TYPE_CIMD])
+@pytest.mark.parametrize("url", [
+    "https://10.0.0.1/keys", "http://agent.test/keys",
+    "https://user@agent.test/keys"])
+def test_an_address_that_may_not_be_fetched_is_no_warning(
+        caplog, url, agent_type):
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    assert not _fetch(StubHttpClient(), url=url,
+                      agent_type=agent_type).success
+    assert [record.levelname for record in caplog.records] == ["DEBUG"]
+    assert directory.ADDRESS_REFUSED in caplog.records[0].getMessage()
+
+
+def test_an_inline_directory_that_cannot_be_read_is_no_warning(caplog):
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    assert not _fetcher(StubHttpClient()).read_inline(
+        "data:,", b"{}").success
+    assert [record.levelname for record in caplog.records] == ["DEBUG"]
 
 
 def test_redirected_directory_is_thrown_away():
@@ -625,6 +646,20 @@ def test_a_jwks_an_agent_card_names_is_warned_of_with_its_own_address(
     assert len(_warnings(caplog)) == 1
     assert "'%s'" % JWKS_URL in _warnings(caplog)[0]
     assert "the response status was 404" in _warnings(caplog)[0]
+
+
+def test_an_agent_card_naming_an_address_that_may_not_be_fetched_is_no_warning(
+        caplog):
+    http = StubHttpClient().add_directory(
+        CARD_URL, _card(jwks_uri="https://10.0.0.1/keys"),
+        media_type=JSON_MEDIA_TYPE)
+    cache = _cache(http, Clock(NOW_SECONDS))
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    assert not cache.lookup(_cimd_agent())[1].success
+    assert wait_until(lambda: cache._runner._running == 0)
+    assert [record.levelname for record in caplog.records] == ["DEBUG"]
+    assert "names an address that may not be fetched" in \
+        caplog.records[0].getMessage()
 
 
 def test_an_agent_card_that_cannot_be_read_is_warned_of_once(caplog):
@@ -1552,7 +1587,8 @@ def _connecting_to(monkeypatch):
 @pytest.mark.parametrize("address", [
     "127.0.0.1", "10.0.0.1", "169.254.169.254"])
 def test_a_name_that_resolves_to_a_refused_address_is_not_fetched(
-        monkeypatch, address):
+        monkeypatch, caplog, address):
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
     monkeypatch.setattr(directory, "_connectable", CONNECTABLE)
     _resolving_name_to(monkeypatch, address)
     targets = _connecting_to(monkeypatch)
@@ -1564,6 +1600,8 @@ def test_a_name_that_resolves_to_a_refused_address_is_not_fetched(
     assert not entry.success
     assert entry.failure_reason == directory.ADDRESS_REFUSED
     assert targets == []
+    # Nothing was connected to, so nothing failed to warn of.
+    assert [record.levelname for record in caplog.records] == ["DEBUG"]
 
 
 def test_a_refused_address_is_passed_over_for_one_that_may_be_connected(

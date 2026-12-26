@@ -81,7 +81,8 @@ ADDRESS_REFUSED = "the address may not be fetched"
 MAX_LOGGED_CHARACTERS = 200
 # The most addresses a failed fetch is warned of for the life of an element.
 # The sender of a request chooses the address, so past this, and for an
-# address already warned of, the failure is logged at debug level.
+# address already warned of, the failure is logged at debug level. So is one
+# whose fetch was not tried, which is not counted.
 MAX_WARNED_ADDRESSES = 1000
 # How many fetches may wait for a free thread for each thread. When every
 # fetch ahead of it stalls, a fetch that far back waits several time
@@ -597,11 +598,12 @@ class DirectoryEntry:
     max_age is the response's Cache-Control max-age in seconds, or None.
     failure_url is the address whose fetch failed, which may be the JWKS
     an agent card names rather than the address asked for, or None when it
-    is not known.
+    is not known. tried is False where the fetch was refused, or found no
+    place to run, so that nothing failed that was really tried.
     """
 
     def __init__(self, success, directory, card, fetched_at,
-                 failure_reason, max_age, failure_url=None):
+                 failure_reason, max_age, failure_url=None, tried=True):
         self.success = success
         self.directory = directory
         self.card = card
@@ -609,6 +611,7 @@ class DirectoryEntry:
         self.failure_reason = failure_reason
         self.max_age = max_age
         self.failure_url = failure_url
+        self.tried = tried
 
     @staticmethod
     def succeeded(directory, card, fetched_at, max_age):
@@ -616,9 +619,9 @@ class DirectoryEntry:
                               max_age)
 
     @staticmethod
-    def failed(fetched_at, failure_reason, failure_url=None):
+    def failed(fetched_at, failure_reason, failure_url=None, tried=True):
         return DirectoryEntry(False, None, None, fetched_at, failure_reason,
-                              None, failure_url)
+                              None, failure_url, tried)
 
 
 def is_safe_url(url):
@@ -850,14 +853,15 @@ class DirectoryFetcher:
         deadline = self._timer.monotonic() + timeout_seconds
         try:
             if not is_safe_url(url):
-                return self._failed(url, ADDRESS_REFUSED, attempt)
+                return self._failed(url, ADDRESS_REFUSED, attempt,
+                                    tried=False)
             if agent_type == AGENT_TYPE_CIMD:
                 return self._fetch_card_and_keys(url, deadline, attempt)
             return self._fetch_directory(
                 url, agent_type, None, deadline, attempt)
         except AddressRefused:
             return self._failed(attempt.address or url, ADDRESS_REFUSED,
-                                attempt)
+                                attempt, tried=False)
         except Exception as exception:  # noqa: B902
             # The address and everything it sends are chosen by the sender
             # of the request, so any failure at all is a directory that
@@ -894,7 +898,8 @@ class DirectoryFetcher:
         Log why a fetch the cache ran for url could not be had, giving the
         address that failed, which may be one the agent card at url names.
         """
-        self._failed(entry.failure_url or url, entry.failure_reason)
+        self._failed(entry.failure_url or url, entry.failure_reason,
+                     tried=entry.tried)
 
     def read_inline(self, url, content):
         """!
@@ -903,7 +908,9 @@ class DirectoryFetcher:
         text = content.decode("utf-8", errors="replace")
         directory = KeyDirectory.parse(text)
         if directory is None:
-            return self._failed(url, "the directory could not be read")
+            # Nothing was fetched, so this is no failed fetch to warn of.
+            return self._failed(url, "the directory could not be read",
+                                tried=False)
         return DirectoryEntry.succeeded(directory, None, self._clock(), None)
 
     def fetch_card(self, url, deadline, attempt):
@@ -952,7 +959,7 @@ class DirectoryFetcher:
         if not is_safe_url(card.jwks_uri):
             return self._failed(
                 url, "the agent card names an address that may not be "
-                "fetched", attempt)
+                "fetched", attempt, tried=False)
         return self._fetch_directory(
             card.jwks_uri, AGENT_TYPE_JWKS_URI, card, deadline, attempt)
 
@@ -1028,15 +1035,18 @@ class DirectoryFetcher:
             raise ValueError(SHORT_BODY)
         return bytes(held)
 
-    def _failed(self, url, reason, attempt=None):
+    def _failed(self, url, reason, attempt=None, tried=True):
         if attempt is None or (attempt.logs and not attempt.stopped):
             address = _loggable(url)
-            log = self._logger.warning if self._is_warned_of(address) \
+            # A fetch that was not tried is no failure to warn of, and uses
+            # up no address.
+            log = self._logger.warning \
+                if tried and self._is_warned_of(address) \
                 else self._logger.debug
             log("The key directory at '%s' could not be read because %s. "
                 "The request reports the Unverified status, which is not "
                 "evidence against the agent.", address, _loggable(reason))
-        return DirectoryEntry.failed(self._clock(), reason, url)
+        return DirectoryEntry.failed(self._clock(), reason, url, tried)
 
     def _is_warned_of(self, address):
         # Whether this failure is the one its address is warned of for.
@@ -1471,7 +1481,10 @@ class DirectoryCache:
                 # Too many fetches wait already. The request reads this as a
                 # directory that could not be had, and as the failure is not
                 # remembered, the next request for the agent asks again.
-                finish(DirectoryEntry.failed(NOT_REMEMBERED, QUEUE_FULL))
+                entry = DirectoryEntry.failed(
+                    NOT_REMEMBERED, QUEUE_FULL, tried=False)
+                finish(entry)
+                self._fetcher.report_failure(url, entry)
         except BaseException as exception:  # noqa: B902
             # No thread could be started, which is a directory that could
             # not be had rather than a reason to fail the request.
