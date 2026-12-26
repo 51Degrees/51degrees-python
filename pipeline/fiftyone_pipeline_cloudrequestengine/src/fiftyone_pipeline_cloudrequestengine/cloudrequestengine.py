@@ -26,6 +26,7 @@ import inspect
 import json
 import math
 import os
+import re
 # Kept so that ``from ... import *`` of this module still gives it.
 import threading
 import urllib.parse
@@ -168,6 +169,32 @@ def _mark_request_made(error):
         setattr(error, humanconfidence.REQUEST_MADE_ATTRIBUTE, True)
     except Exception:
         pass
+
+
+def _hide(text, values):
+
+    """!
+    The text with each value left out whole, as written or percent-encoded
+    and in any letter case. The longest goes first, so a short value that is
+    part of a longer one can't break it up before it's found.
+
+    @type text: string
+    @param text: the text
+    @type values: list
+    @param values: the values to leave out, none of them empty
+    @rtype: string
+    @return: the text without them
+    """
+
+    forms = {form for value in values
+             for form in (value, urllib.parse.quote(
+                 value, safe="", errors="replace"))}
+    if len(forms) == 0:
+        return text
+    return re.sub(
+        "|".join(re.escape(form)
+                 for form in sorted(forms, key=len, reverse=True)),
+        Constants.HIDDEN_VALUE, text, flags=re.IGNORECASE)
 
 
 def is_answer_key(key):
@@ -829,9 +856,48 @@ class CloudRequestEngine(Engine):
                   if value]
         if self.license_key != "":
             hidden.append(self.license_key)
-        for value in sorted(set(hidden), key=len, reverse=True):
-            text = text.replace(value, Constants.HIDDEN_VALUE)
-        return mask_licence_keys_in_text(text)
+        return mask_licence_keys_in_text(_hide(text, hidden))
+
+    def _hide_key_in_answer(self, text):
+
+        """!
+        The cloud answer with the licence key left out of every string in
+        it, at any depth and in any letter case. A property's value, or
+        the reason it has none, can be sent to the page, and no part of a
+        licence key may go there. An answer without the key is returned as
+        it came.
+
+        @type text: string
+        @param text: the JSON text the cloud service answered with
+        @rtype: string
+        @return: the JSON text with the key hidden
+        """
+
+        # Serializers escape symbols and not letters or digits, so the key
+        # is looked for by its longest run of those before anything is
+        # parsed.
+        run = max(re.findall("[a-z0-9]+", self.license_key.lower()),
+                  key=len, default="")
+        if (run == "" or not isinstance(text, str)
+                or run not in text.lower()):
+            return text
+        try:
+            answer = json.loads(text)
+        except ValueError:
+            return text
+
+        def hidden(value):
+            if isinstance(value, dict):
+                return {name: hidden(member)
+                        for name, member in value.items()}
+            if isinstance(value, list):
+                return [hidden(item) for item in value]
+            if isinstance(value, str):
+                return _hide(value, [self.license_key])
+            return value
+
+        safe = hidden(answer)
+        return text if safe == answer else json.dumps(safe)
 
     def _warn_response_warnings(self, json_response):
 
@@ -998,6 +1064,8 @@ class CloudRequestEngine(Engine):
                 raise
         finally:
             self._hidden.values = ()
+
+        result = self._hide_key_in_answer(result)
 
         # The report is made for the configured list alone, so a name added
         # to redeem changes nothing in it.
