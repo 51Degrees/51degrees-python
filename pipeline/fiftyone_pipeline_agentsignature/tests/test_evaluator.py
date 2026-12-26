@@ -785,6 +785,29 @@ def test_components_are_rebuilt_from_the_evidence(components, extra, outcome):
     assert result.reason == outcome
 
 
+@pytest.mark.parametrize("parameter", [
+    "sf", "bs", "tr", "sf=?0", 'bs="a"', "tr=?0"])
+@pytest.mark.parametrize("identifier,value", [
+    pytest.param('"@authority"', "example.com", id="authority"),
+    pytest.param('"@scheme"', "https", id="scheme"),
+    pytest.param('"@method"', "GET", id="method"),
+    pytest.param('"@path"', "/path/to/resource", id="path"),
+    pytest.param('"@query"', "?a=1", id="query"),
+    pytest.param('"@target-uri"', "https://example.com/path/to/resource?a=1",
+                 id="target URI"),
+    pytest.param('"host"', "example.com", id="header"),
+    pytest.param('"signature-agent";key="agent1"', '"' + AGENT_ORIGIN + '"',
+                 id="member of a header"),
+])
+def test_a_component_in_a_rewritten_form_cannot_be_rebuilt(
+        identifier, value, parameter):
+    # The signature is good over the value as it was sent.
+    signed = sign(extra_components=[(identifier + ";" + parameter, value)])
+    result = _evaluator().evaluate(signed.evidence(extra=REQUEST_LINE))
+    assert _outcome(result) == (
+        c.STATUS_UNVERIFIED, c.REASON_COMPONENT_UNAVAILABLE)
+
+
 def test_legal_spacing_in_the_headers_still_verifies():
     signed = sign(agent_header_parameters="; type=directory",
                   agent_signed_parameters=";type=directory")

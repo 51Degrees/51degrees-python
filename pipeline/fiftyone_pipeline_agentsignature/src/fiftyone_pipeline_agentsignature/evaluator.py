@@ -552,6 +552,10 @@ class _ComponentResolver:
     def resolve(self, name, component):
         if not name:
             return None
+        # The strict, byte sequence and trailer forms are not rebuilt, for a
+        # header, a member of one, or a derived component.
+        if any(component.has_parameter(p) for p in ("sf", "bs", "tr")):
+            return None
         if name.startswith("@"):
             return self._derived(name, component)
         # A component of a related request, which only a response signature
@@ -575,9 +579,6 @@ class _ComponentResolver:
             member = dictionary.get(label) if dictionary is not None \
                 else None
             return serialize(member) if member is not None else None
-        # The strict, byte sequence and trailer forms are not rebuilt.
-        if any(component.has_parameter(p) for p in ("sf", "bs", "tr")):
-            return None
         return header.strip()
 
     def _derived(self, name, component):
