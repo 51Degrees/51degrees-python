@@ -1235,6 +1235,48 @@ def test_a_fetch_whose_client_never_returns_is_logged_at_its_limit(caplog):
     assert lines() == ["WARNING"]
 
 
+def test_a_fetch_whose_client_raises_in_its_abort_is_logged_at_its_limit(
+        monkeypatch, caplog):
+    timer = ManualTimer()
+    http = StubHttpClient().add(AGENT_DIRECTORY_URL, Route(
+        directory_json(ED25519_TEST_KEY), trickle=True))
+    aborts, get = [], http.get
+
+    def raising(*args):
+        response = get(*args)
+        aborts.append(response.abort)
+
+        def abort():
+            raise RuntimeError("the client could not abort")
+
+        response.abort = abort
+        return response
+
+    monkeypatch.setattr(http, "get", raising)
+    cache = _cache(http, Clock(NOW_SECONDS), wait=0, timer=timer)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+
+    def lines():
+        return [record.levelname for record in caplog.records
+                if TIMED_OUT in record.getMessage()]
+
+    try:
+        cache.lookup(AGENT)
+        assert wait_until(lambda: http.bytes_pulled > 0)
+        try:
+            timer.advance(FETCH_TIMEOUT_SECONDS)
+        except RuntimeError:
+            # The timer that calls this drops what it raises.
+            pass
+        _join_reports()
+        assert lines() == ["WARNING"]
+        assert cache.lookup(AGENT)[1].failure_reason == TIMED_OUT
+    finally:
+        for abort in aborts:
+            abort()
+    assert wait_until(lambda: cache._runner._running == 0)
+
+
 def test_a_stop_ends_where_its_log_line_has_no_thread_and_raises(monkeypatch):
     timer = ManualTimer()
     route = Route(directory_json(ED25519_TEST_KEY), held=True)

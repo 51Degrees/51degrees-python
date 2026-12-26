@@ -1468,8 +1468,11 @@ class DirectoryCache:
             # agent card names.
             stalled = (attempt.address or url,
                        attempt.agent_type or agent_type)
-            attempt.stop()
-            self._report_stop(*stalled)
+            try:
+                attempt.stop()
+            finally:
+                # A client can raise when it is asked to abort.
+                self._report_stop(*stalled)
 
         def load():
             if slot is not None and not self._holds(slot):
