@@ -93,10 +93,14 @@ def no_resource_key(product, asks_for, several=False,
         f"Create a key at {CREATE_KEY_URL}.")
 
 
-def answered_without(thing, reason, product):
-    """What to fail with when the cloud answered without the thing asked
-    for. reason is the cloud's null reason, or None when it gave none."""
+def answered_without(thing, reason, product, names=RESOURCE_KEY_NAMES):
+    """What to fail with when the cloud answered the resource key set under
+    the names without the thing asked for. reason is the cloud's null
+    reason, or None when it gave none. The message names the variable that
+    holds the key, never the key."""
     return (
-        f"The cloud answered without {thing} "
+        f"The resource key in {' or '.join(names)} got an answer from the "
+        f"live 51Degrees cloud service without {thing} "
         f"({reason or 'no reason given'}), which is what a key that does "
-        f"not carry {product} gets.")
+        f"not carry {product} gets. To see the products a key carries, "
+        f"open {ACCESSIBLE_PROPERTIES_URL}.")
