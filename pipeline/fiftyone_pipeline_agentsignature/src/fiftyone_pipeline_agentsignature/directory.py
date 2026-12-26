@@ -103,6 +103,8 @@ NOT_REMEMBERED = float("-inf")
 QUEUE_FULL = "too many fetches were waiting for a thread"
 DROPPED = "the fetch was no longer wanted when a thread was free"
 SHORT_BODY = "the body was shorter than its declared length"
+# The thread that writes the line for a fetch stopped at its time limit.
+REPORT_THREAD_NAME = "agent-signature-report"
 # What a socket connecting without blocking answers while it connects.
 _CONNECTING = {errno.EINPROGRESS, errno.EWOULDBLOCK, errno.EALREADY,
                getattr(errno, "WSAEWOULDBLOCK", errno.EWOULDBLOCK)}
@@ -890,8 +892,8 @@ class DirectoryFetcher:
     def timed_out(self, url):
         """!
         The entry for a fetch the cache stopped at its time limit. The timer
-        asks for it, so it logs nothing, and report_timed_out logs from the
-        fetch's own thread.
+        asks for it, so it logs nothing, and report_timed_out logs from a
+        thread of its own.
         """
         return DirectoryEntry.failed(self._clock(), TIMED_OUT)
 
@@ -1464,7 +1466,12 @@ class DirectoryCache:
                 if future.done():
                     return
                 future.set_result(self._fetcher.timed_out(url))
+            # The address of the request that stalled, such as the JWKS an
+            # agent card names.
+            stalled = (attempt.address or url,
+                       attempt.agent_type or agent_type)
             attempt.stop()
+            self._report_stop(*stalled)
 
         def load():
             if slot is not None and not self._holds(slot):
@@ -1489,13 +1496,9 @@ class DirectoryCache:
                     self._clock(), str(exception))
             limit.cancel()
             # One warning, for whichever result was settled on under the
-            # lock, written here rather than on the timer's thread.
-            if not finish(result):
-                # The address of the request that stalled, such as the
-                # JWKS an agent card names.
-                self._fetcher.report_timed_out(
-                    attempt.address or url, attempt.agent_type or agent_type)
-            elif not result.success:
+            # lock. The stop writes its own, as a client that ignores the
+            # time limit may never come back here.
+            if finish(result) and not result.success:
                 self._fetcher.report_failure(
                     url, attempt.agent_type or agent_type, result)
 
@@ -1513,6 +1516,24 @@ class DirectoryCache:
             # not be had rather than a reason to fail the request.
             finish(DirectoryEntry.failed(self._clock(), str(exception)))
         return future
+
+    def _report_stop(self, url, agent_type):
+        # A thread of its own, as a logging handler can wait and the timer
+        # serves every other fetch.
+        def report():
+            try:
+                self._fetcher.report_timed_out(url, agent_type)
+            except Exception:  # noqa: B902
+                # The result is set, and what the handler raised has no
+                # request to go to.
+                pass
+
+        try:
+            threading.Thread(target=report, name=REPORT_THREAD_NAME,
+                             daemon=True).start()
+        except RuntimeError:
+            # No thread could be started, and the line is worth the wait.
+            report()
 
 
 def _after_fork(held):

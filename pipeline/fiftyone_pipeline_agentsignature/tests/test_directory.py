@@ -56,6 +56,7 @@ from fiftyone_pipeline_agentsignature.constants import (
     JSON_MEDIA_TYPE,
 )
 from fiftyone_pipeline_agentsignature.directory import (
+    REPORT_THREAD_NAME,
     TIMED_OUT,
     DirectoryCache,
     DirectoryFetcher,
@@ -746,6 +747,7 @@ def test_a_stop_after_an_agent_card_fails_is_warned_of_once(caplog):
     assert wait_until(lambda: cache.lookup(_cimd_agent())[1] is not None)
     assert cache.lookup(_cimd_agent())[1].failure_reason == TIMED_OUT
     assert wait_until(lambda: cache._runner._running == 0)
+    _join_reports()
     assert len(_warnings(caplog)) == 1
     assert TIMED_OUT in _warnings(caplog)[0]
 
@@ -776,6 +778,7 @@ def test_a_stalled_jwks_an_agent_card_names_is_warned_of_with_its_address(
     finally:
         stalled.release()
     assert wait_until(lambda: cache._runner._running == 0)
+    _join_reports()
     assert len(_warnings(caplog)) == 1
     assert "'%s'" % JWKS_URL in _warnings(caplog)[0]
     assert TIMED_OUT in _warnings(caplog)[0]
@@ -897,6 +900,20 @@ def test_inline_directory_is_read_without_a_fetch():
 # The cache.
 
 AGENT = parse_signature_agent('a="https://signature-agent.test"', False)[0]
+
+
+def _join_reports():
+    """Wait for each line that a stopped fetch is still writing."""
+    for thread in threading.enumerate():
+        if thread.name == REPORT_THREAD_NAME:
+            thread.join(HOLD_LIMIT_SECONDS)
+
+
+@pytest.fixture(autouse=True)
+def _reports_written():
+    # A line still being written when a test ends is not the next one's.
+    yield
+    _join_reports()
 
 
 def _cache(http, clock, wait=WAIT_SECONDS, size=10, concurrency=4,
@@ -1168,7 +1185,7 @@ def test_a_stopped_fetch_is_remembered_for_the_negative_lifetime():
     assert cache.fetch_count == 2
 
 
-def test_a_fetch_stopped_at_its_limit_is_logged_by_its_own_thread(caplog):
+def test_a_fetch_stopped_at_its_limit_is_not_logged_by_the_timer(caplog):
     # The timer's callbacks only signal, as a logging handler can wait.
     timer = ManualTimer()
     route = Route(directory_json(ED25519_TEST_KEY), held=True)
@@ -1191,6 +1208,63 @@ def test_a_fetch_stopped_at_its_limit_is_logged_by_its_own_thread(caplog):
                  if TIMED_OUT in record.getMessage()]
     assert len(timed_out) == 1
     assert timed_out[0].threadName != "advancing"
+
+
+def test_a_fetch_whose_client_never_returns_is_logged_at_its_limit(caplog):
+    timer = ManualTimer()
+    route = Route(directory_json(ED25519_TEST_KEY), held=True)
+    http = StubHttpClient().add(AGENT_DIRECTORY_URL, route)
+    cache = _cache(http, Clock(NOW_SECONDS), wait=0, timer=timer)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+
+    def lines():
+        return [record.levelname for record in caplog.records
+                if TIMED_OUT in record.getMessage()]
+
+    try:
+        cache.lookup(AGENT)
+        assert route.sent.wait(HOLD_LIMIT_SECONDS)
+        timer.advance(FETCH_TIMEOUT_SECONDS)
+        # The client still has the request, and the line is written.
+        assert wait_until(lambda: lines() == ["WARNING"])
+        assert http.running == 1
+    finally:
+        route.release()
+    # The fetch adds no line of its own when the client does return.
+    assert wait_until(lambda: cache._runner._running == 0)
+    _join_reports()
+    assert lines() == ["WARNING"]
+
+
+def test_a_stop_ends_where_its_log_line_has_no_thread_and_raises(monkeypatch):
+    timer = ManualTimer()
+    route = Route(directory_json(ED25519_TEST_KEY), held=True)
+    http = StubHttpClient().add(AGENT_DIRECTORY_URL, route)
+    cache = _cache(http, Clock(NOW_SECONDS), wait=0, timer=timer)
+    reported = []
+
+    def report(url, agent_type):
+        reported.append((url, agent_type))
+        raise RuntimeError("no log")
+
+    start = threading.Thread.start
+
+    def refuse(thread):
+        if thread.name == REPORT_THREAD_NAME:
+            raise RuntimeError("can't start new thread")
+        start(thread)
+
+    monkeypatch.setattr(cache._fetcher, "report_timed_out", report)
+    monkeypatch.setattr(directory.threading.Thread, "start", refuse)
+    try:
+        cache.lookup(AGENT)
+        assert route.sent.wait(HOLD_LIMIT_SECONDS)
+        timer.advance(FETCH_TIMEOUT_SECONDS)
+        assert reported == [(AGENT_DIRECTORY_URL, AGENT_TYPE_DIRECTORY)]
+        assert cache.lookup(AGENT)[1].failure_reason == TIMED_OUT
+    finally:
+        route.release()
+    assert wait_until(lambda: cache._runner._running == 0)
 
 
 class _ClientStoppedAtItsLimit:
@@ -1278,6 +1352,7 @@ def test_a_fetch_that_fails_at_its_limit_as_it_is_stopped_warns_once(
     cache.lookup(AGENT)
     assert wait_until(lambda: cache.lookup(AGENT)[1] is not None)
     assert wait_until(lambda: cache._runner._running == 0)
+    _join_reports()
     assert len([record for record in caplog.records
                 if TIMED_OUT in record.getMessage()]) == 1
 
