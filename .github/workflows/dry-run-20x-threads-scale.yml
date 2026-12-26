@@ -1,0 +1,160 @@
+# Temporary. Runs test_threads_give_more_lookups_than_one 20 times in a row
+# at rc, on the free-threaded Pythons where it failed. It compares speeds, so
+# it has to run on GitHub's own runner. It changes no product or test code. It
+# runs on a push to this branch, because a workflow_dispatch workflow has to
+# be on the default branch to be dispatched. Read the result, then delete the
+# branch. Nothing merges.
+#
+# The steps before the last are those of free-threaded-python.yml. A test that
+# skips isn't clean, so every run has to pass in both packages.
+
+name: Dry run 20x threads scale (temporary)
+
+on:
+  push:
+    branches: [ci/dry-run-20x-threads-scale]
+
+permissions:
+  contents: read
+
+env:
+  _51DEGREES_WARNINGS_AS_ERRORS: 'true'
+
+jobs:
+  threads-20x:
+    name: Threads scale 20x (Python ${{ matrix.python }})
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.13t', '3.14t']
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # The native source is the cxx submodule, and the data files are
+          # linked from its own data submodule.
+          submodules: recursive
+          # The package versions written below come from the release tags.
+          fetch-depth: 0
+
+      # ci/write-package-versions.ps1 works out the versions with common-ci's
+      # release plan.
+      - name: Checkout common-ci
+        uses: actions/checkout@v4
+        with:
+          repository: 51Degrees/common-ci
+          ref: main
+          path: .common-ci
+          persist-credentials: false
+
+      - name: Set up Python ${{ matrix.python }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Check the build is free-threaded
+        run: |
+          python -c "import sys, sysconfig; print(sys.version); assert sysconfig.get_config_var('Py_GIL_DISABLED') == 1, 'not a free-threaded build'; assert not sys._is_gil_enabled(), 'the GIL is on at start'"
+
+      - name: Install the packages the tests use
+        env:
+          _51DEGREES_COMMON_CI_DIR: ${{ github.workspace }}/.common-ci
+        run: |
+          # A pip install that fails stops the step here, rather than
+          # leaving the tests to fail on a missing module.
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install --upgrade pip
+          python -m pip install pytest flask flask-unittest json5 ruamel.yaml Cython setuptools
+          # A package installed from this checkout is 0.0.0 without the
+          # version.txt this writes, which is below the versions the packages
+          # here require of each other, so pip would refuse them.
+          ./ci/write-package-versions.ps1
+          # The pipeline packages come from this checkout, as the tests run
+          # with the pipeline code they are released with.
+          python -m pip install `
+            -e pipeline/fiftyone_pipeline_core `
+            -e pipeline/fiftyone_pipeline_engines `
+            -e pipeline/fiftyone_pipeline_engines_fiftyone `
+            -e pipeline/fiftyone_pipeline_cloudrequestengine `
+            -e device-detection/fiftyone_devicedetection_shared `
+            -e device-detection/fiftyone_devicedetection_cloud `
+            -e ip-intelligence/fiftyone_ipintelligence_shared
+          # These two require the on-premise package by name, which the
+          # tests read from its source folder instead.
+          python -m pip install --no-deps `
+            -e device-detection/fiftyone_devicedetection `
+            -e device-detection/fiftyone_devicedetection_examples
+
+      # The free files need no key. A file the shared copy lacks fails the
+      # step, and nothing downloads it here.
+      - name: Restore the free data files
+        uses: 51Degrees/common-ci/actions/fetch-assets@main
+        with:
+          assets: |
+            51Degrees-LiteV4.1.hash
+            20000 Evidence Records.yml
+            51Degrees-IPIV4AsnIpiV41.ipi
+            51Degrees-LiteIpiV41.ipi
+
+      # Copies, not links, so the Windows job needs no right to make links.
+      - name: Put the free data files where the tests look for them
+        run: |
+          $dd = 'cxx/data/device-detection'
+          $ipi = 'cxx/data/ip-intelligence'
+          New-Item -ItemType Directory -Force -Path $dd, $ipi, ip-intelligence/assets | Out-Null
+          Copy-Item -LiteralPath 'assets/51Degrees-LiteV4.1.hash' -Destination $dd
+          Copy-Item -LiteralPath 'assets/20000 Evidence Records.yml' -Destination $dd
+          Copy-Item -LiteralPath 'assets/51Degrees-IPIV4AsnIpiV41.ipi' -Destination $ipi
+          # The data repository saves the Lite IP Intelligence file as
+          # 51Degrees-LiteV41.ipi, and the tests also look for it under the
+          # name the assets give it.
+          Copy-Item -LiteralPath 'assets/51Degrees-LiteIpiV41.ipi' -Destination "$ipi/51Degrees-LiteV41.ipi"
+          Copy-Item -LiteralPath 'assets/51Degrees-LiteIpiV41.ipi' -Destination ip-intelligence/assets
+
+      - name: Build the native modules
+        run: |
+          if ($IsWindows) {
+            # A short temporary path, for the MSVC path length limit.
+            $env:TEMP = New-Item -ItemType Directory -Force -Path 'C:\tmp'
+            $env:TMP = $env:TEMP
+          }
+          foreach ($package in 'device-detection/fiftyone_devicedetection_onpremise', 'ip-intelligence/fiftyone_ipintelligence_onpremise') {
+            Push-Location $package
+            python setup.py build_clib build_ext --inplace
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            Pop-Location
+          }
+
+      - name: Run the test 20 times in a row
+        env:
+          RUNS: 20
+        run: |
+          $runs = [int]$env:RUNS
+          Write-Host "51degrees-python $(git rev-parse HEAD), $(python -VV), $([Environment]::ProcessorCount) processors"
+          $clean = $true
+          foreach ($package in 'device-detection/fiftyone_devicedetection_onpremise', 'ip-intelligence/fiftyone_ipintelligence_onpremise') {
+            Push-Location $package
+            $env:PYTHONPATH = Join-Path $PWD 'src'
+            $passed = 0
+            foreach ($run in 1..$runs) {
+              $output = @(python -m pytest -rs tests/test_threads_scale.py 2>&1 | ForEach-Object { "$_" })
+              $code = $LASTEXITCODE
+              # The only test in the file. A skip gives "1 skipped".
+              if ($code -ne 0 -or -not ($output -match '^=+ 1 passed in ')) {
+                Write-Host "::error::$package run $run of ${runs}: exit $code."
+                $output | Select-Object -Last 60 | ForEach-Object { Write-Host $_ }
+                $clean = $false
+                break
+              }
+              $passed++
+            }
+            Write-Host "PASSED $passed of $runs in a row: $package, Python ${{ matrix.python }}"
+            Pop-Location
+          }
+          if (-not $clean) { exit 1 }
