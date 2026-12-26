@@ -335,6 +335,10 @@ def test_member_that_is_not_https_or_directory_data_is_refused(header):
     ('sig1="data:text/plain,%7B%7D"', False),
     ('sig1="data:application/json,%7B%7D"', False),
     ('sig1="' + DATA_PREFIX + '%7B%7D"', True),
+    ('sig1="' + DATA_PREFIX[:-1] + ';charset=utf-8,%7B%7D"', True),
+    ('sig1="' + DATA_PREFIX[:-1] + 'x,%7B%7D"', False),
+    ('sig1="' + DATA_PREFIX[:-1] + 'x;base64,e30="', False),
+    ('sig1="' + DATA_PREFIX[:-1] + '.x;charset=utf-8,%7B%7D"', False),
 ])
 def test_data_member_must_state_the_directory_media_type(header, accepted):
     entries = parse_signature_agent(header, False)

@@ -222,8 +222,9 @@ def _decode_data_url(value):
     if is_base64:
         metadata = metadata[:-len(BASE64_SUFFIX)]
     # An empty media type means text/plain, which is not a key directory, so
-    # the directory media type has to be stated.
-    if not metadata.lower().startswith(DIRECTORY_MEDIA_TYPE):
+    # the directory media type has to be stated, on its own or with
+    # parameters after it.
+    if metadata.split(";", 1)[0].lower() != DIRECTORY_MEDIA_TYPE:
         return None
     if not is_base64:
         return unquote(payload).encode("utf-8")
