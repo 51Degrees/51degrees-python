@@ -288,8 +288,8 @@ class AgentSignatureEvaluator:
             configuration.concurrency,
             timer)
         # Each key id a shared secret was warned of for, as the warning
-        # writes it, and when the first of them was, in seconds since the
-        # epoch.
+        # writes it, and when the first of them was, in the timer's monotonic
+        # seconds, which setting the system clock does not move.
         self._warned_key_ids = set()
         self._warned_since = 0
         self._warned_lock = threading.Lock()
@@ -370,7 +370,7 @@ class AgentSignatureEvaluator:
 
     def _is_warned_of(self, key_id):
         # Whether this request is the one its key id is warned of for.
-        now = self._configuration.clock()
+        now = self._configuration.timer.monotonic()
         with self._warned_lock:
             if now - self._warned_since >= WARNINGS_RESET_MINUTES * 60:
                 self._warned_key_ids.clear()

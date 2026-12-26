@@ -230,8 +230,8 @@ def test_an_address_that_fails_again_is_warned_of_once(caplog):
 
 def test_the_addresses_warned_of_are_forgotten_after_an_hour(caplog):
     hour = 60 * 60
-    clock = Clock(NOW_SECONDS)
-    fetcher = _fetcher(StubHttpClient(), clock)
+    timer = ManualTimer()
+    fetcher = _fetcher(StubHttpClient(), timer=timer)
     caplog.set_level("DEBUG", logger=directory.LOGGER.name)
 
     def level_of(name):
@@ -242,18 +242,40 @@ def test_the_addresses_warned_of_are_forgotten_after_an_hour(caplog):
         return [record.levelname for record in caplog.records]
 
     assert all(level_of("a%d" % i) == ["WARNING"] for i in range(1000))
-    clock.now = NOW_SECONDS + hour - 1
+    timer.now = hour - 1
     assert level_of("a0") == ["DEBUG"]
     assert level_of("new") == ["DEBUG"]
-    clock.now = NOW_SECONDS + hour
+    timer.now = hour
     assert level_of("a0") == ["WARNING"]
     assert level_of("new") == ["WARNING"]
     assert level_of("a0") == ["DEBUG"]
     # The next hour runs from the first warning after the last one.
-    clock.now = NOW_SECONDS + 2 * hour - 1
+    timer.now = 2 * hour - 1
     assert level_of("new") == ["DEBUG"]
-    clock.now = NOW_SECONDS + 2 * hour
+    timer.now = 2 * hour
     assert level_of("new") == ["WARNING"]
+
+
+def test_the_system_clock_does_not_move_the_hour_of_the_addresses(caplog):
+    hour = 60 * 60
+    clock = Clock(NOW_SECONDS)
+    timer = ManualTimer()
+    fetcher = _fetcher(StubHttpClient(), clock, timer=timer)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+
+    def level():
+        caplog.clear()
+        assert not fetcher.fetch(
+            "https://agent.test/keys", AGENT_TYPE_DIRECTORY,
+            FETCH_TIMEOUT_SECONDS).success
+        return [record.levelname for record in caplog.records]
+
+    assert level() == ["WARNING"]
+    clock.now = NOW_SECONDS - 24 * hour
+    timer.now = hour - 1
+    assert level() == ["DEBUG"]
+    timer.now = hour
+    assert level() == ["WARNING"]
 
 
 @pytest.mark.parametrize("agent_type", [

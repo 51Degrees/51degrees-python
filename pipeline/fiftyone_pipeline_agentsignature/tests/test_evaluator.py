@@ -750,7 +750,8 @@ def test_the_key_ids_warned_of_are_forgotten_after_an_hour(caplog):
     http = StubHttpClient().add_directory(AGENT_DIRECTORY_URL, json.dumps(
         {"keys": [{"kty": "oct", "kid": key_id}
                   for key_id in key_ids + ["new"]]}))
-    evaluator = _evaluator(http)
+    timer = ManualTimer()
+    evaluator = _evaluator(http, timer=timer)
     clock = evaluator._configuration.clock
     caplog.set_level("DEBUG", logger=evaluator_module.LOGGER.name)
 
@@ -763,13 +764,19 @@ def test_the_key_ids_warned_of_are_forgotten_after_an_hour(caplog):
                 if "shared secret" in record.getMessage()]
 
     assert all(level_of(key_id) == ["WARNING"] for key_id in key_ids)
-    clock.now = NOW_SECONDS + hour - 1
+    timer.now = hour - 1
     assert level_of("k0") == ["DEBUG"]
     assert level_of("new") == ["DEBUG"]
-    clock.now = NOW_SECONDS + hour
+    timer.now = hour
     assert level_of("k0") == ["WARNING"]
     assert level_of("new") == ["WARNING"]
     assert level_of("k0") == ["DEBUG"]
+    # The system clock set back does not move the hour.
+    clock.now = NOW_SECONDS - 60
+    timer.now = 2 * hour - 1
+    assert level_of("k0") == ["DEBUG"]
+    timer.now = 2 * hour
+    assert level_of("k0") == ["WARNING"]
 
 
 def test_a_shared_secret_warning_has_its_key_id_escaped_and_cut(caplog):

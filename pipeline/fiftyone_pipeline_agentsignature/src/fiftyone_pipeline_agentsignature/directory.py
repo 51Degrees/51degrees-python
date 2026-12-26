@@ -831,7 +831,8 @@ class DirectoryFetcher:
         self._logger = logger
         self._timer = timer or SYSTEM_TIMER
         # Each address warned of, as the warning writes it, and when the
-        # first of them was, in seconds since the epoch.
+        # first of them was, in the timer's monotonic seconds, which setting
+        # the system clock does not move.
         self._warned = set()
         self._warned_since = 0
         self._warned_lock = threading.Lock()
@@ -1054,7 +1055,7 @@ class DirectoryFetcher:
 
     def _is_warned_of(self, address):
         # Whether this failure is the one its address is warned of for.
-        now = self._clock()
+        now = self._timer.monotonic()
         with self._warned_lock:
             if now - self._warned_since >= WARNINGS_RESET_MINUTES * 60:
                 self._warned.clear()
