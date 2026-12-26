@@ -34,6 +34,8 @@ import os
 import threading
 import time
 
+from .log import LOG_GUARD
+
 LOGGER = logging.getLogger(__name__)
 
 # A request that is waiting checks this often whether it has been abandoned.
@@ -150,12 +152,9 @@ class SystemTimer:
                 handle.run()
             except Exception:  # noqa: B902
                 # The thread serves every later callback, so one that fails
-                # is logged and the rest still run, even where the log's
-                # handler raises too.
-                try:
+                # is logged and the rest still run.
+                with LOG_GUARD:
                     LOGGER.exception("A timed callback failed.")
-                except Exception:  # noqa: B902
-                    pass
 
 
 SYSTEM_TIMER = SystemTimer()

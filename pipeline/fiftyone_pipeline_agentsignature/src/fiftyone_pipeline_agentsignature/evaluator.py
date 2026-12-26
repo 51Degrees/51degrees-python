@@ -39,6 +39,7 @@ from .directory import (
     DirectoryCache, DirectoryFetcher, UrllibHttpClient, WaitBudget,
     WARNINGS_RESET_MINUTES, _after_fork, _loggable)
 from .keys import MAX_UNIX_SECONDS, MIN_UNIX_SECONDS
+from .log import LOG_GUARD
 from .messages import Messages
 from .signature_agent import parse_signature_agent
 from .signature_base import (
@@ -361,12 +362,13 @@ class AgentSignatureEvaluator:
         logged = _loggable(key_id)
         log = self._logger.warning if self._is_warned_of(logged) \
             else self._logger.debug
-        log(
-            "A request was signed with the shared secret algorithm '%s' "
-            "using key id '%s'. The Web Bot Auth protocol forbids shared "
-            "secrets, so the signature was not verified. This points at a "
-            "misconfigured agent and is worth an operator's attention.",
-            algorithm, logged)
+        with LOG_GUARD:
+            log(
+                "A request was signed with the shared secret algorithm '%s' "
+                "using key id '%s'. The Web Bot Auth protocol forbids shared "
+                "secrets, so the signature was not verified. This points at a "
+                "misconfigured agent and is worth an operator's attention.",
+                algorithm, logged)
 
     def _is_warned_of(self, key_id):
         # Whether this request is the one its key id is warned of for.
@@ -501,11 +503,12 @@ class AgentSignatureEvaluator:
         started = timer.monotonic()
         pending, entry = self._cache.lookup(agent, stop_event, budget)
         if pending:
-            self._logger.debug(
-                "The key directory at '%s' had not been fetched after this "
-                "request waited %.0fms for it, so this request reports the "
-                "Timeout status.", _loggable(agent.key_url),
-                (timer.monotonic() - started) * 1000)
+            with LOG_GUARD:
+                self._logger.debug(
+                    "The key directory at '%s' had not been fetched after "
+                    "this request waited %.0fms for it, so this request "
+                    "reports the Timeout status.", _loggable(agent.key_url),
+                    (timer.monotonic() - started) * 1000)
             return outcome._fail(
                 c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING,
                 Messages.NO_VALUE_DETAIL_NOT_SENT)

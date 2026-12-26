@@ -57,6 +57,7 @@ from .constants import (
     TAG_DIRECTORY,
 )
 from .keys import AgentCard, KeyDirectory
+from .log import LOG_GUARD
 from .signature_agent import parse_absolute_url
 from .signature_base import build_authority, build_signature_base, trim
 from .signature_input import SignatureCandidate
@@ -1059,9 +1060,10 @@ class DirectoryFetcher:
             log = self._logger.warning \
                 if tried and self._is_warned_of(kind, address) \
                 else self._logger.debug
-            log("The key directory at '%s' could not be read because %s. "
-                "The request reports the Unverified status, which is not "
-                "evidence against the agent.", address, _loggable(reason))
+            with LOG_GUARD:
+                log("The key directory at '%s' could not be read because %s. "
+                    "The request reports the Unverified status, which is not "
+                    "evidence against the agent.", address, _loggable(reason))
         return DirectoryEntry.failed(self._clock(), reason, url, tried)
 
     def _is_warned_of(self, agent_type, address):
@@ -1294,18 +1296,14 @@ class _FetchRunner:
             try:
                 job()
             except Exception:  # noqa: B902
-                # A job that raises, such as through a logger that raises,
-                # is let go, and the thread carries on with the next rather
-                # than being lost. The job has set its result unless what
-                # raised came before it, in which case the timer's stop
-                # settles it where the timer had taken the time limit. A
+                # A job that raises is let go, and the thread carries on with
+                # the next rather than being lost. The job has set its result
+                # unless what raised came before it, in which case the timer's
+                # stop settles it where the timer had taken the time limit. A
                 # BaseException, such as SystemExit, is not caught, and ends
-                # the thread. The module's logger writes the trace, as the
-                # logger the fetcher was given may be what raised.
-                try:
+                # the thread.
+                with LOG_GUARD:
                     LOGGER.exception("A key directory fetch raised.")
-                except Exception:  # noqa: B902
-                    pass
             with self._lock:
                 if self._waiting:
                     job = self._waiting.popleft()
@@ -1520,20 +1518,13 @@ class DirectoryCache:
     def _report_stop(self, url, agent_type):
         # A thread of its own, as a logging handler can wait and the timer
         # serves every other fetch.
-        def report():
-            try:
-                self._fetcher.report_timed_out(url, agent_type)
-            except Exception:  # noqa: B902
-                # The result is set, and what the handler raised has no
-                # request to go to.
-                pass
-
         try:
-            threading.Thread(target=report, name=REPORT_THREAD_NAME,
+            threading.Thread(target=self._fetcher.report_timed_out,
+                             args=(url, agent_type), name=REPORT_THREAD_NAME,
                              daemon=True).start()
         except RuntimeError:
             # No thread could be started, and the line is worth the wait.
-            report()
+            self._fetcher.report_timed_out(url, agent_type)
 
 
 def _after_fork(held):

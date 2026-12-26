@@ -27,6 +27,7 @@ reason and values, and whether the request carries a Web Bot Auth signature.
 
 import base64
 import json
+import logging
 import re
 import threading
 from datetime import datetime, timezone
@@ -891,11 +892,10 @@ INLINE_AGENT = (
     '"')
 
 
-def _inline_request():
+def _inline_request(agent=INLINE_AGENT):
     signed = sign(agent=None, extra_components=[(
-        '"signature-agent";key="agent1"',
-        INLINE_AGENT[len("agent1="):])])
-    return signed.evidence(extra={"header.signature-agent": INLINE_AGENT})
+        '"signature-agent";key="agent1"', agent[len("agent1="):])])
+    return signed.evidence(extra={"header.signature-agent": agent})
 
 
 def test_inline_key_set_is_refused_by_default():
@@ -1250,3 +1250,79 @@ def test_parity_with_the_reference_element(parity_evaluators, case):
     evaluator = parity_evaluators(case.get("settings", {}))
     result = evaluator.evaluate(case["evidence"])
     assert _as_reference(result) == case["expected"]
+
+
+# A log handler that raises.
+
+@pytest.fixture
+def raising_handler():
+    """A handler of the element's log that raises for every line, and holds
+    the lines it was given."""
+    class Raising(logging.Handler):
+
+        lines = []
+
+        def emit(self, record):
+            self.lines.append((record.levelname, record.getMessage()))
+            raise RuntimeError("the handler failed")
+
+    logger = evaluator_module.LOGGER
+    handler, level = Raising(), logger.level
+    handler.lines = []
+    logger.addHandler(handler)
+    logger.setLevel("DEBUG")
+    yield handler
+    logger.removeHandler(handler)
+    logger.setLevel(level)
+
+
+def _evaluated(evaluator, evidence):
+    # What a handler raises fails the test here rather than as an error.
+    try:
+        return _outcome(evaluator.evaluate(evidence))
+    except RuntimeError as exception:
+        return str(exception)
+
+
+def test_a_shared_secret_keeps_its_answer_where_the_log_raises(
+        raising_handler):
+    evaluator = _evaluator(StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, json.dumps(
+            {"keys": [{"kty": "oct", "kid": "k1"}]})))
+    for level in ("WARNING", "DEBUG"):
+        assert _evaluated(evaluator, sign(
+            key_id="k1", algorithm=None).evidence()) == (
+                c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM)
+        assert [line[0] for line in raising_handler.lines] == [level]
+        assert "shared secret" in raising_handler.lines.pop()[1]
+
+
+def test_a_timeout_keeps_its_answer_where_the_log_raises(raising_handler):
+    http = StubHttpClient()
+    http.hold()
+    try:
+        assert _evaluated(
+            _evaluator(http, wait_budget_seconds=0), GOOD.evidence()) == (
+                c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING)
+        assert "had not been fetched" in raising_handler.lines[0][1]
+    finally:
+        http.release()
+
+
+def test_an_inline_directory_keeps_its_answer_where_the_log_raises(
+        raising_handler):
+    unreadable = INLINE_AGENT[:INLINE_AGENT.index(",") + 1] + 'e30="'
+    assert _evaluated(
+        _evaluator(allow_inline_directory=True),
+        _inline_request(unreadable)) == (
+            c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)
+    assert len(raising_handler.lines) == 1
+
+
+def test_a_fetch_with_no_place_keeps_its_answer_where_the_log_raises(
+        monkeypatch, raising_handler):
+    evaluator = _evaluator()
+    monkeypatch.setattr(evaluator._cache._runner, "submit", lambda job: False)
+    assert _evaluated(evaluator, GOOD.evidence()) == (
+        c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)
+    assert raising_handler.lines

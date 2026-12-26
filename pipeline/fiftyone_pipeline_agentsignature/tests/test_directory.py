@@ -801,10 +801,9 @@ def test_a_fetch_thread_carries_on_after_a_logger_that_raises(caplog):
         assert wait_until(lambda: cache.lookup(_agent(name))[1] is not None)
     assert http.requested == [_url("a"), _url("b")]
     assert wait_until(lambda: cache._runner._running == 0)
-    # Each job that raised leaves a trace in the module's log.
+    # What the logger raised never reached the thread, so there is no trace.
     assert [record.getMessage() for record in caplog.records
-            if record.levelname == "ERROR"] == [
-        "A key directory fetch raised."] * 2
+            if record.levelname == "ERROR"] == []
 
 
 def test_a_fetch_thread_carries_on_when_the_trace_cannot_be_logged(
@@ -1243,9 +1242,11 @@ def test_a_stop_ends_where_its_log_line_has_no_thread_and_raises(monkeypatch):
     cache = _cache(http, Clock(NOW_SECONDS), wait=0, timer=timer)
     reported = []
 
-    def report(url, agent_type):
-        reported.append((url, agent_type))
-        raise RuntimeError("no log")
+    class Logger(_RaisingLogger):
+
+        def warning(self, message, url, reason):
+            reported.append((url, reason))
+            super().warning()
 
     start = threading.Thread.start
 
@@ -1254,13 +1255,13 @@ def test_a_stop_ends_where_its_log_line_has_no_thread_and_raises(monkeypatch):
             raise RuntimeError("can't start new thread")
         start(thread)
 
-    monkeypatch.setattr(cache._fetcher, "report_timed_out", report)
+    monkeypatch.setattr(cache._fetcher, "_logger", Logger())
     monkeypatch.setattr(directory.threading.Thread, "start", refuse)
     try:
         cache.lookup(AGENT)
         assert route.sent.wait(HOLD_LIMIT_SECONDS)
         timer.advance(FETCH_TIMEOUT_SECONDS)
-        assert reported == [(AGENT_DIRECTORY_URL, AGENT_TYPE_DIRECTORY)]
+        assert reported == [(AGENT_DIRECTORY_URL, TIMED_OUT)]
         assert cache.lookup(AGENT)[1].failure_reason == TIMED_OUT
     finally:
         route.release()
