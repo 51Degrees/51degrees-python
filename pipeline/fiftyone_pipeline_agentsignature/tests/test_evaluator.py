@@ -1009,6 +1009,25 @@ def test_a_host_of_only_white_space_gives_no_authority(host):
         c.STATUS_UNVERIFIED, c.REASON_COMPONENT_UNAVAILABLE)
 
 
+@pytest.mark.parametrize("host,value", [
+    (":443", ""), (" :443", ""), (":", ":"), (":8443", ":8443"),
+    ("::1", "::1")])
+@pytest.mark.parametrize("target_uri", [False, True])
+def test_a_host_with_no_name_before_the_port_gives_no_authority(
+        host, value, target_uri):
+    # The signature is good over what is left of the host without its
+    # default port.
+    signed = sign(host=value, cover_authority=not target_uri,
+                  extra_components=[(
+                      '"@target-uri"',
+                      "https://" + value + "/path/to/resource?a=1")]
+                  if target_uri else ())
+    result = _evaluator().evaluate(
+        signed.evidence(host=host, extra=REQUEST_LINE))
+    assert _outcome(result) == (
+        c.STATUS_UNVERIFIED, c.REASON_COMPONENT_UNAVAILABLE)
+
+
 def test_legal_spacing_in_the_headers_still_verifies():
     signed = sign(agent_header_parameters="; type=directory",
                   agent_signed_parameters=";type=directory")

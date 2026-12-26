@@ -118,11 +118,13 @@ def build_authority(host, scheme):
     case without the default port of the scheme.
 
     @rtype: str
-    @return: The authority, or None when there is no host or it is only
-    white space
+    @return: The authority, or None when there is no host, it is only
+    white space, or it has no name before the port
     """
     authority = lower_ascii(trim(host)) if host else None
-    if not authority:
+    # RFC 9110 sections 4.2.1 and 4.2.2 make an address with an empty host
+    # invalid, so a host that starts with a colon gives no authority.
+    if not authority or authority.startswith(":"):
         return None
     default_port = DEFAULT_PORTS.get(scheme, DEFAULT_PORT)
     # An IPv6 host is in square brackets and may carry a port after the
