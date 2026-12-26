@@ -149,12 +149,20 @@ class SystemTimer:
                         break
                     self._condition.wait(delay)
             try:
-                handle.run()
-            except Exception:  # noqa: B902
-                # The thread serves every later callback, so one that fails
-                # is logged and the rest still run.
-                with LOG_GUARD:
-                    LOGGER.exception("A timed callback failed.")
+                self._run_one(handle)
+            except BaseException:  # noqa: B902
+                # Such as SystemExit, from the callback or from a log handler.
+                # The thread is the timer's own and serves every later
+                # callback, so it carries on.
+                pass
+
+    @staticmethod
+    def _run_one(handle):
+        try:
+            handle.run()
+        except Exception:  # noqa: B902
+            with LOG_GUARD:
+                LOGGER.exception("A timed callback failed.")
 
 
 SYSTEM_TIMER = SystemTimer()

@@ -58,12 +58,20 @@ def test_a_start_that_fails_is_tried_again(monkeypatch):
     assert ran.wait(HOLD_LIMIT_SECONDS)
 
 
-def test_a_callback_and_its_log_line_that_both_raise_stop_no_later_one(
-        monkeypatch):
-    def fail(*args):
-        raise RuntimeError("no log")
+@pytest.mark.parametrize("callback_raises,log_raises", [
+    (RuntimeError, RuntimeError),
+    (RuntimeError, SystemExit),
+    (SystemExit, RuntimeError),
+])
+def test_a_callback_and_its_log_line_stop_no_later_one_whatever_they_raise(
+        monkeypatch, callback_raises, log_raises):
+    def fail():
+        raise callback_raises("the callback failed")
 
-    monkeypatch.setattr(timer_module.LOGGER, "exception", fail)
+    def no_log(*args):
+        raise log_raises("no log")
+
+    monkeypatch.setattr(timer_module.LOGGER, "exception", no_log)
     timer = SystemTimer()
     timer.call_later(0, fail)
     ran = threading.Event()
