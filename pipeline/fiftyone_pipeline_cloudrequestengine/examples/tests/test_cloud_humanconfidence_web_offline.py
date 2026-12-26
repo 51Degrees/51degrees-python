@@ -355,7 +355,7 @@ def test_passive_answers_when_the_cloud_cannot_be_reached(cloud):
         "The stand-in service cannot be reached.")
     response = client_for().get("/passive")
 
-    assert response.status_code == 200
+    assert response.status_code == 503
     assert "cannot be reached" in response.get_json()["error"]
 
 
@@ -602,8 +602,16 @@ def test_a_cloud_that_cannot_be_reached_gives_medium(cloud):
     send(client)
     stub.instead[".json?"] = requests.exceptions.ConnectionError(
         "The stand-in service cannot be reached.")
-    answer, _ = send(client, sealed="another-sealed-value")
+    _, page_id = page_of(client)
+    response = client.post("/humanconfidence", data={
+        "humanconfidence": "another-sealed-value",
+        "humanconfidencepage": page_id})
+    answer = response.get_json()
 
+    # The level is still given, with the error that kept it from the one
+    # the browser tests earned.
+    assert response.status_code == 503
+    assert "cannot be reached" in answer["error"]
     assert answer["source"] is None
     assert answer["humanConfidence"] == "Medium"
 
@@ -625,6 +633,12 @@ READ_ANSWERS = [
      "The key does not carry this property."),
     ({"source": "Active"}, "no level"),
     ({"error": "HTTP 502"}, "no level"),
+    # A failed request to the cloud still gives the level, beside the error.
+    ({"source": None, "humanConfidence": "Medium",
+      "humanConfidenceNullReason": None,
+      "humanConfidenceSourceNullReason":
+          "No value: the request to the remote server failed or timed out.",
+      "error": "The cloud service could not be reached."}, "Medium"),
 ]
 
 
@@ -754,6 +768,7 @@ def test_no_part_of_the_licence_key_reaches_the_page_when_building_fails(
     parts = {key[i:i + 4] for i in range(len(key) - 3)}
     assert [part for part in parts if part in page] == []
     assert "not valid" not in page
+    assert response.status_code == 502
     # The details go to the server's log, still without the key.
     assert caplog.records
     assert [part for part in parts if part in caplog.text] == []
