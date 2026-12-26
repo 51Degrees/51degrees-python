@@ -251,6 +251,10 @@ DATA_PREFIX = "data:application/http-message-signatures-directory+json,"
     'sig1="' + DATA_PREFIX + '%7B%7D";type="jwks_uri"',
     'sig1="' + DATA_PREFIX + '%7B%7D";type="cimd"',
     'sig1="https://agent.example";type="other"',
+    # The default is only for a member with no type at all.
+    'sig1="https://agent.example";type=""',
+    'sig1="https://agent.example";type',
+    'sig1="https://agent.example";type=1',
     "sig1=agent",
     # A token is checked as a string is.
     "sig1=http://agent.example",

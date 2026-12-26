@@ -109,7 +109,11 @@ def _create(label, item):
         value = value.value
     if not isinstance(value, str):
         return None
-    agent_type = item.get_string_parameter("type") or AGENT_TYPE_DIRECTORY
+    # The default is for a member that states no type. One that is empty, or
+    # is not a string or a token, names none of the three.
+    agent_type = AGENT_TYPE_DIRECTORY
+    if item.has_parameter("type"):
+        agent_type = item.get_string_parameter("type")
     if agent_type not in AGENT_TYPES:
         return None
     parts = parse_absolute_url(value)
