@@ -104,7 +104,7 @@ underscores.
 | --- | --- | --- |
 | http_client | the default client | What fetches key directories. The default client follows no redirects, uses no proxy, whether the environment or the system names one, and connects only to an address that is globally reachable, checking every address a name resolves to. A client given here gets only the check of an address written in the URL, so it must check the addresses it resolves itself. |
 | cache_size | 1000 | The most key directories held. |
-| cache_lifetime_seconds | 86400 | How long a fetched directory is used. |
+| cache_lifetime_seconds | 86400 | How long a fetched directory is used. Past that, the keys held answer while a fresh copy is fetched, for at most one further lifetime, so for two in all. |
 | negative_cache_lifetime_seconds | 300 | How long a failed fetch is remembered. |
 | wait_budget_seconds | 0.35 | How long a request waits in all for its fetches, the key directory, the agent card and those of every signature it carries, counted from its first wait, before it reads Timeout. |
 | fetch_timeout_seconds | 5 | The time limit on one fetch, from when it starts to the last byte read. Time spent waiting for a free thread does not count. |

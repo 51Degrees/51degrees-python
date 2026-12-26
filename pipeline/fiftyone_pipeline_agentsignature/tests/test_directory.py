@@ -664,6 +664,27 @@ def test_a_fetch_thread_carries_on_after_a_logger_that_raises(caplog):
         "A key directory fetch raised."] * 2
 
 
+def test_a_fetch_thread_carries_on_when_the_trace_cannot_be_logged(
+        monkeypatch):
+    def raising(*args, **kwargs):
+        raise RuntimeError("the logger failed")
+
+    monkeypatch.setattr(directory.LOGGER, "exception", raising)
+    runner = directory._FetchRunner(1, 1)
+    held = threading.Event()
+    done = threading.Event()
+
+    def failing():
+        held.wait(HOLD_LIMIT_SECONDS)
+        raise RuntimeError("the job failed")
+
+    assert runner.submit(failing)
+    assert runner.submit(done.set)
+    held.set()
+    assert done.wait(HOLD_LIMIT_SECONDS)
+    assert wait_until(lambda: runner._running == 0)
+
+
 def test_a_fetch_the_cache_runs_that_fails_is_warned_once_with_why(caplog):
     http = StubHttpClient().add_directory(
         AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY), status=404)

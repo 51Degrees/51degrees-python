@@ -32,7 +32,7 @@ import threading
 from datetime import datetime, timezone
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
 from fiftyone_pipeline_agentsignature import (
     AgentSignatureConfiguration,
@@ -52,6 +52,7 @@ from .signing import (
     ED25519_THUMBPRINT,
     EXPIRES_SECONDS,
     NOW_SECONDS,
+    b64url_encode,
     corrupt,
     directory_json,
     merge,
@@ -620,6 +621,25 @@ def test_a_key_not_named_as_its_rfc_does_reads_signature_mismatch(change):
     assert _outcome(result) == (
         c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH)
     assert result.algorithm == "ed25519"
+
+
+@pytest.mark.parametrize("zeros,outcome", [
+    (0, (c.STATUS_VERIFIED, c.REASON_VERIFIED)),
+    (1, (c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH)),
+])
+def test_a_p_256_coordinate_over_32_bytes_reads_signature_mismatch(
+        zeros, outcome):
+    private = ec.generate_private_key(ec.SECP256R1())
+    numbers = private.public_key().public_numbers()
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, json.dumps({"keys": [{
+            "kty": "EC", "crv": "P-256", "kid": "ec",
+            "x": b64url_encode(
+                bytes(zeros) + numbers.x.to_bytes(32, "big")),
+            "y": b64url_encode(numbers.y.to_bytes(32, "big"))}]}))
+    result = _evaluator(http).evaluate(sign(
+        key=private, key_id="ec", algorithm="ecdsa-p256-sha256").evidence())
+    assert _outcome(result) == outcome
 
 
 def test_key_times_in_milliseconds_are_read_as_seconds():

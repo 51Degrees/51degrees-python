@@ -386,9 +386,11 @@ def test_an_ec_coordinate_of_the_wrong_length_does_not_verify(name):
     # A zero byte in front leaves the number the same, and not its length.
     source[name] = base64.urlsafe_b64encode(
         b"\x00" + whole).rstrip(b"=").decode("ascii")
+    key = JsonWebKey.parse(source)
+    assert key is not None
     assert not verify(
         vector["algorithm"],
-        JsonWebKey.parse(source),
+        key,
         vector["signature_base"].encode("ascii"),
         _signature(vector))
 
@@ -407,9 +409,11 @@ def test_a_key_type_or_curve_not_named_as_its_rfc_does_does_not_verify(
     vector = _vector(section)
     source = {name: value for name, value in dict(
         vector["key"], **change).items() if value is not None}
+    key = JsonWebKey.parse(source)
+    assert key is not None
     assert not verify(
         vector["algorithm"],
-        JsonWebKey.parse(source),
+        key,
         vector["signature_base"].encode("ascii"),
         _signature(vector))
 
@@ -418,9 +422,11 @@ def test_an_rsa_modulus_that_starts_with_a_zero_byte_does_not_verify():
     vector = _vector("B.2.1")
     source = dict(vector["key"], n=b64url_encode(
         b"\x00" + b64url_decode(vector["key"]["n"])))
+    key = JsonWebKey.parse(source)
+    assert key is not None
     assert not verify(
         vector["algorithm"],
-        JsonWebKey.parse(source),
+        key,
         vector["signature_base"].encode("ascii"),
         _signature(vector))
 

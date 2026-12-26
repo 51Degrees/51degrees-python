@@ -1222,8 +1222,10 @@ class _FetchRunner:
                 # is let go, and the thread carries on with the next rather
                 # than being lost. The job has set its result unless what
                 # raised came before it, in which case the timer's stop
-                # still settles it. A BaseException, such as SystemExit, is
-                # not caught, and ends the thread.
+                # settles it where the timer had taken the time limit. A
+                # BaseException, such as SystemExit, is not caught, and ends
+                # the thread. The module's logger writes the trace, as the
+                # logger the fetcher was given may be what raised.
                 try:
                     LOGGER.exception("A key directory fetch raised.")
                 except Exception:  # noqa: B902
@@ -1265,8 +1267,10 @@ class DirectoryCache:
     """!
     Holds the result of each fetch, keyed by the member type and the address,
     and ages the entries itself, so that a directory past its lifetime keeps
-    answering while a fresh copy is fetched. The least recently used entry
-    is dropped once the cache holds its size.
+    answering while a fresh copy is fetched. The keys held answer for at most
+    two lifetimes from when they were fetched, and a request after that waits
+    for the fresh copy. The least recently used entry is dropped once the
+    cache holds its size.
 
     A fetch has fetch_timeout_seconds from when it starts on a thread to the
     last byte of the body. Waiting for a free thread does not count, as
