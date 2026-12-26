@@ -39,7 +39,6 @@ from fiftyone_pipeline_agentsignature import (
     AgentSignatureEvaluator,
 )
 from fiftyone_pipeline_agentsignature import constants as c
-from fiftyone_pipeline_agentsignature import directory as directory_module
 from fiftyone_pipeline_agentsignature import evaluator as evaluator_module
 from fiftyone_pipeline_agentsignature.messages import Messages
 from fiftyone_pipeline_agentsignature.structured_field import (
@@ -676,7 +675,7 @@ def test_requests_naming_many_addresses_write_a_limited_number_of_warnings(
         caplog):
     limit = 1000
     over = 25
-    caplog.set_level("DEBUG", logger=directory_module.LOGGER.name)
+    caplog.set_level("DEBUG", logger=evaluator_module.LOGGER.name)
     evaluator = _evaluator(StubHttpClient())
     for i in range(limit + over):
         result = evaluator.evaluate(
