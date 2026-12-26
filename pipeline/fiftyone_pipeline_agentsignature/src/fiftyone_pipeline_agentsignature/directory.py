@@ -735,12 +735,14 @@ def is_refused_address(address):
     if any(address in network for network in _MULTICAST
            if network.version == address.version):
         return True
-    found = None
+    refused = False
+    longest_prefix = -1
     for network, reachable in _SPECIAL_PURPOSE:
         if network.version == address.version and address in network and \
-                (found is None or network.prefixlen > found[0].prefixlen):
-            found = (network, reachable)
-    if found is not None and not found[1]:
+                network.prefixlen > longest_prefix:
+            longest_prefix = network.prefixlen
+            refused = not reachable
+    if refused:
         return True
     if any(address in network for network in _ALSO_REFUSED
            if network.version == address.version):
