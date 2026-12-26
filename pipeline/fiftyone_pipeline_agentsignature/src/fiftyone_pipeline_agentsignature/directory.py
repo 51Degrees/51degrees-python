@@ -81,10 +81,11 @@ ADDRESS_REFUSED = "the address may not be fetched"
 MAX_LOGGED_CHARACTERS = 200
 # How long what was warned of is remembered, from the first of it.
 WARNINGS_RESET_MINUTES = 60
-# The most addresses a failed fetch is warned of before they are forgotten.
-# The sender of a request chooses the address, so past this, and for an
-# address already warned of, the failure is logged at debug level. So is one
-# whose fetch was not tried, which is not counted.
+# The most addresses a failed fetch is warned of before they are forgotten, an
+# address counting once for each kind of document fetched from it. The sender
+# of a request chooses the address, so past this, and for one already warned
+# of, the failure is logged at debug level. So is one whose fetch was not
+# tried, which is not counted.
 MAX_WARNED_ADDRESSES = 1000
 # How many fetches may wait for a free thread for each thread. When every
 # fetch ahead of it stalls, a fetch that far back waits several time
@@ -799,8 +800,10 @@ class FetchAttempt:
         self._responses = []
         self.stopped = False
         self.logs = logs
-        # The address of the request the fetch sent last.
+        # The address of the request the fetch sent last, and the kind of
+        # document asked for, as an agent type.
         self.address = None
+        self.agent_type = None
 
     def track(self, response):
         with self._lock:
@@ -830,9 +833,9 @@ class DirectoryFetcher:
         self._max_response_bytes = max_response_bytes
         self._logger = logger
         self._timer = timer or SYSTEM_TIMER
-        # Each address warned of, as the warning writes it, and when the
-        # first of them was, in the timer's monotonic seconds, which setting
-        # the system clock does not move.
+        # Each kind of document and address warned of, the address as the
+        # warning writes it, and when the first of them was, in the timer's
+        # monotonic seconds, which setting the system clock does not move.
         self._warned = set()
         self._warned_since = 0
         self._warned_lock = threading.Lock()
@@ -892,19 +895,20 @@ class DirectoryFetcher:
         """
         return DirectoryEntry.failed(self._clock(), TIMED_OUT)
 
-    def report_timed_out(self, url):
+    def report_timed_out(self, url, agent_type):
         """!
         Log that a fetch was stopped at its time limit.
         """
-        self._failed(url, TIMED_OUT)
+        self._failed(url, TIMED_OUT, agent_type=agent_type)
 
-    def report_failure(self, url, entry):
+    def report_failure(self, url, agent_type, entry):
         """!
         Log why a fetch the cache ran for url could not be had, giving the
         address that failed, which may be one the agent card at url names.
+        agent_type is the kind of document asked for at that address.
         """
         self._failed(entry.failure_url or url, entry.failure_reason,
-                     tried=entry.tried)
+                     tried=entry.tried, agent_type=agent_type)
 
     def read_inline(self, url, content):
         """!
@@ -926,7 +930,8 @@ class DirectoryFetcher:
         @return: The card and None, or None and why the card could not be
         read
         """
-        response = self._send(url, JSON_MEDIA_TYPE, deadline, attempt)
+        response = self._send(
+            url, AGENT_TYPE_CIMD, JSON_MEDIA_TYPE, deadline, attempt)
         try:
             if response.status != HTTP_OK:
                 return self._card_failed(
@@ -969,7 +974,8 @@ class DirectoryFetcher:
             card.jwks_uri, AGENT_TYPE_JWKS_URI, card, deadline, attempt)
 
     def _fetch_directory(self, url, agent_type, card, deadline, attempt):
-        response = self._send(url, DIRECTORY_MEDIA_TYPE, deadline, attempt)
+        response = self._send(
+            url, agent_type, DIRECTORY_MEDIA_TYPE, deadline, attempt)
         try:
             if response.status != HTTP_OK:
                 return self._failed(
@@ -1003,8 +1009,9 @@ class DirectoryFetcher:
         finally:
             response.close()
 
-    def _send(self, url, accept, deadline, attempt):
+    def _send(self, url, agent_type, accept, deadline, attempt):
         attempt.address = url
+        attempt.agent_type = agent_type
         headers = {"Accept": accept, "User-Agent": USER_AGENT}
         response = self._http.get(url, headers, self._remaining(deadline))
         attempt.track(response)
@@ -1040,31 +1047,35 @@ class DirectoryFetcher:
             raise ValueError(SHORT_BODY)
         return bytes(held)
 
-    def _failed(self, url, reason, attempt=None, tried=True):
+    def _failed(self, url, reason, attempt=None, tried=True,
+                agent_type=None):
         if attempt is None or (attempt.logs and not attempt.stopped):
             address = _loggable(url)
+            kind = agent_type if attempt is None else attempt.agent_type
             # A fetch that was not tried is no failure to warn of, and uses
             # up no address.
             log = self._logger.warning \
-                if tried and self._is_warned_of(address) \
+                if tried and self._is_warned_of(kind, address) \
                 else self._logger.debug
             log("The key directory at '%s' could not be read because %s. "
                 "The request reports the Unverified status, which is not "
                 "evidence against the agent.", address, _loggable(reason))
         return DirectoryEntry.failed(self._clock(), reason, url, tried)
 
-    def _is_warned_of(self, address):
-        # Whether this failure is the one its address is warned of for.
+    def _is_warned_of(self, agent_type, address):
+        # Whether this failure is the one its address and kind of document
+        # are warned of for.
+        key = (agent_type, address)
         now = self._timer.monotonic()
         with self._warned_lock:
             if now - self._warned_since >= WARNINGS_RESET_MINUTES * 60:
                 self._warned.clear()
-            if address in self._warned or \
+            if key in self._warned or \
                     len(self._warned) >= MAX_WARNED_ADDRESSES:
                 return False
             if not self._warned:
                 self._warned_since = now
-            self._warned.add(address)
+            self._warned.add(key)
             return True
 
     @staticmethod
@@ -1482,9 +1493,11 @@ class DirectoryCache:
             if not finish(result):
                 # The address of the request that stalled, such as the
                 # JWKS an agent card names.
-                self._fetcher.report_timed_out(attempt.address or url)
+                self._fetcher.report_timed_out(
+                    attempt.address or url, attempt.agent_type or agent_type)
             elif not result.success:
-                self._fetcher.report_failure(url, result)
+                self._fetcher.report_failure(
+                    url, attempt.agent_type or agent_type, result)
 
         try:
             if not self._runner.submit(load):
@@ -1494,7 +1507,7 @@ class DirectoryCache:
                 entry = DirectoryEntry.failed(
                     NOT_REMEMBERED, QUEUE_FULL, tried=False)
                 finish(entry)
-                self._fetcher.report_failure(url, entry)
+                self._fetcher.report_failure(url, agent_type, entry)
         except BaseException as exception:  # noqa: B902
             # No thread could be started, which is a directory that could
             # not be had rather than a reason to fail the request.

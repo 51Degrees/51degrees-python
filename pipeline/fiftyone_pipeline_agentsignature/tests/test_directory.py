@@ -1206,6 +1206,51 @@ class _ClientStoppedAtItsLimit:
         raise TimeoutError(TIMED_OUT)
 
 
+@pytest.mark.parametrize("stopped", [False, True])
+def test_an_address_is_warned_of_once_for_each_kind_of_document(
+        caplog, stopped):
+    # Fetched through the cache, which writes the line for a fetch that
+    # failed and for one stopped at its time limit.
+    timer = ManualTimer()
+    clock = Clock(NOW_SECONDS)
+    cache = _cache(_ClientStoppedAtItsLimit(timer) if stopped
+                   else StubHttpClient(), clock, timer=timer)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    kinds = (AGENT_TYPE_DIRECTORY, AGENT_TYPE_JWKS_URI, AGENT_TYPE_CIMD)
+    url = "https://agent.test/keys"
+
+    def look(kind):
+        before = len(caplog.records)
+        cache.lookup(SignatureAgentEntry("a", url, kind, url, None))
+        # The fetch's thread writes the line after it gives the result.
+        assert wait_until(lambda: len(caplog.records) == before + 1)
+
+    for _ in range(2):
+        for kind in kinds:
+            look(kind)
+        clock.now += NEGATIVE_LIFETIME_SECONDS + 1
+    assert [record.levelname for record in caplog.records] == \
+        ["WARNING"] * 3 + ["DEBUG"] * 3
+
+
+def test_the_keys_a_card_names_are_warned_of_as_a_jwks(caplog):
+    card_url = "https://agent.test/card"
+    keys_url = "https://agent.test/keys"
+    http = StubHttpClient().add_directory(card_url, json.dumps({
+        "client_id": card_url, "client_name": "Bot", "jwks_uri": keys_url}),
+        media_type=JSON_MEDIA_TYPE)
+    fetcher = _fetcher(http)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    for url, kind in ((card_url, AGENT_TYPE_CIMD),
+                      (keys_url, AGENT_TYPE_JWKS_URI),
+                      (keys_url, AGENT_TYPE_CIMD)):
+        assert not fetcher.fetch(url, kind, FETCH_TIMEOUT_SECONDS).success
+    assert all("'" + keys_url + "'" in record.getMessage()
+               for record in caplog.records)
+    assert [record.levelname for record in caplog.records] == [
+        "WARNING", "DEBUG", "WARNING"]
+
+
 def test_a_fetch_that_fails_at_its_limit_as_it_is_stopped_warns_once(
         monkeypatch, caplog):
     timer = ManualTimer()
