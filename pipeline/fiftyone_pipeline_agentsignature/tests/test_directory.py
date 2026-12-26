@@ -228,6 +228,34 @@ def test_an_address_that_fails_again_is_warned_of_once(caplog):
     assert len({record.getMessage() for record in caplog.records}) == 1
 
 
+def test_the_addresses_warned_of_are_forgotten_after_an_hour(caplog):
+    hour = 60 * 60
+    clock = Clock(NOW_SECONDS)
+    fetcher = _fetcher(StubHttpClient(), clock)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+
+    def level_of(name):
+        caplog.clear()
+        assert not fetcher.fetch(
+            "https://%s.test/keys" % name, AGENT_TYPE_DIRECTORY,
+            FETCH_TIMEOUT_SECONDS).success
+        return [record.levelname for record in caplog.records]
+
+    assert all(level_of("a%d" % i) == ["WARNING"] for i in range(1000))
+    clock.now = NOW_SECONDS + hour - 1
+    assert level_of("a0") == ["DEBUG"]
+    assert level_of("new") == ["DEBUG"]
+    clock.now = NOW_SECONDS + hour
+    assert level_of("a0") == ["WARNING"]
+    assert level_of("new") == ["WARNING"]
+    assert level_of("a0") == ["DEBUG"]
+    # The next hour runs from the first warning after the last one.
+    clock.now = NOW_SECONDS + 2 * hour - 1
+    assert level_of("new") == ["DEBUG"]
+    clock.now = NOW_SECONDS + 2 * hour
+    assert level_of("new") == ["WARNING"]
+
+
 @pytest.mark.parametrize("agent_type", [
     AGENT_TYPE_DIRECTORY, AGENT_TYPE_JWKS_URI, AGENT_TYPE_CIMD])
 @pytest.mark.parametrize("url", [
