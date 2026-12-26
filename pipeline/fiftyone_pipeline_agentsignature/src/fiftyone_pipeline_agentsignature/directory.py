@@ -1294,22 +1294,29 @@ class _FetchRunner:
     def _run(self, job):
         while job is not None:
             try:
-                job()
-            except Exception:  # noqa: B902
-                # A job that raises is let go, and the thread carries on with
-                # the next rather than being lost. The job has set its result
-                # unless what raised came before it, in which case the timer's
-                # stop settles it where the timer had taken the time limit. A
-                # BaseException, such as SystemExit, is not caught, and ends
-                # the thread.
-                with LOG_GUARD:
-                    LOGGER.exception("A key directory fetch raised.")
+                self._run_one(job)
+            except BaseException:  # noqa: B902
+                # Such as SystemExit, from the job or from a log handler. The
+                # thread is the runner's own, so it carries on with the next
+                # job, and its place is freed once none waits.
+                pass
             with self._lock:
                 if self._waiting:
                     job = self._waiting.popleft()
                 else:
                     job = None
                     self._running -= 1
+
+    @staticmethod
+    def _run_one(job):
+        try:
+            job()
+        except Exception:  # noqa: B902
+            # A job that raises is let go. It has set its result unless what
+            # raised came before it, in which case the timer's stop settles it
+            # where the timer had taken the time limit.
+            with LOG_GUARD:
+                LOGGER.exception("A key directory fetch raised.")
 
 
 class WaitBudget:

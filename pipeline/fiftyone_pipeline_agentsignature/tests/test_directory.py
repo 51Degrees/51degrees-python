@@ -806,10 +806,15 @@ def test_a_fetch_thread_carries_on_after_a_logger_that_raises(caplog):
             if record.levelname == "ERROR"] == []
 
 
-def test_a_fetch_thread_carries_on_when_the_trace_cannot_be_logged(
-        monkeypatch):
+@pytest.mark.parametrize("job_raises,log_raises", [
+    (RuntimeError, RuntimeError),
+    (RuntimeError, SystemExit),
+    (SystemExit, RuntimeError),
+])
+def test_a_fetch_thread_carries_on_whatever_its_job_and_the_log_raise(
+        monkeypatch, job_raises, log_raises):
     def raising(*args, **kwargs):
-        raise RuntimeError("the logger failed")
+        raise log_raises("the logger failed")
 
     monkeypatch.setattr(directory.LOGGER, "exception", raising)
     runner = directory._FetchRunner(1, 1)
@@ -818,7 +823,7 @@ def test_a_fetch_thread_carries_on_when_the_trace_cannot_be_logged(
 
     def failing():
         held.wait(HOLD_LIMIT_SECONDS)
-        raise RuntimeError("the job failed")
+        raise job_raises("the job failed")
 
     assert runner.submit(failing)
     assert runner.submit(done.set)
