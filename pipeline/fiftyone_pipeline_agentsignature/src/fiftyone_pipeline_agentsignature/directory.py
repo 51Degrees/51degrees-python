@@ -1151,6 +1151,10 @@ def verify_response_signature(url, headers, body, directory):
         if parts is not None else None
 
     def resolve(name, component):
+        # The strict, byte sequence and trailer forms are not rebuilt, for a
+        # header or a derived component.
+        if any(component.has_parameter(p) for p in ("sf", "bs", "tr")):
+            return None
         if name == "@authority":
             # The directory draft has the response signature cover the
             # authority of the request, written ';req'.

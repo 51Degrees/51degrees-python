@@ -371,16 +371,20 @@ def test_network_failure_is_a_failed_entry():
 
 def _signed_directory_route(body, tag="http-message-signatures-directory",
                             digest_body=None, drop_signature=False,
-                            tag_as_token=False, content_digest=None):
+                            tag_as_token=False, content_digest=None,
+                            authority_parameters="", digest_parameters=""):
     if content_digest is None:
         digest = base64.b64encode(hashlib.sha256(
             (digest_body or body).encode("utf-8")).digest()).decode()
         content_digest = "sha-256=:" + digest + ":"
-    params = ('("@authority";req "content-digest");created=1735689600'
+    authority_name = '"@authority";req' + authority_parameters
+    digest_name = '"content-digest"' + digest_parameters
+    params = ("(" + authority_name + " " + digest_name + ")"
+              ";created=1735689600"
               ';keyid="' + ED25519_THUMBPRINT + '";alg="ed25519"'
               ';tag=' + (tag if tag_as_token else '"' + tag + '"'))
-    base = ('"@authority";req: signature-agent.test\n'
-            '"content-digest": ' + content_digest + "\n"
+    base = (authority_name + ": signature-agent.test\n" +
+            digest_name + ": " + content_digest + "\n"
             '"@signature-params": ' + params)
     signature = base64.b64encode(
         sign_bytes(ED25519_TEST_KEY, base.encode("ascii"))).decode()
@@ -424,6 +428,19 @@ def test_directory_response_covering_a_value_not_ascii_is_refused():
     route.headers["Content-Digest"] = "\u00e9"
     http = StubHttpClient().add(AGENT_DIRECTORY_URL, route)
     entry = _fetch(http)
+    assert not entry.success
+    assert "could not be rebuilt" in entry.failure_reason
+
+
+@pytest.mark.parametrize("parameter", [";sf", ";bs", ";tr", ";sf=?0"])
+@pytest.mark.parametrize("component", [
+    "authority_parameters", "digest_parameters"])
+def test_directory_response_covering_a_rewritten_form_is_refused(
+        component, parameter):
+    # The signature is good over each value as it was sent.
+    route = _signed_directory_route(directory_json(ED25519_TEST_KEY),
+                                    **{component: parameter})
+    entry = _fetch(StubHttpClient().add(AGENT_DIRECTORY_URL, route))
     assert not entry.success
     assert "could not be rebuilt" in entry.failure_reason
 
