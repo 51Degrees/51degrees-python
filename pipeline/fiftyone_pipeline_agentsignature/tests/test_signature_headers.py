@@ -245,10 +245,10 @@ TYPES = ["", ";type=jwks_uri", ";type=cimd"]
 
 @pytest.mark.parametrize("member_type", TYPES)
 @pytest.mark.parametrize("host", [
-    "a", "a.b", "a.", "-a", "a-", "a-.b", "a.-b", "a_b", "_a", "a_",
+    "a", "a.b", "a.", "a-", "a-.b", "a_b", "a_",
     "xn--a", "A.B", "1", "1.2.3.4", "1.2.3.4.", "1.2.3.256", "123a",
-    "a" * 64, "[::1]", "[::ffff:1.2.3.4]", "a:", "a:0", "a:443", "a:0443",
-    "a:65535", "[::1]:443",
+    "a" * 63, ".".join(["a" * 63] * 5), "[::1]", "[::ffff:1.2.3.4]", "a:",
+    "a:0", "a:443", "a:0443", "a:65535", "[::1]:443",
 ])
 def test_a_host_of_labels_or_an_ipv6_address_is_read(host, member_type):
     entries = parse_signature_agent(
@@ -259,7 +259,9 @@ def test_a_host_of_labels_or_an_ipv6_address_is_read(host, member_type):
 
 @pytest.mark.parametrize("member_type", TYPES)
 @pytest.mark.parametrize("host", [
-    ".", "a..b", "a..", ".a", "*", "a*b", "a%67ent", "%61", "a%00b", "a%",
+    "-a", "_a", "a.-b", "a._b", "-a.parity.test", "a" * 64,
+    "a" * 64 + ".test", "a." + "b" * 64, ".", "a..b", "a..", ".a", "*",
+    "a*b", "a%67ent", "%61", "a%00b", "a%",
     "a+b", "a~b", "a!b", "a'b", "a(b)", "a,b", "a;b", "a=b", "a$b", "a&b",
     "a|b", "a^b", "a<b", "a>b", "a{b", "a}b", "a`b", "a b", "a\\\\b",
     "a\\\"b", "[::1", "[fe80::1%25eth0]", "[fe80::1%eth0]", "[v1.a]",
@@ -296,6 +298,8 @@ def test_an_address_rfc_3986_does_not_allow_is_refused(rest, member_type):
 @pytest.mark.parametrize("header", [
     '"https://a.test\\\\"',
     '"https://a..test"',
+    '"https://-a.parity.test"',
+    '"https://' + 'a' * 64 + '.test"',
     '"https://a<b.test"',
 ])
 def test_a_bare_quoted_address_is_checked_as_a_member_is(header):

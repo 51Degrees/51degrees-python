@@ -54,14 +54,17 @@ _ESCAPE = "%[0-9A-Fa-f]{2}"
 _USER_CHARACTER = r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:]|" + _ESCAPE + ")"
 _PATH_CHARACTER = r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/]|" + _ESCAPE + ")"
 _QUERY_CHARACTER = r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|" + _ESCAPE + ")"
-# A host is an IPv6 address in square brackets, or labels of letters,
-# digits, hyphens, and underscores with a single dot between them and
-# perhaps one at the end, which an IPv4 address is as well.
+# A label of a host name starts with a letter or a digit, goes on with
+# letters, digits, hyphens, and underscores, and holds no more than the 63
+# characters RFC 1035 section 2.3.4 allows.
+_LABEL = r"[A-Za-z0-9][A-Za-z0-9_\-]{0,62}"
+# A host is an IPv6 address in square brackets, or labels with a single dot
+# between them and perhaps one at the end, which an IPv4 address is as well.
 _URL = re.compile(
     r"[A-Za-z][A-Za-z0-9+\-.]*://"
     r"(?:" + _USER_CHARACTER + r"*@)?"
     r"(?:\[(?P<ipv6>[0-9A-Fa-f:.]+)\]"
-    r"|[A-Za-z0-9_\-]+(?:\.[A-Za-z0-9_\-]+)*\.?)"
+    r"|" + _LABEL + r"(?:\." + _LABEL + r")*\.?)"
     r"(?::[0-9]*)?"
     r"(?:/" + _PATH_CHARACTER + r"*)?"
     r"(?:\?" + _QUERY_CHARACTER + r"*)?"
@@ -171,9 +174,9 @@ def _create(label, item):
 def parse_absolute_url(value):
     """!
     Split an absolute URL, or give None when the text is not one. It must
-    name a host, which is an IPv6 address without a zone or a name of
-    letters, digits, hyphens, underscores, and dots, and it may hold only
-    what RFC 3986 allows. A 'data:' URL names no host, and may hold no white
+    name a host, which is an IPv6 address without a zone or a name whose
+    labels each start with a letter or a digit, and it may hold only what
+    RFC 3986 allows. A 'data:' URL names no host, and may hold no white
     space, control characters, or backslashes.
     """
     if any(character <= " " or character in "\\\x7f" for character in value):
