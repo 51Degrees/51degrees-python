@@ -794,8 +794,8 @@ class FetchAttempt:
     response being read, which wakes the fetch's thread to close it. A
     stopped fetch logs nothing more. A fetch the cache runs is made with
     logs False, so the fetcher logs no failure of its own, and the cache
-    writes the one warning, for the stop or for the fetch's failure,
-    whichever it settled on.
+    writes the one line, for the stop or for the fetch's failure, whichever
+    it settled on.
     """
 
     def __init__(self, logs=True):
@@ -1505,7 +1505,7 @@ class DirectoryCache:
                 result = DirectoryEntry.failed(
                     self._clock(), str(exception))
             limit.cancel()
-            # One warning, for whichever result was settled on under the
+            # One line, for whichever result was settled on under the
             # lock. The stop writes its own, as a client that ignores the
             # time limit may never come back here.
             if finish(result) and not result.success:
