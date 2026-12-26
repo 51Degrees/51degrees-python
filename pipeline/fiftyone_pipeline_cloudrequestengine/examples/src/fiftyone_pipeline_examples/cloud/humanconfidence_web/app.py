@@ -29,7 +29,8 @@
 # then open http://localhost:5151/
 #
 # Human Confidence says how likely it is that a person is looking at the
-# page. It comes in two ways, and this demo shows both.
+# page. The server can ask for it, or the page can, and this demo shows
+# both, then how the server reads the answer.
 #
 # 1. Asked by the server. This server asks the cloud itself, sending the
 #    visitor's request headers and IP address with the Resource Key. A
@@ -72,7 +73,9 @@
 #   segment, defaults to https://cloud.51degrees.com/api/v4/
 # - _51DEGREES_EXAMPLE_HTTP_PORTS, the port to listen on, defaults to 5151
 #
-# Required PyPI dependencies:
+# It runs from the examples package in this repository, installed as the
+# examples readme says, which brings these from PyPI:
+# - [fiftyone_pipeline_cloudrequestengine](https://pypi.org/project/fiftyone-pipeline-cloudrequestengine/)
 # - [flask](https://pypi.org/project/flask/)
 # - [requests](https://pypi.org/project/requests/)
 
