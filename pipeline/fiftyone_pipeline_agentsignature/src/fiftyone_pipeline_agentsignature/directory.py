@@ -1151,9 +1151,11 @@ def verify_response_signature(url, headers, body, directory):
         if parts is not None else None
 
     def resolve(name, component):
-        # The strict, byte sequence and trailer forms are not rebuilt, for a
-        # header or a derived component.
-        if any(component.has_parameter(p) for p in ("sf", "bs", "tr")):
+        # The strict, byte sequence and trailer forms, and a named member of
+        # a dictionary header, are not rebuilt here, for a header or a
+        # derived component.
+        if any(component.has_parameter(p)
+               for p in ("sf", "bs", "tr", "key")):
             return None
         if name == "@authority":
             # The directory draft has the response signature cover the

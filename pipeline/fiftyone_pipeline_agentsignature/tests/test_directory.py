@@ -432,10 +432,11 @@ def test_directory_response_covering_a_value_not_ascii_is_refused():
     assert "could not be rebuilt" in entry.failure_reason
 
 
-@pytest.mark.parametrize("parameter", [";sf", ";bs", ";tr", ";sf=?0"])
+@pytest.mark.parametrize("parameter", [
+    ";sf", ";bs", ";tr", ";sf=?0", ';key="sha-256"'])
 @pytest.mark.parametrize("component", [
     "authority_parameters", "digest_parameters"])
-def test_directory_response_covering_a_rewritten_form_is_refused(
+def test_directory_response_covering_a_form_not_rebuilt_is_refused(
         component, parameter):
     # The signature is good over each value as it was sent.
     route = _signed_directory_route(directory_json(ED25519_TEST_KEY),
