@@ -1004,6 +1004,27 @@ def test_only_the_first_three_tagged_signatures_are_checked():
         c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH)
 
 
+# The lines of a repeated header are joined with commas, so an empty line
+# leaves a comma with nothing beside it (RFC 9110 section 5.2). That is not a
+# dictionary (RFC 9651 section 4.2.2).
+
+@pytest.mark.parametrize("key", ["header.signature", "header.signature-input"])
+@pytest.mark.parametrize("joined", [
+    pytest.param(",{0},{1}", id="first"),
+    pytest.param("{0},,{1}", id="middle"),
+    pytest.param("{0},{1},", id="last")])
+def test_a_repeated_header_with_an_empty_line_is_malformed(key, joined):
+    signed = [sign(label=label).evidence() for label in ("sig1", "sig2")]
+    evidence = dict(signed[0])
+    for name in ("header.signature", "header.signature-input"):
+        evidence[name] = "{0},{1}".format(*(each[name] for each in signed))
+    assert _outcome(_evaluator().evaluate(evidence)) == (
+        c.STATUS_VERIFIED, c.REASON_VERIFIED)
+    evidence[key] = joined.format(*(each[key] for each in signed))
+    assert _outcome(_evaluator().evaluate(evidence)) == (
+        c.STATUS_INVALID, c.REASON_MALFORMED)
+
+
 # The request line and the components rebuilt from the evidence.
 
 REQUEST_LINE = {"server.request-method": "GET",

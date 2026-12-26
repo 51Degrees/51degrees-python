@@ -72,17 +72,48 @@ _FIELD_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9a-z-]+\Z")
 # 5.6.3.
 _OWS = " \t"
 
+# The scheme and authority of a request target in absolute form, RFC 9112
+# section 3.2.2. The group is the authority.
+_ABSOLUTE_FORM = re.compile(r"[a-z][a-z0-9+.-]*://([^/?#]*)", re.IGNORECASE)
+
+def _request_target(request):
+
+    # The authority, or None where the target is not in absolute form, and
+    # the rest of the request target as the server received it, or None for
+    # both when the server does not say what that was.
+    raw = request.environ.get("RAW_URI") or request.environ.get("REQUEST_URI")
+    if not raw:
+        return None, None
+    absolute = _ABSOLUTE_FORM.match(raw)
+    if absolute is None:
+        return None, raw
+    return absolute.group(1), raw[absolute.end():]
+
+def request_line_host(request):
+
+    """!
+    The host of the request line, with any port and without any user name,
+    or None when its target is not in absolute form. It is used rather than
+    the Host header, as RFC 9112 section 3.2.2 says.
+    """
+
+    authority, _ = _request_target(request)
+    return authority.rpartition("@")[2] or None if authority else None
+
 def request_line_path(request):
 
     """!
     The path of the request line as the server received it, when the server
-    says what that was, and otherwise the path Flask decoded.
+    says what that was, and otherwise the path Flask decoded. The path of a
+    target in absolute form is what comes after its authority, or / when
+    nothing does.
     """
 
-    raw = request.environ.get("RAW_URI") or request.environ.get("REQUEST_URI")
-    if raw:
-        return raw.split("?", 1)[0].split("#", 1)[0]
-    return request.path
+    authority, target = _request_target(request)
+    if target is None:
+        return request.path
+    path = target.split("?", 1)[0].split("#", 1)[0]
+    return path if path or authority is None else "/"
 
 def request_line_query(request):
 
@@ -93,11 +124,11 @@ def request_line_query(request):
     leaves undecoded.
     """
 
-    raw = request.environ.get("RAW_URI") or request.environ.get("REQUEST_URI")
-    if raw:
-        target = raw.split("#", 1)[0]
-        return target.split("?", 1)[1] if "?" in target else ""
-    return request.environ.get("QUERY_STRING", "")
+    _, target = _request_target(request)
+    if target is None:
+        return request.environ.get("QUERY_STRING", "")
+    target = target.split("#", 1)[0]
+    return target.split("?", 1)[1] if "?" in target else ""
 
 def webevidence(request):
 
@@ -117,6 +148,12 @@ def webevidence(request):
 
     for header in request.headers:
         webevidence["header." + header[0].lower()] = header[1]
+
+    # The host of a request target in absolute form replaces the Host header,
+    # whether or not the two are the same.
+    host = request_line_host(request)
+    if host is not None:
+        webevidence["header.host"] = host
 
     for cookieKey, cookieValue in request.cookies.items():
         webevidence["cookie." + cookieKey] = cookieValue
