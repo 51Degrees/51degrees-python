@@ -806,10 +806,34 @@ def test_a_fetch_thread_carries_on_after_a_logger_that_raises(caplog):
             if record.levelname == "ERROR"] == []
 
 
-def test_a_fetch_thread_carries_on_when_the_trace_cannot_be_logged(
+def test_a_fetch_with_no_place_is_logged_with_the_agents_lock_free(
         monkeypatch):
+    cache = _cache(StubHttpClient(), Clock(NOW_SECONDS))
+    held = []
+
+    class Logger:
+
+        @staticmethod
+        def debug(*args):
+            held.extend(slot._lock.locked() for slot in cache._slots.values())
+
+    monkeypatch.setattr(cache._fetcher, "_logger", Logger())
+    monkeypatch.setattr(cache._runner, "submit", lambda job: False)
+    assert cache.lookup(AGENT)[1].failure_reason ==         directory.QUEUE_FULL
+    # The first fetch and the one asked for again, as the failure is not
+    # remembered.
+    assert held == [False, False]
+
+
+@pytest.mark.parametrize("job_raises,log_raises", [
+    (RuntimeError, RuntimeError),
+    (RuntimeError, SystemExit),
+    (SystemExit, RuntimeError),
+])
+def test_a_fetch_thread_carries_on_whatever_its_job_and_the_log_raise(
+        monkeypatch, job_raises, log_raises):
     def raising(*args, **kwargs):
-        raise RuntimeError("the logger failed")
+        raise log_raises("the logger failed")
 
     monkeypatch.setattr(directory.LOGGER, "exception", raising)
     runner = directory._FetchRunner(1, 1)
@@ -818,7 +842,7 @@ def test_a_fetch_thread_carries_on_when_the_trace_cannot_be_logged(
 
     def failing():
         held.wait(HOLD_LIMIT_SECONDS)
-        raise RuntimeError("the job failed")
+        raise job_raises("the job failed")
 
     assert runner.submit(failing)
     assert runner.submit(done.set)
