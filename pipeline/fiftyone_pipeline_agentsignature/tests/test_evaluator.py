@@ -281,6 +281,21 @@ def test_a_base_over_the_limit_is_not_checked_and_counts(
     assert result.web_bot_auth is True
 
 
+def test_a_base_over_the_limit_says_the_signature_did_not_carry_a_value():
+    signed = sign(extra_components=[
+        ('"host";x=' + str(i), "example.com") for i in range(3000)])
+    result = _evaluator().evaluate(signed.evidence())
+    assert result.properties()[c.PROPERTY_NONCE] == (
+        False, "The signature did not carry this information")
+
+
+def test_a_repeated_component_says_the_headers_could_not_be_read():
+    signed = sign(extra_components=[('"@authority"', "example.com")])
+    result = _evaluator().evaluate(signed.evidence())
+    assert result.properties()[c.PROPERTY_NONCE] == (
+        False, "The signature headers could not be read")
+
+
 def test_a_forwarded_signature_counts_when_forwarded_evidence_is_trusted():
     evidence = {k.replace("header.", "query."): v
                 for k, v in GOOD.evidence().items()}

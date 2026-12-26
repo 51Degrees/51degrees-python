@@ -387,7 +387,7 @@ class AgentSignatureEvaluator:
         if has_repeated_identifier(candidate.covered_components):
             return outcome._fail(
                 c.STATUS_INVALID, c.REASON_MALFORMED,
-                Messages.NO_VALUE_DETAIL_REPEATED_COMPONENT)
+                Messages.NO_VALUE_DETAIL_MALFORMED)
         # A time outside the range a point in time can hold is not a time,
         # so the signature parameters cannot be read.
         for name, seconds in (("created", candidate.created),
@@ -438,7 +438,7 @@ class AgentSignatureEvaluator:
             if too_large:
                 return outcome._fail(
                     c.STATUS_UNVERIFIED, c.REASON_BASE_TOO_LARGE,
-                    Messages.NO_VALUE_DETAIL_BASE_TOO_LARGE)
+                    Messages.NO_VALUE_DETAIL_NOT_SENT)
             return outcome._fail(
                 c.STATUS_UNVERIFIED, c.REASON_COMPONENT_UNAVAILABLE,
                 Messages.NO_VALUE_DETAIL_NOT_SENT)

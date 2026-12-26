@@ -1249,13 +1249,13 @@
     "value": "ed25519"
    },
    "created": {
-    "noValue": "The signature listed one part of the request more than once, so it was not checked."
+    "noValue": "The signature headers could not be read"
    },
    "expires": {
-    "noValue": "The signature listed one part of the request more than once, so it was not checked."
+    "noValue": "The signature headers could not be read"
    },
    "nonce": {
-    "noValue": "The signature listed one part of the request more than once, so it was not checked."
+    "noValue": "The signature headers could not be read"
    },
    "purpose": {
     "noValue": "The signature was not verified so the directory was not read"
