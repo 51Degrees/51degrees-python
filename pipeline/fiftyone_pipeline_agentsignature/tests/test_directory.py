@@ -1292,8 +1292,11 @@ def test_no_more_fetches_run_at_once_than_the_concurrency():
     assert http.most_running == 2
     routes["b"].release()
     routes["c"].release()
-    assert wait_until(lambda: http.running == 0)
-    assert all(cache.lookup(_agent(name))[1].success for name in "abc")
+    # A result is recorded a little after the client has answered.
+    for name in "abc":
+        assert wait_until(
+            lambda: cache.lookup(_agent(name))[1] is not None)
+        assert cache.lookup(_agent(name))[1].success
 
 
 def test_a_fetch_waiting_for_a_thread_is_not_failed_by_the_wait():
