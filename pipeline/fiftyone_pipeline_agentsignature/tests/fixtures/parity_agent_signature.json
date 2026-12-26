@@ -1353,7 +1353,7 @@
     "value": 4889289600
    },
    "nonce": {
-    "noValue": "The signature covered more of the request than this element checks, so it was not checked."
+    "noValue": "The signature did not carry this information"
    },
    "purpose": {
     "noValue": "The signature was not verified so the directory was not read"

@@ -19,7 +19,7 @@ signatures, which the tests read the same way.
 
 parity_agent_signature.json holds requests for the agent signature element
 and the answer the .NET element in 51degrees-dotnet gives for each, at commit
-5e10bc6e2 of that repository, apart from the three cases named below, whose
+5e10bc6e2 of that repository, apart from the four cases named below, whose
 answers follow RFC 9421, the specification, and this package. The 13 cases whose ids start
 "agent-signature-" are the agent signature cases of the parity corpus in
 51degrees-rust, parity/corpus/evidence.json. The cases whose ids start
@@ -48,9 +48,10 @@ component cannot be rebuilt, which is Unverified with the reason
 ComponentUnavailable. The answers the Java and .NET elements give for it are
 being confirmed.
 
-One case, "extra-repeated-component", carries the message the specification's
-table of no-value messages gives for a signature that cannot be read, where
-the .NET element at that commit gave a message of its own.
+Two cases, "extra-repeated-component" and "extra-base-3000", carry the
+messages the specification's table of no-value messages gives for a signature
+that cannot be read and for information the signature did not carry, where the
+.NET element at that commit gave each a message of its own.
 
 To make the expected answers again, run a .NET program that builds a
 pipeline of two flow elements. The first adds element data under "device"
@@ -64,6 +65,6 @@ programs of 51degrees-rust do. Give each case's evidence to a new flow data,
 process it, and write the twelve agent signature values and IsCrawler in the
 form this file holds them, a value as {"value": ...} and a value missing as
 {"noValue": ...} with its message. Then put back the expected answers of
-"extra-token-tag", "extra-token-key-other-header", and
-"extra-repeated-component" as they are, since they do not follow the .NET
+"extra-token-tag", "extra-token-key-other-header",
+"extra-repeated-component", and "extra-base-3000" as they are, since they do not follow the .NET
 element's answer.
