@@ -819,8 +819,17 @@ class FetchAttempt:
         with self._lock:
             self.stopped = True
             responses, self._responses = self._responses, []
+        raised = None
         for response in responses:
-            response.abort()
+            try:
+                response.abort()
+            except BaseException as exception:  # noqa: B902
+                # The client's own abort can raise anything. The responses
+                # after it are still aborted, and the first is then raised.
+                if raised is None:
+                    raised = exception
+        if raised is not None:
+            raise raised
 
 
 class DirectoryFetcher:
