@@ -275,6 +275,17 @@ def test_a_key_with_a_time_that_overflows_is_read_without_that_time():
     assert result.key_id == ED25519_THUMBPRINT
 
 
+@pytest.mark.parametrize("depth, reason", [
+    (63, c.REASON_VERIFIED), (64, c.REASON_DIRECTORY_UNAVAILABLE)])
+def test_a_directory_is_read_to_64_levels(depth, reason):
+    # The object that holds the arrays is a level of its own.
+    body = '{"keys": [' + json.dumps(PUBLIC_KEY) + '], "x": ' + \
+        deep(depth) + "}"
+    http = StubHttpClient().add(AGENT_DIRECTORY_URL, Route(body))
+    result = evaluator({}, http).evaluate(sign().evidence())
+    assert result.reason == reason
+
+
 def test_a_directory_holding_half_a_surrogate_pair_is_not_read():
     http = StubHttpClient().add(
         AGENT_DIRECTORY_URL, Route(DIRECTORIES["kid-surrogate"]))

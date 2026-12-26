@@ -47,6 +47,10 @@ MAX_UNIX_SECONDS = 253402300799
 # read as a fraction, so a long one costs no more than a short one.
 MAX_WHOLE_NUMBER_DIGITS = 19
 
+# How many levels of objects and arrays a document may have, the outermost
+# one included.
+MAX_JSON_DEPTH = 64
+
 # The longest text from a key directory or an agent card that becomes a
 # property value, in characters.
 MAX_PROPERTY_TEXT_CHARACTERS = 256
@@ -89,7 +93,8 @@ def parse_json(text):
     """!
     Read JSON text, giving None when it is not JSON. NaN and Infinity are
     refused, as JSON does not have them, and so is text holding half of a
-    UTF-16 surrogate pair, which is not Unicode text.
+    UTF-16 surrogate pair, which is not Unicode text, and a document nested
+    more than MAX_JSON_DEPTH levels deep.
     """
     if not text:
         return None
@@ -98,14 +103,17 @@ def parse_json(text):
                           parse_int=_parse_whole_number)
     except (ValueError, RecursionError):
         return None
-    return root if _is_text_throughout(root) else None
+    return root if _can_be_used(root) else None
 
 
-def _is_text_throughout(root):
-    # Walked without recursion, as the document may nest deeply.
-    pending = [root]
+def _can_be_used(root):
+    # Walked without recursion, as the document may nest deeply. Each value is
+    # kept with the number of objects and arrays that hold it.
+    pending = [(root, 0)]
     while pending:
-        value = pending.pop()
+        value, depth = pending.pop()
+        if isinstance(value, (dict, list)) and depth >= MAX_JSON_DEPTH:
+            return False
         if isinstance(value, str):
             if not _is_unicode(value):
                 return False
@@ -113,9 +121,9 @@ def _is_text_throughout(root):
             for key, item in value.items():
                 if not _is_unicode(key):
                     return False
-                pending.append(item)
+                pending.append((item, depth + 1))
         elif isinstance(value, list):
-            pending.extend(value)
+            pending.extend((item, depth + 1) for item in value)
     return True
 
 

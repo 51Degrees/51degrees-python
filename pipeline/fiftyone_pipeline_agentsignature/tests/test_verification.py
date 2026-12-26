@@ -375,6 +375,24 @@ def test_a_signature_of_the_wrong_length_does_not_verify(signature):
     assert not verify("ecdsa-p256-sha256", ec, b"text", signature)
 
 
+@pytest.mark.parametrize("name", ["x", "y"])
+def test_an_ec_coordinate_of_the_wrong_length_does_not_verify(name):
+    vector = _vector("B.2.4")
+    source = json.loads(vector["key"]) if isinstance(
+        vector["key"], str) else dict(vector["key"])
+    text = source[name]
+    whole = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    assert len(whole) == 32
+    # A zero byte in front leaves the number the same, and not its length.
+    source[name] = base64.urlsafe_b64encode(
+        b"\x00" + whole).rstrip(b"=").decode("ascii")
+    assert not verify(
+        vector["algorithm"],
+        JsonWebKey.parse(source),
+        vector["signature_base"].encode("ascii"),
+        _signature(vector))
+
+
 def test_a_key_that_cannot_be_read_does_not_verify():
     key = JsonWebKey.parse({"kty": "OKP", "crv": "Ed25519", "x": "AAAA"})
     assert not verify("ed25519", key, b"text", bytes(64))

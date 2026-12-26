@@ -178,7 +178,10 @@ def _verify_rsa_pss(key, signature_base, signature):
 def _verify_ecdsa(key, signature_base, signature):
     x = base64url_decode(key.x)
     y = base64url_decode(key.y)
-    if x is None or y is None:
+    # RFC 7518 sections 6.2.1.2 and 6.2.1.3 make each coordinate of a P-256
+    # key exactly 32 bytes, so a key with any other length cannot be read.
+    if x is None or y is None or len(x) != P256_COORDINATE_BYTES or \
+            len(y) != P256_COORDINATE_BYTES:
         return False
     # RFC 9421 section 3.3.4 puts r and s side by side, each 32 bytes.
     if len(signature) != 2 * P256_COORDINATE_BYTES:
