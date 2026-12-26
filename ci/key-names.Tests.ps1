@@ -1,5 +1,6 @@
 # Tests that the CI scripts, the tox configurations and the cloud tests read
-# each key under its _51DEGREES_ name, and fill no name from another.
+# each key under its _51DEGREES_ name, and fill no name from another, apart
+# from the staging cloud below.
 #
 # common-ci exports every _51DEGREES_ secret and organization variable under
 # its own name before any of this repository's scripts run. The resource
@@ -20,6 +21,12 @@
 # marked staging, which check what the production cloud does not serve yet.
 # The Cloud 51Did workflow gives CLOUD_STAGING_ENDPOINT as
 # _51DEGREES_CLOUD_ENDPOINT, as its tests check what the staging cloud does.
+# Of the CI scripts, only ci/run-integration-tests.ps1 reads
+# CLOUD_STAGING_ENDPOINT. When it is set the script gives it to the cloud
+# tests as _51DEGREES_CLOUD_ENDPOINT, and puts that name back afterwards. The
+# tests keep _51DEGREES_RESOURCE_KEY_BESPOKE, and no CI script reads
+# RESOURCE_KEY_BESPOKE_STAGING, which lacks the hardware product the TAC and
+# native model lookups need.
 
 BeforeDiscovery {
     $script:DiscoveryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -34,7 +41,8 @@ BeforeAll {
         '_51DEGREES_RESOURCE_KEY', '_51DEGREES_RESOURCE_KEY_BESPOKE',
         '_51DEGREES_LICENSE_KEY', 'TEMP', 'GITHUB_ENV',
         'GITHUB_JOB', 'PYTEST_ADDOPTS', '_51DEGREES_IPI_PATH',
-        '_51DEGREES_DD_PATH')
+        '_51DEGREES_DD_PATH', '_51DEGREES_CLOUD_ENDPOINT',
+        'CLOUD_STAGING_ENDPOINT', 'RESOURCE_KEY_BESPOKE_STAGING')
 
     function New-TempFolder {
         $path = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
@@ -89,6 +97,26 @@ foreach ($asset in $Assets) { Set-Content -LiteralPath "assets/$asset" '' }
         $null = [IO.Directory]::CreateDirectory((Join-Path $repo 'cxx' 'data' 'device-detection'))
         $null = [IO.Directory]::CreateDirectory((Join-Path $repo 'cxx' 'data' 'ip-intelligence'))
         return Join-Path $repo $Product
+    }
+
+    # A copy of the root ci/run-integration-tests.ps1 in a repository of its
+    # own, with a dispatch.ps1 whose step writes the cloud names the product
+    # scripts would see to seen.json, then fails when $Fails is set.
+    function New-RootRepo([switch]$Fails) {
+        $repo = New-TempFolder
+        $ci = [IO.Directory]::CreateDirectory((Join-Path $repo 'ci')).FullName
+        Copy-Item (Join-Path $script:Root 'ci' 'run-integration-tests.ps1') $ci
+        $throw = $Fails ? "throw 'the step failed'" : ''
+        Set-Content (Join-Path $ci 'dispatch.ps1') @"
+function Invoke-ProductStep([string]`$Step, [string]`$RepoName, `$Options) {
+    @{
+        Endpoint = `$env:_51DEGREES_CLOUD_ENDPOINT
+        Resource = `$env:_51DEGREES_RESOURCE_KEY_BESPOKE
+    } | ConvertTo-Json | Set-Content (Join-Path `$RepoName 'seen.json')
+    $throw
+}
+"@
+        return $repo
     }
 
     # The run script of the step called $Step in the workflow file $Workflow,
@@ -259,6 +287,62 @@ Describe 'Keys under their _51DEGREES_ names' {
         }
     }
 
+    Describe 'The root run-integration-tests.ps1' {
+
+        BeforeEach {
+            $env:_51DEGREES_CLOUD_ENDPOINT = 'https://production.example.test/api/v4/'
+            $env:_51DEGREES_RESOURCE_KEY_BESPOKE = 'bespoke-resource-key'
+        }
+
+        AfterEach {
+            Remove-Item -Recurse -Force $script:RootRepo
+        }
+
+        It 'gives the cloud tests the staging cloud when CLOUD_STAGING_ENDPOINT is set, with the Bespoke key, and puts the endpoint back after' {
+            $script:RootRepo = New-RootRepo
+            $env:CLOUD_STAGING_ENDPOINT = 'https://staging.example.test/api/v4/'
+            $env:RESOURCE_KEY_BESPOKE_STAGING = 'staging-bespoke-key'
+            & (Join-Path $script:RootRepo 'ci' 'run-integration-tests.ps1') `
+                -RepoName $script:RootRepo | Out-Null
+
+            $seen = Get-Content -Raw (Join-Path $script:RootRepo 'seen.json') | ConvertFrom-Json
+            $seen.Endpoint | Should -Be 'https://staging.example.test/api/v4/'
+            $seen.Resource | Should -Be 'bespoke-resource-key'
+            $env:_51DEGREES_CLOUD_ENDPOINT | Should -Be 'https://production.example.test/api/v4/'
+            $env:_51DEGREES_RESOURCE_KEY_BESPOKE | Should -Be 'bespoke-resource-key'
+        }
+
+        It 'leaves the cloud names as they were, and says so, when CLOUD_STAGING_ENDPOINT is not set' {
+            $script:RootRepo = New-RootRepo
+            $env:RESOURCE_KEY_BESPOKE_STAGING = 'staging-bespoke-key'
+            $output = & (Join-Path $script:RootRepo 'ci' 'run-integration-tests.ps1') `
+                -RepoName $script:RootRepo *>&1 | Out-String
+
+            $seen = Get-Content -Raw (Join-Path $script:RootRepo 'seen.json') | ConvertFrom-Json
+            $seen.Endpoint | Should -Be 'https://production.example.test/api/v4/'
+            $seen.Resource | Should -Be 'bespoke-resource-key'
+            $output | Should -Match 'CLOUD_STAGING_ENDPOINT is not set'
+        }
+
+        It 'puts the endpoint back when the step fails' {
+            $script:RootRepo = New-RootRepo -Fails
+            $env:CLOUD_STAGING_ENDPOINT = 'https://staging.example.test/api/v4/'
+            { & (Join-Path $script:RootRepo 'ci' 'run-integration-tests.ps1') `
+                -RepoName $script:RootRepo } | Should -Throw '*the step failed*'
+
+            $env:_51DEGREES_CLOUD_ENDPOINT | Should -Be 'https://production.example.test/api/v4/'
+        }
+
+        It 'removes the endpoint after, when it was not set before' {
+            $script:RootRepo = New-RootRepo
+            $env:_51DEGREES_CLOUD_ENDPOINT = $null
+            $env:CLOUD_STAGING_ENDPOINT = 'https://staging.example.test/api/v4/'
+            & (Join-Path $script:RootRepo 'ci' 'run-integration-tests.ps1') `
+                -RepoName $script:RootRepo | Out-Null
+
+            $env:_51DEGREES_CLOUD_ENDPOINT | Should -BeNullOrEmpty
+        }
+    }
     Describe 'Each product''s fetch-assets.ps1' {
 
         BeforeEach {
@@ -382,6 +466,26 @@ Describe 'Keys under their _51DEGREES_ names' {
             $text = Get-Content -Raw $Full
             $text | Should -Not -Match '\$Keys\s*(\.|\[)'
             $text | Should -Not -Match 'fetch-assets\.ps1[^\r\n]*\s-(?!Assets\b)[A-Za-z]'
+        }
+
+        # So the cloud tests are the only step that calls the staging cloud,
+        # and none of them with the staging key, which lacks the hardware
+        # product.
+        It 'read CLOUD_STAGING_ENDPOINT in ci/run-integration-tests.ps1 alone, and RESOURCE_KEY_BESPOKE_STAGING in none' {
+            $scripts = @(Get-ChildItem $script:Root -Recurse -Filter *.ps1 |
+                Where-Object {
+                    $_.FullName -match '[\\/]ci[\\/]' -and
+                    $_.FullName -notmatch '[\\/](cxx|\.tox|\.venv|\.virtualenv)[\\/]' -and
+                    $_.Name -notlike '*.Tests.ps1'
+                })
+            function Get-Readers([string]$Name) {
+                @($scripts |
+                    Select-String -Pattern "(env:|EnvironmentVariable\(\s*['`"])$Name\b" |
+                    ForEach-Object { [IO.Path]::GetRelativePath($script:Root, $_.Path) -replace '\\', '/' } |
+                    Sort-Object -Unique)
+            }
+            Get-Readers 'CLOUD_STAGING_ENDPOINT' | Should -Be @('ci/run-integration-tests.ps1')
+            Get-Readers 'RESOURCE_KEY_BESPOKE_STAGING' | Should -BeNullOrEmpty
         }
     }
 
