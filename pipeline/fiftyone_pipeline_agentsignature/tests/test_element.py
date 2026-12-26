@@ -33,6 +33,7 @@ import threading
 from datetime import datetime
 
 import pytest
+from flask import Flask, request
 
 from fiftyone_pipeline_core.aspectproperty_value import AspectPropertyValue
 from fiftyone_pipeline_core.elementdata_dictionary import \
@@ -40,6 +41,7 @@ from fiftyone_pipeline_core.elementdata_dictionary import \
 from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.logger import Logger
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+from fiftyone_pipeline_core.web import webevidence
 
 from fiftyone_pipeline_agentsignature import (
     AgentSignatureConfiguration,
@@ -336,6 +338,83 @@ def test_a_verified_signature_gives_its_values():
     assert data.agentsignatureagent.value() == "https://signature-agent.test"
     assert data.agentsignaturenonce.value() == "a-nonce"
     assert isinstance(data.agentsignaturecreated.value(), datetime)
+
+
+# The request line of a web request.
+
+METHOD, PATH, QUERY = (
+    "server.request-method", "server.request-path", "server.request-query")
+SIGNED_LINE = [
+    ('"@method"', "GET"), ('"@path"', "/articles/r%C3%BCst"),
+    ('"@query"', "?a=1&b=%20"),
+    ('"@target-uri"',
+     "https://example.com/articles/r%C3%BCst?a=1&b=%20")]
+TARGET = "/articles/r%C3%BCst?a=1&b=%20"
+
+
+def web_evidence(signed, target=TARGET):
+    """The evidence webevidence takes from a Flask request that carries a
+    signature, whose server gives the target as it received it."""
+    with Flask(__name__).test_request_context(
+            target, base_url="https://example.com",
+            headers=[("Signature", signed.signature),
+                     ("Signature-Input", signed.signature_input),
+                     ("Signature-Agent", signed.signature_agent)],
+            environ_overrides={"RAW_URI": target}):
+        return webevidence(request)
+
+
+@pytest.mark.parametrize(
+    "component", [pytest.param(part, id=part[0].strip('"'))
+                  for part in SIGNED_LINE])
+def test_a_flask_request_has_its_request_line_checked(component):
+    signed = sign(extra_components=[component])
+    assert outcome(run(web_evidence(signed))) == ("Verified", "Verified")
+
+
+def test_a_flask_request_for_another_target_does_not_verify():
+    signed = sign(extra_components=SIGNED_LINE)
+    assert outcome(run(web_evidence(signed))) == ("Verified", "Verified")
+    for target in ("/articles/other?a=1&b=%20", "/articles/r%C3%BCst?a=2"):
+        assert outcome(run(web_evidence(signed, target))) == \
+            ("Invalid", "SignatureMismatch")
+
+
+def test_the_request_line_is_read_from_one_place():
+    signed = sign(extra_components=SIGNED_LINE)
+    evidence = web_evidence(signed)
+    whole = {METHOD: "GET", PATH: "/articles/r%C3%BCst",
+             QUERY: "a=1&b=%20"}
+
+    # The web request answers where the evidence lacks a part.
+    assert outcome(run(dict(evidence, **{PATH: "/other"}))) == \
+        ("Verified", "Verified")
+
+    # The evidence answers where it has all three.
+    other = web_evidence(signed, "/other")
+    assert outcome(run(dict(other, **whole))) == ("Verified", "Verified")
+
+    # Two places that each lack a part are not put together.
+    view = dict(evidence["server.http-request"])
+    del view[PATH]
+    assert outcome(run(dict(
+        evidence, **{"server.http-request": view,
+                     PATH: whole[PATH]}))) == \
+        ("Unverified", "ComponentUnavailable")
+
+
+@pytest.mark.parametrize("missing, expected", [
+    (("header.signature", "header.signature-input"),
+     ("Absent", "NoSignature")),
+    (("header.signature-agent",), ("Unverified", "NoAgent")),
+    (("header.host",), ("Unverified", "ComponentUnavailable")),
+])
+def test_no_header_is_read_from_the_web_request(missing, expected):
+    evidence = web_evidence(sign(extra_components=SIGNED_LINE[:1]))
+    for key in missing:
+        assert key in evidence["server.http-request"]
+        del evidence[key]
+    assert outcome(run(evidence)) == expected
 
 
 # Setting IsCrawler.

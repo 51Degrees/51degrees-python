@@ -44,7 +44,9 @@ that is an inner list tagged `web-bot-auth` whose label has a byte sequence in
 The evidence keys are `header.signature`, `header.signature-input` and
 `header.signature-agent`, with `header.host`, `header.protocol` and the
 request line under `server.request-method`, `server.request-path` and
-`server.request-query`. Their `query.` forms are read only when the
+`server.request-query`. In a pipeline, the request line comes from the web
+request that `webevidence` adds as `server.http-request` where the evidence
+does not have all three. Their `query.` forms are read only when the
 configuration trusts forwarded evidence.
 
 ## The flow element

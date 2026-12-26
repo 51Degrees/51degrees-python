@@ -42,6 +42,10 @@ from flask import has_request_context, make_response, request, session
 
 from .evidence import HTTP_REQUEST_KEY
 
+# The parts of the request line, which are on the web request alone.
+_REQUEST_LINE_KEYS = (
+    "server.request-method", "server.request-path", "server.request-query")
+
 # How long the browser alone may keep a client-side response to a request
 # whose processing recorded no errors, unless the caller gives another time.
 CLIENT_SIDE_MAX_AGE_SECONDS = 1800
@@ -196,7 +200,8 @@ def webevidence(request):
     # evidence and shares what it finds. A read-only view of the parts above
     # and the method, path and query string of the request line, keyed as
     # evidence is. It leaves out the Cookie header, which cookies already
-    # cover. Evidence keeps it from every other element.
+    # cover. Evidence sets it aside, and an element that accepts the parts of
+    # the request line can read them from it.
     view = {key: value for key, value in webevidence.items()
             if key not in ("header.cookie", "server.host-ip")}
     view["server.request-method"] = request.method
@@ -237,7 +242,8 @@ def javascript_response(
     the web integration specification sets.
 
     The ETag is a weak entity tag, W/"...", hashed from the evidence the
-    request supplied that the pipeline's elements accept. A GET or HEAD
+    request supplied that the pipeline's elements accept, the method, path
+    and query of its request line included. A GET or HEAD
     request whose If-None-Match header matches it, by the weak comparison of
     RFC 9110 section 13.1.2, gets a 304 without being processed, so a
     browser keeps a good copy while processing fails. A request by any other
@@ -352,11 +358,17 @@ def _opaque_tag(pipeline, evidence):
     # so a browser revalidating against another process, after a restart or
     # behind a load balancer, still matches.
     digest = hashlib.sha256()
-    for key in sorted(evidence):
+    # The parts of the request line are on the web request alone, so they are
+    # taken from there under their own keys.
+    web_request = evidence.get(HTTP_REQUEST_KEY) or {}
+    supplied = dict(evidence)
+    supplied.update((key, web_request[key]) for key in _REQUEST_LINE_KEYS
+                    if key in web_request)
+    for key in sorted(supplied):
         if _uses(pipeline, key):
             digest.update(key.encode("utf-8"))
             digest.update(b"\0")
-            digest.update(str(evidence[key]).encode("utf-8"))
+            digest.update(str(supplied[key]).encode("utf-8"))
             digest.update(b"\0")
     return digest.hexdigest()[:32]
 
