@@ -814,6 +814,19 @@ def test_stale_directory_is_refreshed_and_answered_from_the_copy_held():
     assert cache.lookup(AGENT)[1].success
 
 
+@pytest.mark.parametrize("lifetimes, held", [(1, True), (2, False)])
+def test_copy_held_answers_a_first_request_for_two_lifetimes(lifetimes, held):
+    clock = Clock(NOW_SECONDS)
+    http = _directory_http()
+    cache = _cache(http, clock)
+    first = cache.lookup(AGENT)[1]
+    # No request comes in between, so nothing has been refreshed.
+    clock.now += lifetimes * LIFETIME_SECONDS + 1
+    pending, entry = cache.lookup(AGENT)
+    assert not pending and entry.success
+    assert (entry is first) is held
+
+
 def test_refresh_that_fails_keeps_the_keys_already_held():
     clock = Clock(NOW_SECONDS)
     http = _directory_http()

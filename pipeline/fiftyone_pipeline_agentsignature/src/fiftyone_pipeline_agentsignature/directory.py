@@ -1476,11 +1476,9 @@ class _Slot:
         if cache._clock() - entry.fetched_at < limit:
             return self._answer(entry)
         self._refresh(future)
-        if entry.success:
-            # Answer from what is held while the fresh copy is fetched. The
-            # protocol draft says a directory that fails to resolve must not
-            # throw away a key already held.
-            return entry
+        # Answer from what is held while the fresh copy is fetched, for no more
+        # than one further lifetime. The protocol draft says a directory that
+        # fails to resolve must not throw away a key already held.
         known = self._last_success
         if self._still_usable(known):
             return known
