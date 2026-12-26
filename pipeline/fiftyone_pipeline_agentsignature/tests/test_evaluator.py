@@ -704,6 +704,35 @@ def test_directory_still_being_fetched_is_timeout_and_found_later():
     assert _outcome(result) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
 
 
+def test_the_address_of_a_directory_still_being_fetched_is_logged_escaped(
+        caplog):
+    # The address is escaped and cut as the fetch warnings write it.
+    address = "https://signature-agent.test/a'b"
+    long_address = "https://signature-agent.test/" + "a" * 300
+    http = StubHttpClient()
+    routes = [Route(directory_json(ED25519_TEST_KEY), held=True)
+              for _ in range(2)]
+    http.add(address, routes[0]).add(long_address, routes[1])
+    caplog.set_level("DEBUG", logger=evaluator_module.LOGGER.name)
+    evaluator = _evaluator(http, wait_budget_seconds=0)
+    try:
+        for url in (address, long_address):
+            result = evaluator.evaluate(sign(
+                agent=url, agent_header_parameters=";type=jwks_uri",
+                agent_signed_parameters=";type=jwks_uri").evidence())
+            assert _outcome(result) == (
+                c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING)
+        logged = [re.search("at '(.*?)' had not", record.getMessage())
+                  for record in caplog.records
+                  if "had not been fetched" in record.getMessage()]
+        assert [found.group(1) for found in logged] == [
+            "https://signature-agent.test/a\\x27b",
+            long_address[:200] + "..."]
+    finally:
+        for route in routes:
+            route.release()
+
+
 def test_abandoned_request_waits_for_no_fetch():
     http = _held_http()
     stop = threading.Event()

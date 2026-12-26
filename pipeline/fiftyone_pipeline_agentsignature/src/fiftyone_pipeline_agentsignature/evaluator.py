@@ -33,7 +33,8 @@ from datetime import datetime, timedelta, timezone
 
 from . import constants as c
 from .directory import (
-    DirectoryCache, DirectoryFetcher, UrllibHttpClient, WaitBudget)
+    DirectoryCache, DirectoryFetcher, UrllibHttpClient, WaitBudget,
+    _loggable)
 from .keys import MAX_UNIX_SECONDS, MIN_UNIX_SECONDS
 from .messages import Messages
 from .signature_agent import parse_signature_agent
@@ -452,7 +453,7 @@ class AgentSignatureEvaluator:
             self._logger.debug(
                 "The key directory at '%s' had not been fetched after this "
                 "request waited %.0fms for it, so this request reports the "
-                "Timeout status.", agent.key_url,
+                "Timeout status.", _loggable(agent.key_url),
                 (timer.monotonic() - started) * 1000)
             return outcome._fail(
                 c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING,
