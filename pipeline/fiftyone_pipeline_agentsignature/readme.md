@@ -169,20 +169,22 @@ The element writes to the Python loggers under
 | A key set carried in a `data:` URI could not be read | Debug |
 | A request read Timeout | Debug |
 | Stopping a fetch at its time limit raised an `Exception`, such as where your own HTTP client raises in its abort | Error, with the trace |
-| A fetch raised an `Exception` that is not read as a failure to fetch | Error, with the trace |
+| Something around a fetch raised an `Exception`, such as where your own `clock` raises | Error, with the trace |
 
 Each hour starts with the first warning in it. An address or a key id is cut
 to 200 characters, with `...` after them. A quote mark or a character that
 does not print is written as an escape, and a backslash as two. Where Device
 Detection comes after the element, the warning about it goes to the
 pipeline's logger. `AgentSignatureEvaluator` writes the lines about requests
-and fetches to the logger given as `logger`, where there is one.
+and fetches to the logger given as `logger`, where there is one, but for the
+two at the error level, which always go to the package's own loggers.
 
 An `Exception` that a logger or one of its handlers raises is dropped, so a
 line that cannot be written changes no request's answer. Anything else it
 raises on a request's own thread, such as `SystemExit`, reaches the caller.
 Whatever is raised on the element's own threads, the fetches and the timer
-carry on.
+carry on. Where stopping a fetch raises anything but an `Exception`, there is
+no error line.
 
 ## Example
 
