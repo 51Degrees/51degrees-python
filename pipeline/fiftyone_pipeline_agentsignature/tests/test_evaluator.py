@@ -671,6 +671,55 @@ def test_directory_that_cannot_be_had_is_directory_unavailable(status):
         c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)
 
 
+def _shared_secret_lines(caplog, key_ids, algorithm=None):
+    """The level and key id of each line logged, in order, where a request
+    names each of these and the directory holds a shared secret for it."""
+    http = StubHttpClient().add_directory(AGENT_DIRECTORY_URL, json.dumps(
+        {"keys": [{"kty": "oct", "kid": key_id}
+                  for key_id in dict.fromkeys(key_ids)]}))
+    evaluator = _evaluator(http)
+    caplog.set_level("DEBUG", logger=evaluator_module.LOGGER.name)
+    for key_id in key_ids:
+        written = key_id.replace("\\", "\\\\")
+        result = evaluator.evaluate(
+            sign(key_id=written, algorithm=algorithm).evidence())
+        assert _outcome(result) == (
+            c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM)
+    return [(record.levelname, re.search(
+        "using key id '(.*?)'", record.getMessage()).group(1))
+        for record in caplog.records
+        if "shared secret algorithm 'hmac-sha256'" in record.getMessage()]
+
+
+@pytest.mark.parametrize("algorithm", [None, "hmac-sha256"])
+def test_a_shared_secret_is_warned_of_once_for_each_key_id(
+        caplog, algorithm):
+    assert _shared_secret_lines(
+        caplog, ["one", "one", "two", "one"], algorithm) == [
+            ("WARNING", "one"), ("DEBUG", "one"),
+            ("WARNING", "two"), ("DEBUG", "one")]
+
+
+def test_another_algorithm_not_supported_gives_no_shared_secret_warning(
+        caplog):
+    assert _shared_secret_lines(caplog, ["one"], "rsa-v1_5-sha256") == []
+
+
+def test_requests_naming_many_key_ids_write_a_limited_number_of_warnings(
+        caplog):
+    key_ids = ["k%d" % i for i in range(1500)]
+    # The first is held still, so it is not warned of again.
+    assert _shared_secret_lines(caplog, key_ids + ["k0"]) == [
+        ("WARNING" if i < 1000 else "DEBUG", key_id)
+        for i, key_id in enumerate(key_ids + ["k0"])]
+
+
+def test_a_shared_secret_warning_has_its_key_id_escaped_and_cut(caplog):
+    assert _shared_secret_lines(caplog, ["k" * 300, "a\\b'c"]) == [
+        ("WARNING", "k" * 200 + "..."),
+        ("WARNING", "a\\\\b\\x27c")]
+
+
 def test_requests_naming_many_addresses_write_a_limited_number_of_warnings(
         caplog):
     limit = 1000

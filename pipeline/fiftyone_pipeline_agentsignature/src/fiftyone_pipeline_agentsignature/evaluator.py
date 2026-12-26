@@ -28,13 +28,16 @@ IsCrawler in Device Detection's.
 """
 
 import logging
+import os
+import threading
 import time
+import weakref
 from datetime import datetime, timedelta, timezone
 
 from . import constants as c
 from .directory import (
     DirectoryCache, DirectoryFetcher, UrllibHttpClient, WaitBudget,
-    _loggable)
+    _after_fork, _loggable)
 from .keys import MAX_UNIX_SECONDS, MIN_UNIX_SECONDS
 from .messages import Messages
 from .signature_agent import parse_signature_agent
@@ -69,6 +72,10 @@ REQUEST_LINE_KEYS = (
     c.EVIDENCE_REQUEST_PATH_KEY,
     c.EVIDENCE_REQUEST_QUERY_KEY,
 )
+# The most key ids a shared secret is warned of for the life of an element.
+# Past this, and for a key id already warned of, the same line is logged at
+# debug level.
+MAX_WARNED_KEY_IDS = 1000
 # The components that tie a signature to the request it arrived on.
 BINDING_COMPONENTS = ("@authority", "@target-uri")
 
@@ -280,6 +287,18 @@ class AgentSignatureEvaluator:
             configuration.fetch_timeout_seconds,
             configuration.concurrency,
             timer)
+        # Each key id a shared secret was warned of for, as the warning
+        # writes it.
+        self._warned_key_ids = set()
+        self._warned_lock = threading.Lock()
+        if hasattr(os, "register_at_fork"):
+            # Held weakly, so the handler keeps no evaluator alive.
+            held = weakref.ref(self)
+            os.register_at_fork(after_in_child=lambda: _after_fork(held))
+
+    def _after_fork(self):
+        # A thread of the parent may have held the lock.
+        self._warned_lock = threading.Lock()
 
     def evaluate(self, evidence, stop_event=None):
         """!
@@ -329,7 +348,32 @@ class AgentSignatureEvaluator:
         result = self._evaluate_signatures(
             get, source, signature_input, signature, outcome, stop_event)
         result.web_bot_auth = web_bot_auth
+        if result.reason == c.REASON_UNSUPPORTED_ALGORITHM and \
+                result.algorithm == c.ALGORITHM_HMAC_SHA256:
+            self._report_shared_secret(result.algorithm, result.key_id)
         return result
+
+    def _report_shared_secret(self, algorithm, key_id):
+        # The protocol forbids shared secrets, so a signature made with one
+        # points at a misconfigured agent.
+        logged = _loggable(key_id)
+        log = self._logger.warning if self._is_warned_of(logged) \
+            else self._logger.debug
+        log(
+            "A request was signed with the shared secret algorithm '%s' "
+            "using key id '%s'. The Web Bot Auth protocol forbids shared "
+            "secrets, so the signature was not verified. This points at a "
+            "misconfigured agent and is worth an operator's attention.",
+            algorithm, logged)
+
+    def _is_warned_of(self, key_id):
+        # Whether this request is the one its key id is warned of for.
+        with self._warned_lock:
+            if key_id in self._warned_key_ids or \
+                    len(self._warned_key_ids) >= MAX_WARNED_KEY_IDS:
+                return False
+            self._warned_key_ids.add(key_id)
+            return True
 
     def _evaluate_signatures(self, get, source, signature_input, signature,
                              outcome, stop_event):
