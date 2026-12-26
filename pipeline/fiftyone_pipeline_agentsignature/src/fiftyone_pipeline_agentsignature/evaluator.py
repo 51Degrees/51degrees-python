@@ -28,19 +28,26 @@ IsCrawler in Device Detection's.
 """
 
 import logging
+import os
+import threading
 import time
+import weakref
 from datetime import datetime, timedelta, timezone
 
 from . import constants as c
 from .directory import (
-    DirectoryCache, DirectoryFetcher, UrllibHttpClient, WaitBudget)
+    DirectoryCache, DirectoryFetcher, UrllibHttpClient, WaitBudget,
+    WARNINGS_RESET_MINUTES, _after_fork, _loggable)
 from .keys import MAX_UNIX_SECONDS, MIN_UNIX_SECONDS
+from .log import LOG_GUARD
 from .messages import Messages
 from .signature_agent import parse_signature_agent
 from .signature_base import (
     build_authority,
     build_signature_base,
     has_repeated_identifier,
+    lower_ascii,
+    trim,
 )
 from .signature_input import build_candidates, carries_web_bot_auth
 from .structured_field import parse_dictionary, serialize
@@ -66,6 +73,10 @@ REQUEST_LINE_KEYS = (
     c.EVIDENCE_REQUEST_PATH_KEY,
     c.EVIDENCE_REQUEST_QUERY_KEY,
 )
+# The most key ids a shared secret is warned of before they are forgotten.
+# Past this, and for a key id already warned of, the same line is logged at
+# debug level.
+MAX_WARNED_KEY_IDS = 1000
 # The components that tie a signature to the request it arrived on.
 BINDING_COMPONENTS = ("@authority", "@target-uri")
 
@@ -109,8 +120,8 @@ class AgentSignatureConfiguration:
     @param clock: Gives the time in seconds since the epoch
     @param timer: What waits and stops fetches by the time, a SystemTimer
     unless another is given
-    @raise ValueError: when a period is negative or longer than a year, or a
-    size or the concurrency is below one
+    @raise ValueError: when a period is not a number, is negative, or is
+    longer than a year, or a size or the concurrency is below one
     """
 
     def __init__(self,
@@ -166,10 +177,13 @@ class AgentSignatureConfiguration:
 
 
 def _period(value, name):
-    if value < 0 or value > c.MAXIMUM_PERIOD_SECONDS:
+    # Text cannot be compared with a number, and no comparison holds for NaN.
+    if isinstance(value, str) or \
+            not 0 <= value <= c.MAXIMUM_PERIOD_SECONDS:
         raise ValueError(
-            "The period " + name + " must not be negative and must not be "
-            "longer than " + str(c.MAXIMUM_PERIOD_SECONDS) + " seconds.")
+            "The period " + name + " must be a number of seconds that is not "
+            "negative and not more than " + str(c.MAXIMUM_PERIOD_SECONDS) +
+            ".")
     return value
 
 
@@ -274,6 +288,20 @@ class AgentSignatureEvaluator:
             configuration.fetch_timeout_seconds,
             configuration.concurrency,
             timer)
+        # Each key id a shared secret was warned of for, as the warning
+        # writes it, and when the first of them was, in the timer's monotonic
+        # seconds, which setting the system clock does not move.
+        self._warned_key_ids = set()
+        self._warned_since = 0
+        self._warned_lock = threading.Lock()
+        if hasattr(os, "register_at_fork"):
+            # Held weakly, so the handler keeps no evaluator alive.
+            held = weakref.ref(self)
+            os.register_at_fork(after_in_child=lambda: _after_fork(held))
+
+    def _after_fork(self):
+        # A thread of the parent may have held the lock.
+        self._warned_lock = threading.Lock()
 
     def evaluate(self, evidence, stop_event=None):
         """!
@@ -323,7 +351,38 @@ class AgentSignatureEvaluator:
         result = self._evaluate_signatures(
             get, source, signature_input, signature, outcome, stop_event)
         result.web_bot_auth = web_bot_auth
+        if result.reason == c.REASON_UNSUPPORTED_ALGORITHM and \
+                result.algorithm == c.ALGORITHM_HMAC_SHA256:
+            self._report_shared_secret(result.algorithm, result.key_id)
         return result
+
+    def _report_shared_secret(self, algorithm, key_id):
+        # The protocol forbids shared secrets, so a signature made with one
+        # points at a misconfigured agent.
+        logged = _loggable(key_id)
+        log = self._logger.warning if self._is_warned_of(logged) \
+            else self._logger.debug
+        with LOG_GUARD:
+            log(
+                "A request was signed with the shared secret algorithm '%s' "
+                "using key id '%s'. The Web Bot Auth protocol forbids shared "
+                "secrets, so the signature was not verified. This points at a "
+                "misconfigured agent and is worth an operator's attention.",
+                algorithm, logged)
+
+    def _is_warned_of(self, key_id):
+        # Whether this request is the one its key id is warned of for.
+        now = self._configuration.timer.monotonic()
+        with self._warned_lock:
+            if now - self._warned_since >= WARNINGS_RESET_MINUTES * 60:
+                self._warned_key_ids.clear()
+            if key_id in self._warned_key_ids or \
+                    len(self._warned_key_ids) >= MAX_WARNED_KEY_IDS:
+                return False
+            if not self._warned_key_ids:
+                self._warned_since = now
+            self._warned_key_ids.add(key_id)
+            return True
 
     def _evaluate_signatures(self, get, source, signature_input, signature,
                              outcome, stop_event):
@@ -385,7 +444,7 @@ class AgentSignatureEvaluator:
         if has_repeated_identifier(candidate.covered_components):
             return outcome._fail(
                 c.STATUS_INVALID, c.REASON_MALFORMED,
-                Messages.NO_VALUE_DETAIL_REPEATED_COMPONENT)
+                Messages.NO_VALUE_DETAIL_MALFORMED)
         # A time outside the range a point in time can hold is not a time,
         # so the signature parameters cannot be read.
         for name, seconds in (("created", candidate.created),
@@ -436,7 +495,7 @@ class AgentSignatureEvaluator:
             if too_large:
                 return outcome._fail(
                     c.STATUS_UNVERIFIED, c.REASON_BASE_TOO_LARGE,
-                    Messages.NO_VALUE_DETAIL_BASE_TOO_LARGE)
+                    Messages.NO_VALUE_DETAIL_NOT_SENT)
             return outcome._fail(
                 c.STATUS_UNVERIFIED, c.REASON_COMPONENT_UNAVAILABLE,
                 Messages.NO_VALUE_DETAIL_NOT_SENT)
@@ -444,11 +503,12 @@ class AgentSignatureEvaluator:
         started = timer.monotonic()
         pending, entry = self._cache.lookup(agent, stop_event, budget)
         if pending:
-            self._logger.debug(
-                "The key directory at '%s' had not been fetched after this "
-                "request waited %.0fms for it, so this request reports the "
-                "Timeout status.", agent.key_url,
-                (timer.monotonic() - started) * 1000)
+            with LOG_GUARD:
+                self._logger.debug(
+                    "The key directory at '%s' had not been fetched after "
+                    "this request waited %.0fms for it, so this request "
+                    "reports the Timeout status.", _loggable(agent.key_url),
+                    (timer.monotonic() - started) * 1000)
             return outcome._fail(
                 c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING,
                 Messages.NO_VALUE_DETAIL_NOT_SENT)
@@ -479,9 +539,7 @@ class AgentSignatureEvaluator:
             return outcome._fail(
                 c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM,
                 Messages.NO_VALUE_DETAIL_NOT_SENT)
-        # A character outside ASCII cannot have been signed as itself, so it
-        # is checked as '?', which makes the check fail as it should.
-        if not verify(algorithm, key, base.encode("ascii", errors="replace"),
+        if not verify(algorithm, key, base.encode("ascii"),
                       candidate.signature):
             return outcome._fail(
                 c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH,
@@ -552,6 +610,10 @@ class _ComponentResolver:
     def resolve(self, name, component):
         if not name:
             return None
+        # The strict, byte sequence and trailer forms are not rebuilt, for a
+        # header, a member of one, or a derived component.
+        if any(component.has_parameter(p) for p in ("sf", "bs", "tr")):
+            return None
         if name.startswith("@"):
             return self._derived(name, component)
         # A component of a related request, which only a response signature
@@ -575,10 +637,7 @@ class _ComponentResolver:
             member = dictionary.get(label) if dictionary is not None \
                 else None
             return serialize(member) if member is not None else None
-        # The strict, byte sequence and trailer forms are not rebuilt.
-        if any(component.has_parameter(p) for p in ("sf", "bs", "tr")):
-            return None
-        return header.strip()
+        return trim(header)
 
     def _derived(self, name, component):
         if component.has_parameter("req"):
@@ -589,10 +648,12 @@ class _ComponentResolver:
                 return None
             scheme = self._header(c.EVIDENCE_PROTOCOL_NAME)
             return build_authority(
-                host, scheme.strip().lower() if scheme is not None else None)
+                host, lower_ascii(trim(scheme))
+                if scheme is not None else None)
         if name == "@scheme":
             protocol = self._header(c.EVIDENCE_PROTOCOL_NAME)
-            return protocol.strip().lower() if protocol is not None else None
+            return lower_ascii(trim(protocol)) \
+                if protocol is not None else None
         if name == "@method":
             # RFC 9421 section 2.2.1 takes the method as the request carried
             # it, with no change to its case.
@@ -620,7 +681,7 @@ class _ComponentResolver:
         query = self._request_line(c.EVIDENCE_REQUEST_QUERY_KEY)
         if scheme is None or host is None or path is None or query is None:
             return None
-        scheme = scheme.strip().lower()
+        scheme = lower_ascii(trim(scheme))
         authority = build_authority(host, scheme)
         if authority is None:
             return None

@@ -38,6 +38,7 @@ from fiftyone_pipeline_agentsignature.constants import (
 from fiftyone_pipeline_agentsignature.keys import (
     JsonWebKey,
     KeyDirectory,
+    base64url_decode,
     canonical_json,
     compute_thumbprint,
 )
@@ -386,9 +387,47 @@ def test_an_ec_coordinate_of_the_wrong_length_does_not_verify(name):
     # A zero byte in front leaves the number the same, and not its length.
     source[name] = base64.urlsafe_b64encode(
         b"\x00" + whole).rstrip(b"=").decode("ascii")
+    key = JsonWebKey.parse(source)
+    assert key is not None
     assert not verify(
         vector["algorithm"],
-        JsonWebKey.parse(source),
+        key,
+        vector["signature_base"].encode("ascii"),
+        _signature(vector))
+
+
+@pytest.mark.parametrize("section,change", [
+    pytest.param("B.2.6", {"crv": None}, id="Ed25519 with no curve"),
+    pytest.param("B.2.6", {"crv": "ed25519"}, id="Ed25519 curve case"),
+    pytest.param("B.2.6", {"kty": "okp"}, id="Ed25519 type case"),
+    pytest.param("B.2.4", {"crv": None}, id="P-256 with no curve"),
+    pytest.param("B.2.4", {"crv": "p-256"}, id="P-256 curve case"),
+    pytest.param("B.2.4", {"kty": "ec"}, id="P-256 type case"),
+    pytest.param("B.2.1", {"kty": "rsa"}, id="RSA type case"),
+])
+def test_a_key_type_or_curve_not_named_as_its_rfc_does_does_not_verify(
+        section, change):
+    vector = _vector(section)
+    source = {name: value for name, value in dict(
+        vector["key"], **change).items() if value is not None}
+    key = JsonWebKey.parse(source)
+    assert key is not None
+    assert not verify(
+        vector["algorithm"],
+        key,
+        vector["signature_base"].encode("ascii"),
+        _signature(vector))
+
+
+def test_an_rsa_modulus_that_starts_with_a_zero_byte_does_not_verify():
+    vector = _vector("B.2.1")
+    source = dict(vector["key"], n=b64url_encode(
+        b"\x00" + b64url_decode(vector["key"]["n"])))
+    key = JsonWebKey.parse(source)
+    assert key is not None
+    assert not verify(
+        vector["algorithm"],
+        key,
         vector["signature_base"].encode("ascii"),
         _signature(vector))
 
@@ -421,12 +460,14 @@ def test_base_is_built_up_to_the_limit(over, built):
         assert len(text.encode("utf-8")) == MAX_SIGNATURE_BASE_BYTES
 
 
-def test_the_limit_counts_utf_8_bytes():
+@pytest.mark.parametrize("value", [
+    "\u00e9", "\u00a0", "a\u2003", "\udce9",
+    "\u00e9" * MAX_SIGNATURE_BASE_BYTES])
+def test_a_value_that_is_not_ascii_builds_no_base_whatever_its_length(value):
     text, too_large = build_signature_base(
-        [_item('"a"')], PARAMS,
-        lambda name, item: "é" * (MAX_SIGNATURE_BASE_BYTES // 2))
+        [_item('"a"')], PARAMS, lambda name, item: value)
     assert text is None
-    assert too_large
+    assert not too_large
 
 
 @pytest.mark.parametrize("item", ["1", "?1", "token"])
@@ -469,6 +510,11 @@ def test_different_components_are_not_repeats():
     ("example.com:80", "http", "example.com"),
     ("example.com:8443", "https", "example.com:8443"),
     (" example.com ", "https", "example.com"),
+    ("\texample.com\t", "https", "example.com"),
+    ("\u00a0Example.com", "https", "\u00a0Example.com"),
+    ("\u212a.test", "https", "\u212a.test"),
+    (" ", "https", None),
+    ("\t ", "https", None),
     ("[::1]:443", "https", "[::1]"),
     ("[::1]", "https", "[::1]"),
     ("", "https", None),
@@ -477,3 +523,19 @@ def test_different_components_are_not_repeats():
 def test_authority_is_lower_case_without_the_default_port(
         host, scheme, authority):
     assert build_authority(host, scheme) == authority
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("_-8", b"\xff\xef"),
+    ("_-8=", b"\xff\xef"),
+    ("_w", b"\xff"),
+    ("_w==", b"\xff"),
+    ("AQID", b"\x01\x02\x03"),
+    ("AQID=", None),
+    ("AQID==", None),
+    ("AQID====", None),
+    ("AQI==", None),
+    ("====", None),
+])
+def test_key_text_is_read_with_its_own_padding_or_none(text, expected):
+    assert base64url_decode(text) == expected

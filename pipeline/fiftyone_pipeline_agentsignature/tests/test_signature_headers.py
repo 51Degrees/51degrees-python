@@ -240,6 +240,72 @@ def test_directory_member_that_is_a_bare_origin_is_read(header):
     assert len(parse_signature_agent(header, False)) == 1
 
 
+TYPES = ["", ";type=jwks_uri", ";type=cimd"]
+
+
+@pytest.mark.parametrize("member_type", TYPES)
+@pytest.mark.parametrize("host", [
+    "a", "a.b", "a.", "a-", "a-.b", "a_b", "a_",
+    "xn--a", "A.B", "1", "1.2.3.4", "1.2.3.4.", "1.2.3.256", "123a",
+    "a" * 63, ".".join(["a" * 63] * 5), "[::1]", "[::ffff:1.2.3.4]", "a:",
+    "a:0", "a:443", "a:0443", "a:65535", "[::1]:443",
+])
+def test_a_host_of_labels_or_an_ipv6_address_is_read(host, member_type):
+    entries = parse_signature_agent(
+        'sig1="https://' + host + '"' + member_type, False)
+    assert entries is not None
+    assert entries[0].value == "https://" + host
+
+
+@pytest.mark.parametrize("member_type", TYPES)
+@pytest.mark.parametrize("host", [
+    "-a", "_a", "a.-b", "a._b", "-a.parity.test", "a" * 64,
+    "a" * 64 + ".test", "a." + "b" * 64, ".", "a..b", "a..", ".a", "*",
+    "a*b", "a%67ent", "%61", "a%00b", "a%",
+    "a+b", "a~b", "a!b", "a'b", "a(b)", "a,b", "a;b", "a=b", "a$b", "a&b",
+    "a|b", "a^b", "a<b", "a>b", "a{b", "a}b", "a`b", "a b", "a\\\\b",
+    "a\\\"b", "[::1", "[fe80::1%25eth0]", "[fe80::1%eth0]", "[v1.a]",
+    "[1.2.3.4]", "[::g]", "[]", "[::1]a", "[::1]a:443", "a:65536", "a:-1",
+    "a:+1", "a: 1", "a:1a", "a:1_1",
+])
+def test_any_other_host_is_refused(host, member_type):
+    assert parse_signature_agent(
+        'sig1="https://' + host + '"' + member_type, False) is None
+
+
+@pytest.mark.parametrize("member_type", TYPES[1:])
+@pytest.mark.parametrize("rest", [
+    "/", "/a/b.json", "/a//b", "/%7e", "/a:b@c;d=e,f", "/a!$&'()*+", "?a",
+    "/a?b=/c?d", "/a?b=%2F", "/a#b/c?d", "/a#",
+])
+def test_an_address_rfc_3986_allows_is_read(rest, member_type):
+    entries = parse_signature_agent(
+        'sig1="https://a.test' + rest + '"' + member_type, False)
+    assert entries is not None
+    assert entries[0].key_url == "https://a.test" + rest
+
+
+@pytest.mark.parametrize("member_type", TYPES[1:])
+@pytest.mark.parametrize("rest", [
+    "/a|b", "/%", "/%2", "/a?b=%zz", "/a#%", "/a^b", "/a`b", "/{a}",
+    "/<a>", "/a\\\"b", "/[a]", "/a?[b]", "/a#b#c", "/a\\\\b", "\\\\",
+])
+def test_an_address_rfc_3986_does_not_allow_is_refused(rest, member_type):
+    assert parse_signature_agent(
+        'sig1="https://a.test' + rest + '"' + member_type, False) is None
+
+
+@pytest.mark.parametrize("header", [
+    '"https://a.test\\\\"',
+    '"https://a..test"',
+    '"https://-a.parity.test"',
+    '"https://' + 'a' * 64 + '.test"',
+    '"https://a<b.test"',
+])
+def test_a_bare_quoted_address_is_checked_as_a_member_is(header):
+    assert parse_signature_agent(header, True) is None
+
+
 DATA_PREFIX = "data:application/http-message-signatures-directory+json,"
 
 
@@ -273,6 +339,10 @@ def test_member_that_is_not_https_or_directory_data_is_refused(header):
     ('sig1="data:text/plain,%7B%7D"', False),
     ('sig1="data:application/json,%7B%7D"', False),
     ('sig1="' + DATA_PREFIX + '%7B%7D"', True),
+    ('sig1="' + DATA_PREFIX[:-1] + ';charset=utf-8,%7B%7D"', True),
+    ('sig1="' + DATA_PREFIX[:-1] + 'x,%7B%7D"', False),
+    ('sig1="' + DATA_PREFIX[:-1] + 'x;base64,e30="', False),
+    ('sig1="' + DATA_PREFIX[:-1] + '.x;charset=utf-8,%7B%7D"', False),
 ])
 def test_data_member_must_state_the_directory_media_type(header, accepted):
     entries = parse_signature_agent(header, False)
@@ -280,6 +350,16 @@ def test_data_member_must_state_the_directory_media_type(header, accepted):
     if accepted:
         assert entries[0].inline_directory == b"{}"
         assert entries[0].key_url is None
+
+
+@pytest.mark.parametrize("payload", [
+    "e30", "e30==", "e30===", "e30=====", "e31dfQ=", "e31d=", "e31d==",
+    "e31d====", "====",
+])
+def test_base64_data_member_of_another_padding_is_refused(payload):
+    assert parse_signature_agent(
+        'a="data:application/http-message-signatures-directory+json;base64,'
+        + payload + '"', False) is None
 
 
 def test_base64_data_member_is_decoded():

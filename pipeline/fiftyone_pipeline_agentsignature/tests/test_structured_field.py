@@ -327,6 +327,28 @@ def test_byte_sequence_keeps_its_padding():
     assert serialize(parse_item(":aGVsbG8:")) == ":aGVsbG8=:"
 
 
+@pytest.mark.parametrize("encoded,expected", [
+    ("", b""),
+    ("AQID", b"\x01\x02\x03"),
+    ("AQI=", b"\x01\x02"),
+    ("AQI", b"\x01\x02"),
+    ("AQ==", b"\x01"),
+    ("AQ=", b"\x01"),
+    ("AQ", b"\x01"),
+])
+def test_byte_sequence_is_read_with_or_without_its_padding(encoded, expected):
+    assert parse_item(":" + encoded + ":").value == expected
+
+
+@pytest.mark.parametrize("encoded", [
+    "A", "A=", "A==", "A===", "=", "==", "===", "====", "AQ===", "AQ====",
+    "AQI==", "AQI===", "AQID=", "AQID==", "AQID===", "AQID====", "AQ=I",
+    "AQ==AQ==",
+])
+def test_byte_sequence_of_another_length_or_padding_is_refused(encoded):
+    assert parse_item(":" + encoded + ":") is None
+
+
 def test_boolean_true_parameter_is_the_bare_key():
     item = Item(Token("a"), [("b", True), ("c", False), ("d", 5)])
     assert serialize(item) == "a;b;c=?0;d=5"

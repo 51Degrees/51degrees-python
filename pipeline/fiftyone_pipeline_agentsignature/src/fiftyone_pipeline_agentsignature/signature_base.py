@@ -35,6 +35,23 @@ DEFAULT_PORTS = {"http": ":80"}
 DEFAULT_PORT = ":443"
 
 
+def trim(value):
+    """!
+    A field value without the white space around it, which RFC 9110 section
+    5.6.3 makes spaces and tabs and no other character.
+    """
+    return value.strip(" \t")
+
+
+def lower_ascii(value):
+    """!
+    The value in lower case where all of it is ASCII, and as it is where it
+    is not, so that no other character is turned into an ASCII one before
+    the signature base is built.
+    """
+    return value.lower() if value.isascii() else value
+
+
 def has_repeated_identifier(components):
     """!
     Whether a list of covered components names one component more than
@@ -62,10 +79,10 @@ def build_signature_base(components, signature_params, resolve):
     @param resolve: Given a component's name and its item, gives the
     component's value, or None when it cannot be found
     @rtype: tuple
-    @return: The base text, or None, and whether it was refused for holding
-    more than MAX_SIGNATURE_BASE_BYTES bytes
+    @return: The base text, which is ASCII, or None, and whether it was
+    refused for holding more than MAX_SIGNATURE_BASE_BYTES bytes
     """
-    length = _utf8_length(SIGNATURE_PARAMS_PREFIX + signature_params)
+    length = len(SIGNATURE_PARAMS_PREFIX) + len(signature_params)
     lines = []
     seen = set()
     for component in components:
@@ -80,23 +97,19 @@ def build_signature_base(components, signature_params, resolve):
             return None, False
         seen.add(identifier)
         value = resolve(name, component)
-        if value is None:
+        # RFC 9421 section 2.5 makes the signature base ASCII, so a value
+        # holding any other character cannot be written in it.
+        if value is None or not value.isascii():
             return None, False
         # Nothing is joined until the whole length is known, so a base over
-        # the limit costs no more than adding up the lengths.
-        length += _utf8_length(identifier) + _utf8_length(value) + \
-            LINE_SEPARATOR_BYTES
+        # the limit costs no more than adding up the lengths. All of it is
+        # ASCII, so each character is one byte.
+        length += len(identifier) + len(value) + LINE_SEPARATOR_BYTES
         if length > MAX_SIGNATURE_BASE_BYTES:
             return None, True
         lines.append(identifier + ": " + value + "\n")
     lines.append(SIGNATURE_PARAMS_PREFIX + signature_params)
     return "".join(lines), False
-
-
-def _utf8_length(text):
-    # Half of a surrogate pair, which evidence decoded from bytes that are
-    # not UTF-8 can hold, counts the three bytes it is written in.
-    return len(text.encode("utf-8", errors="surrogatepass"))
 
 
 def build_authority(host, scheme):
@@ -105,11 +118,14 @@ def build_authority(host, scheme):
     case without the default port of the scheme.
 
     @rtype: str
-    @return: The authority, or None when there is no host
+    @return: The authority, or None when there is no host, it is only
+    white space, or it has no name before the port
     """
-    if not host:
+    authority = lower_ascii(trim(host)) if host else None
+    # RFC 9110 sections 4.2.1 and 4.2.2 make an address with an empty host
+    # invalid, so a host that starts with a colon gives no authority.
+    if not authority or authority.startswith(":"):
         return None
-    authority = host.strip().lower()
     default_port = DEFAULT_PORTS.get(scheme, DEFAULT_PORT)
     # An IPv6 host is in square brackets and may carry a port after the
     # closing bracket, so the port separator is looked for after it.

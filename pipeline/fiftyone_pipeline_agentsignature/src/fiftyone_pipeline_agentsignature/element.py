@@ -43,6 +43,7 @@ from .evaluator import (
     AgentSignatureConfiguration,
     AgentSignatureEvaluator,
 )
+from .log import LOG_GUARD
 from .messages import Messages
 
 # Each property, by its name in lower case, with its display name, type and
@@ -180,7 +181,8 @@ class AgentSignatureElement(FlowElement):
         if self in elements and any(
                 str(e.datakey).lower() == c.DEVICE_ELEMENT_DATA_KEY
                 for e in elements[elements.index(self) + 1:]):
-            pipeline.log("warning", Messages.IS_CRAWLER_POSITION)
+            with LOG_GUARD:
+                pipeline.log("warning", Messages.IS_CRAWLER_POSITION)
 
     def process_internal(self, flowdata):
         result = self._evaluator.evaluate(flowdata.evidence.get)
