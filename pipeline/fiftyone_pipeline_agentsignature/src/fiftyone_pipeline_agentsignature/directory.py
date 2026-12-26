@@ -1058,17 +1058,29 @@ def _loggable(text):
     # escape, so the entry stays on one line, and so is the quote mark the
     # entry puts around an address. A backslash is written as two, so an
     # escape and the same characters sent as text read apart. No more than
-    # MAX_LOGGED_CHARACTERS are kept.
-    text = "".join(
-        "\\\\" if character == "\\"
-        else character if character.isprintable() and character != "'"
-        else "\\x%02x" % ord(character) if ord(character) < 0x100
-        else "\\u%04x" % ord(character) if ord(character) < 0x10000
-        else "\\U%08x" % ord(character)
-        for character in str(text))
-    if len(text) > MAX_LOGGED_CHARACTERS:
-        text = text[:MAX_LOGGED_CHARACTERS] + "..."
-    return text
+    # MAX_LOGGED_CHARACTERS are kept, ending before the first character whose
+    # written form would pass that, so an escape is never cut in two.
+    logged = []
+    length = 0
+    for character in str(text):
+        written = _escaped(character)
+        length += len(written)
+        if length > MAX_LOGGED_CHARACTERS:
+            logged.append("...")
+            break
+        logged.append(written)
+    return "".join(logged)
+
+
+def _escaped(character):
+    if character == "\\":
+        return "\\\\"
+    if character.isprintable() and character != "'":
+        return character
+    code = ord(character)
+    if code < 0x100:
+        return "\\x%02x" % code
+    return "\\u%04x" % code if code < 0x10000 else "\\U%08x" % code
 
 
 def _is_timeout(exception):

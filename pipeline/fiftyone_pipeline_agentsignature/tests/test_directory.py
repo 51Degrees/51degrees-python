@@ -203,6 +203,17 @@ def test_an_address_is_logged_with_its_quote_marks_and_controls_escaped(
         in messages[0]
 
 
+@pytest.mark.parametrize("last", ["\n", "\\", "'", "\u200b", "\U000e0001"])
+def test_logged_text_is_cut_before_an_escape_that_would_pass_the_limit(
+        caplog, last):
+    kept = "https://agent.test/".ljust(199, "a")
+    caplog.set_level("WARNING", logger=directory.LOGGER.name)
+    assert not _fetch(StubHttpClient(), url=kept + last).success
+    messages = [record.getMessage() for record in caplog.records]
+    assert len(messages) == 1
+    assert "'" + kept + "...' could not be read" in messages[0]
+
+
 def test_an_address_that_fails_again_is_warned_of_once(caplog):
     http = StubHttpClient().add_directory(
         AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY), status=404)
