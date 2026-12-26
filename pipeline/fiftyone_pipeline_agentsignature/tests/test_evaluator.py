@@ -1307,6 +1307,8 @@ def test_a_timeout_keeps_its_answer_where_the_log_raises(raising_handler):
         assert "had not been fetched" in raising_handler.lines[0][1]
     finally:
         http.release()
+    # The fetch ends with a line of its own, which is this test's to wait for.
+    assert wait_until(lambda: len(raising_handler.lines) == 2)
 
 
 def test_an_inline_directory_keeps_its_answer_where_the_log_raises(
