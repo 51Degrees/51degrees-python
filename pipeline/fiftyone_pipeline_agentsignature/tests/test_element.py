@@ -352,15 +352,17 @@ SIGNED_LINE = [
 TARGET = "/articles/r%C3%BCst?a=1&b=%20"
 
 
-def web_evidence(signed, target=TARGET):
+def web_evidence(signed, target=TARGET, base="https://example.com",
+                 **environ):
     """The evidence webevidence takes from a Flask request that carries a
-    signature, whose server gives the target as it received it."""
+    signature, whose server gives the target as it received it unless
+    environ says otherwise."""
     with Flask(__name__).test_request_context(
-            target, base_url="https://example.com",
+            target, base_url=base,
             headers=[("Signature", signed.signature),
                      ("Signature-Input", signed.signature_input),
                      ("Signature-Agent", signed.signature_agent)],
-            environ_overrides={"RAW_URI": target}):
+            environ_overrides=dict({"RAW_URI": target}, **environ)):
         return webevidence(request)
 
 
@@ -378,6 +380,37 @@ def test_a_flask_request_for_another_target_does_not_verify():
     for target in ("/articles/other?a=1&b=%20", "/articles/r%C3%BCst?a=2"):
         assert outcome(run(web_evidence(signed, target))) == \
             ("Invalid", "SignatureMismatch")
+
+
+@pytest.mark.parametrize("signed_path, target, base", [
+    ("/a/b", "/a%2Fb", "https://example.com"),
+    ("/a%2Fb", "/a%2Fb", "https://example.com"),
+    ("/a%20b", "/a%20b", "https://example.com"),
+    ("/plain", "/plain", "https://example.com"),
+    ("/app/page", "/page", "https://example.com/app")])
+def test_the_request_line_is_unavailable_where_the_server_does_not_give_it(
+        signed_path, target, base):
+    for component in (('"@path"', signed_path), ('"@method"', "GET"),
+                      ('"@query"', "?"),
+                      ('"@target-uri"', "https://example.com" + signed_path)):
+        evidence = web_evidence(sign(extra_components=[component]),
+                                target, base, RAW_URI="", REQUEST_URI="")
+        assert outcome(run(evidence)) == (
+            "Unverified", "ComponentUnavailable")
+    # A signature that covers none of it is checked as ever.
+    evidence = web_evidence(sign(), target, base, RAW_URI="", REQUEST_URI="")
+    assert outcome(run(evidence)) == ("Verified", "Verified")
+
+
+@pytest.mark.parametrize("target, expected", [
+    ("http:///p", ("Unverified", "ComponentUnavailable")),
+    ("https://user@/p", ("Unverified", "ComponentUnavailable")),
+    ("file:///p", ("Verified", "Verified"))])
+def test_an_http_target_with_no_host_has_no_authority(target, expected):
+    for signed in (sign(), sign(cover_authority=False, extra_components=[
+            ('"@target-uri"', "https://example.com/p")])):
+        assert outcome(run(web_evidence(signed, "/p", RAW_URI=target))) == \
+            expected
 
 
 def test_the_request_line_is_read_from_one_place():

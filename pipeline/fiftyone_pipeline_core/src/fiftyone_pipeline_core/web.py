@@ -77,45 +77,50 @@ _FIELD_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9a-z-]+\Z")
 _OWS = " \t"
 
 # The scheme and authority of a request target in absolute form, RFC 9112
-# section 3.2.2. The group is the authority.
-_ABSOLUTE_FORM = re.compile(r"[a-z][a-z0-9+.-]*://([^/?#]*)", re.IGNORECASE)
+# section 3.2.2, each in a group.
+_ABSOLUTE_FORM = re.compile(r"([a-z][a-z0-9+.-]*)://([^/?#]*)", re.IGNORECASE)
 
 def _request_target(request):
 
-    # The authority, or None where the target is not in absolute form, and
-    # the rest of the request target as the server received it, or None for
-    # both when the server does not say what that was.
+    # The scheme and the authority, or None where the target is not in
+    # absolute form, and the rest of the request target as the server received
+    # it, or None for all three when the server does not say what that was.
     raw = request.environ.get("RAW_URI") or request.environ.get("REQUEST_URI")
     if not raw:
-        return None, None
+        return None, None, None
     absolute = _ABSOLUTE_FORM.match(raw)
     if absolute is None:
-        return None, raw
-    return absolute.group(1), raw[absolute.end():]
+        return None, None, raw
+    return absolute.group(1).lower(), absolute.group(2), raw[absolute.end():]
 
 def request_line_host(request):
 
     """!
     The host of the request line, with any port and without any user name,
     or None when its target is not in absolute form. It is used rather than
-    the Host header, as RFC 9112 section 3.2.2 says.
+    the Host header, as RFC 9112 section 3.2.2 says. An http or https target
+    must have a host (RFC 9110 section 4.2.1), so one without gives an empty
+    host. A target of another scheme without one gives None.
     """
 
-    authority, _ = _request_target(request)
-    return authority.rpartition("@")[2] or None if authority else None
+    scheme, authority, _ = _request_target(request)
+    if authority is None:
+        return None
+    host = authority.rpartition("@")[2]
+    return host if host or scheme in ("http", "https") else None
 
 def request_line_path(request):
 
     """!
-    The path of the request line as the server received it, when the server
-    says what that was, and otherwise the path Flask decoded. The path of a
-    target in absolute form is what comes after its authority, or / when
-    nothing does.
+    The path of the request line as the server received it, or None when the
+    server does not say what that was, because the path Flask gives has been
+    decoded. The path of a target in absolute form is what comes after its
+    authority, or / when nothing does.
     """
 
-    authority, target = _request_target(request)
+    _, authority, target = _request_target(request)
     if target is None:
-        return request.path
+        return None
     path = target.split("?", 1)[0].split("#", 1)[0]
     return path if path or authority is None else "/"
 
@@ -128,7 +133,7 @@ def request_line_query(request):
     leaves undecoded.
     """
 
-    _, target = _request_target(request)
+    _, _, target = _request_target(request)
     if target is None:
         return request.environ.get("QUERY_STRING", "")
     target = target.split("#", 1)[0]
@@ -205,7 +210,9 @@ def webevidence(request):
     view = {key: value for key, value in webevidence.items()
             if key not in ("header.cookie", "server.host-ip")}
     view["server.request-method"] = request.method
-    view["server.request-path"] = request_line_path(request)
+    path = request_line_path(request)
+    if path is not None:
+        view["server.request-path"] = path
     view["server.request-query"] = request_line_query(request)
     webevidence[HTTP_REQUEST_KEY] = MappingProxyType(view)
 
@@ -243,7 +250,9 @@ def javascript_response(
 
     The ETag is a weak entity tag, W/"...", hashed from the evidence the
     request supplied that the pipeline's elements accept, the method, path
-    and query of its request line included. A GET or HEAD
+    and query of its request line included. So a GET and a HEAD for the same
+    address have ETags of their own where an element accepts the method, and
+    share one where none does. A GET or HEAD
     request whose If-None-Match header matches it, by the weak comparison of
     RFC 9110 section 13.1.2, gets a 304 without being processed, so a
     browser keeps a good copy while processing fails. A request by any other
@@ -343,8 +352,8 @@ def _uses(pipeline, key):
 
     # Whether the key is evidence one of the pipeline's elements accepts,
     # which the pipeline's own evidence key filter says. The web request
-    # itself, which the usage sharing element reads, is evidence no element
-    # uses, whatever the filters accept.
+    # itself is not evidence, whatever the filters accept, so it is never
+    # hashed as one value. _opaque_tag takes the request line from it.
     if key.lower() == HTTP_REQUEST_KEY:
         return False
     if key.startswith("header.") and \

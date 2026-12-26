@@ -23,9 +23,10 @@
 from .elementdata import _FlowDataDict, _own_attribute
 from .messages import Messages
 
-# The key the web integration gives the web request itself, which the usage
-# sharing element reads. No element uses it as evidence, so filter() always
-# sets it aside, whatever the elements' filters accept.
+# The key the web integration gives the web request itself. The usage sharing
+# element reads what it shares from it, and the agent signature element reads
+# the request line. It is not evidence, so filter() always sets it aside,
+# whatever the elements' filters accept.
 HTTP_REQUEST_KEY = "server.http-request"
 
 # The attributes that hold Evidence values.

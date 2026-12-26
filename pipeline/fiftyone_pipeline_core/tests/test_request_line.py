@@ -75,6 +75,16 @@ class RequestLineTests(unittest.TestCase):
 
         self.assertEqual("b=2&a=%20one", view["server.request-query"])
 
+    def test_the_path_is_left_out_with_no_request_line(self):
+        # The path WSGI gives has been decoded, so it is not the one that was
+        # sent. The rest of the view is as it is with the request line.
+        for path in ("/a%2Fb", "/a%20b", "/a/b"):
+            with self.subTest(path=path):
+                given = dict(view_of(path + "?c=%20"))
+                self.assertEqual(path, given.pop("server.request-path"))
+                self.assertEqual(given, dict(view_of(
+                    path + "?c=%20", RAW_URI="", REQUEST_URI="")))
+
     def test_a_target_in_absolute_form_is_read_by_its_parts(self):
         # Each target, with its host, path and query. The path and the query
         # are as they were sent, and an empty path is a slash.
@@ -111,6 +121,16 @@ class RequestLineTests(unittest.TestCase):
 
                 self.assertEqual("other.example:8080", view["header.host"])
                 self.assertEqual(path, view["server.request-path"])
+
+    def test_an_http_target_with_no_host_gives_an_empty_one(self):
+        for target in ("http:///p", "https:///p", "HTTP:///p",
+                       "http://user@/p"):
+            with self.subTest(target=target):
+                view = view_of(
+                    "/", RAW_URI=target, HTTP_HOST="other.example:8080")
+
+                self.assertEqual("", view["header.host"])
+                self.assertEqual("/p", view["server.request-path"])
 
     def test_the_host_is_that_of_the_target_with_no_host_header(self):
         app = Flask(__name__)

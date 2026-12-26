@@ -49,6 +49,12 @@ request that `webevidence` adds as `server.http-request` where the evidence
 does not have all three. Their `query.` forms are read only when the
 configuration trusts forwarded evidence.
 
+The request line has to be exactly as it was sent, so the WSGI server must
+give the request target as `RAW_URI` or `REQUEST_URI`. With a server that
+gives neither, such as Python's own `wsgiref`, a signature that covers the
+method, path, query, or target URI is Unverified with reason
+`ComponentUnavailable`.
+
 ## The flow element
 
 `AgentSignatureElement` is the flow element. Add it to a pipeline after the
