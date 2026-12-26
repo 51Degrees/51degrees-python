@@ -177,9 +177,13 @@ class AgentSignatureConfiguration:
 
 
 def _period(value, name):
-    # Text cannot be compared with a number, and no comparison holds for NaN.
-    if isinstance(value, str) or \
-            not 0 <= value <= c.MAXIMUM_PERIOD_SECONDS:
+    # No comparison holds for NaN.
+    try:
+        in_range = 0 <= value <= c.MAXIMUM_PERIOD_SECONDS
+    except TypeError:
+        # None and text cannot be compared with a number.
+        in_range = False
+    if not in_range:
         raise ValueError(
             "The period " + name + " must be a number of seconds that is not "
             "negative and not more than " + str(c.MAXIMUM_PERIOD_SECONDS) +
