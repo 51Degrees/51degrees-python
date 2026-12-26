@@ -22,8 +22,9 @@
 
 """Live tests against the 51Degrees cloud service.
 
-The resource key is read from ``_51DEGREES_RESOURCE_KEY_51DID``, and every
-test skips, naming it, when it is not set. The key has to carry the FODid product, and
+The resource key is read from ``_51DEGREES_RESOURCE_KEY_51DID``. Every
+test skips, naming it, when it is not set, and fails, naming it, when the
+cloud answers the key without a 51Did. The key has to carry the FODid product, and
 the CloudV5FODiD product for the marketing usages, which
 ``test_did_tier_live.py`` shows a Basic key does not get. An optional
 license key is read from ``_51DEGREES_LICENSE_KEY_51DID``, and must be one
@@ -86,6 +87,12 @@ NO_KEY = no_resource_key(
     FODID + ", and " + MARKETING + " for the marketing usages",
     "FODiD.IdProbGlobal and FODiD.IdProbLic under each id.usage",
     several=True, names=RESOURCE_KEY_NAMES)
+
+
+def not_entitled(thing, reason, product):
+    """What to fail with when the cloud answered the resource key without
+    the thing asked for, naming the variable that holds the key."""
+    return answered_without(thing, reason, product, RESOURCE_KEY_NAMES)
 
 
 def run(coroutine):
@@ -171,7 +178,7 @@ class DidClientLiveTests(unittest.TestCase):
         fodid = body.get("fodid") or {}
         value = fodid.get("idproblic") or fodid.get("idprobglobal")
         if not value:
-            self.fail(answered_without(
+            self.fail(not_entitled(
                 "a 51Did for id.usage=non-marketing", null_reason(fodid),
                 FODID))
         return FodId.from_base64(value)
@@ -263,7 +270,7 @@ class DidClientLiveTests(unittest.TestCase):
         for name, usage, terms, product in cases:
             identifiers, fodid = self.identifiers_for("id.usage", name)
             if not identifiers:
-                self.fail(answered_without(
+                self.fail(not_entitled(
                     "a 51Did for id.usage=" + name, null_reason(fodid),
                     product))
             for index, fod_id in enumerate(identifiers):
@@ -301,7 +308,7 @@ class DidClientLiveTests(unittest.TestCase):
             # would prove the opposite of what it says.
             identifiers, fodid = self.identifiers_for("tcstring", tc_string)
             if not identifiers:
-                self.fail(answered_without(
+                self.fail(not_entitled(
                     "a 51Did for a consent string granting the " + name
                     + " usage", null_reason(fodid), MARKETING))
             for index, fod_id in enumerate(identifiers):
@@ -403,7 +410,7 @@ class BrowserCreatorContextLiveTests(unittest.TestCase):
         derived = member(answer, "derived")
         sealed = member(derived, "humanconfidence")
         if not isinstance(sealed, str) or not SEALED.match(sealed):
-            self.fail(answered_without(
+            self.fail(not_entitled(
                 "a sealed derived.humanconfidence on the first call",
                 member(derived, "humanconfidencenullreason"),
                 "HumanConfidence"))
@@ -412,9 +419,19 @@ class BrowserCreatorContextLiveTests(unittest.TestCase):
             fodid.get("idproblic") or fodid.get("idprobglobal"),
             "The first call for a browser must hold the 51Did until the "
             "browser test answers come back.")
-        self.assertTrue(
-            str(null_reason(fodid)).startswith(HELD_FOR_BROWSER_TESTS),
-            null_reason(fodid))
+        if null_reason(fodid) is None:
+            # Neither a 51Did nor a reason for holding it back, which is
+            # how the cloud answers a key that does not carry FODid.
+            self.fail(not_entitled(
+                "a 51Did, or the reason it is held, on a browser's first "
+                "call with id.usage=" + usage, None, FODID))
+        if not str(null_reason(fodid)).startswith(HELD_FOR_BROWSER_TESTS):
+            # A reason other than the hold, such as the one a key without
+            # the CloudV5FODiD product gets for a marketing usage.
+            self.fail(not_entitled(
+                "a 51Did held for the browser tests on a browser's first "
+                "call with id.usage=" + usage, null_reason(fodid),
+                MARKETING))
         query["51D_BTDone"] = sealed
         answer = self.page(query)
         fodid = answer.get("fodid") or {}
@@ -422,7 +439,7 @@ class BrowserCreatorContextLiveTests(unittest.TestCase):
         if not value:
             # The probabilistic reason in full, because it names every
             # snippet result the service is still waiting for.
-            self.fail(answered_without(
+            self.fail(not_entitled(
                 "a 51Did for a browser shaped request with id.usage="
                 + usage, null_reason(fodid), MARKETING))
         self.assertIsNone(null_reason(fodid))
