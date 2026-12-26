@@ -1,0 +1,1521 @@
+# *********************************************************************
+# This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+#
+# This Original Work is licensed under the European Union Public Licence
+# (EUPL) v.1.2 and is subject to its terms as set out below.
+#
+# If a copy of the EUPL was not distributed with this file, You can obtain
+# one at https://opensource.org/licenses/EUPL-1.2.
+#
+# The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+# amended by the European Commission) shall be deemed incompatible for
+# the purposes of the Work and the provisions of the compatibility
+# clause in Article 5 of the EUPL shall not apply.
+#
+# If using the Work as, or as part of, a network application, by
+# including the attribution notice(s) required under Article 5 of the EUPL
+# in the end user terms of the application under an appropriate heading,
+# such notice(s) shall fulfill the requirements of that article.
+# *********************************************************************
+
+"""
+Fetches the keys an agent publishes, and holds them between requests.
+
+A fetch runs on a thread of its own, and a request waits for it no longer
+than the wait budget. A fetch still running when the budget runs out carries
+on, so a later request from the same agent finds its result, until the
+fetch's own time limit stops it. Only so many fetches run at once.
+"""
+
+import errno
+import hashlib
+import hmac
+import http.client
+import io
+import ipaddress
+import logging
+import os
+import re
+import selectors
+import socket
+import ssl
+import threading
+import urllib.error
+import urllib.request
+import weakref
+from collections import OrderedDict, deque
+from concurrent.futures import Future
+
+from .constants import (
+    AGENT_TYPE_CIMD,
+    AGENT_TYPE_JWKS_URI,
+    DEFAULT_CONCURRENCY,
+    DIRECTORY_MEDIA_TYPE,
+    JSON_MEDIA_TYPE,
+    TAG_DIRECTORY,
+)
+from .keys import AgentCard, KeyDirectory
+from .signature_agent import parse_absolute_url
+from .signature_base import build_authority, build_signature_base
+from .signature_input import SignatureCandidate
+from .structured_field import parse_dictionary
+from .timer import SYSTEM_TIMER
+from .verifier import resolve_algorithm, verify
+
+LOGGER = logging.getLogger(__name__)
+
+USER_AGENT = "51Degrees-Pipeline-AgentSignature"
+READ_CHUNK_BYTES = 8192
+HTTP_OK = 200
+HTTPS_SCHEME = "https"
+# Text that may be an IPv4 address in one of the shorter forms, such as
+# '127.1' or '2130706433', which connect to the same place as the dotted
+# form.
+LEGACY_IPV4 = re.compile(r"^[0-9a-fA-FxX.]+$")
+MAX_AGE = re.compile(r"(?:^|[,\s])max-age\s*=\s*\"?(\d+)\"?", re.IGNORECASE)
+TIMED_OUT = "the fetch took longer than its limit"
+ADDRESS_REFUSED = "the address may not be fetched"
+# The most characters of an address or a reason a warning carries.
+MAX_LOGGED_CHARACTERS = 200
+# How many fetches may wait for a free thread for each thread. When every
+# fetch ahead of it stalls, a fetch that far back waits several time
+# limits, which is long past the default wait budget, so the request that
+# asked for it reads Timeout, and a further fetch in the queue holds memory
+# and an address the sender chose. When the fetches ahead finish at once,
+# a fetch past the bound is refused that would have been sent soon, and
+# the next request for its agent asks again. The queue is also no longer
+# than the cache's size.
+WAITING_FETCHES_PER_THREAD = 4
+# The time a fetch that is not sent is given as when it was made, which is
+# old at once, so no failure of it is remembered and the next request for
+# the agent starts a fetch of its own.
+NOT_REMEMBERED = float("-inf")
+QUEUE_FULL = "too many fetches were waiting for a thread"
+DROPPED = "the fetch was no longer wanted when a thread was free"
+SHORT_BODY = "the body was shorter than its declared length"
+# What a socket connecting without blocking answers while it connects.
+_CONNECTING = {errno.EINPROGRESS, errno.EWOULDBLOCK, errno.EALREADY,
+               getattr(errno, "WSAEWOULDBLOCK", errno.EWOULDBLOCK)}
+# The most bytes read from the wake socket at once.
+WAKE_BYTES = 1024
+
+
+class HttpResponse:
+
+    """!
+    What an HTTP client gives back. headers maps each lower case name to its
+    value, with several values joined by ', '. url is the address that
+    answered, which differs from the one asked for when a redirect was
+    followed, or None when the client cannot say. chunks yields the body,
+    and content_length is the number of bytes it yields, or None when the
+    client cannot say. A client that decodes a content encoding keeps the
+    content-encoding header, and the length is then not checked unless the
+    encoding is identity.
+
+    close releases the response, from the thread reading it. abort stops a
+    read that another thread is waiting in, and must return at once, as the
+    timer calls it. A response given no abort is closed on a thread of its
+    own instead, so a close that waits for the read holds up nothing else.
+    """
+
+    def __init__(self, status, url, headers, content_length, chunks,
+                 close=None, abort=None):
+        self.status = status
+        self.url = url
+        self.headers = headers
+        self.content_length = content_length
+        self.chunks = chunks
+        self._close = close
+        self._abort = abort
+
+    def close(self):
+        if self._close is not None:
+            self._close()
+
+    def abort(self):
+        if self._abort is not None:
+            self._abort()
+        elif self._close is not None:
+            threading.Thread(target=self._close, daemon=True).start()
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+
+    # The address fetched is chosen by whoever sent the request, and a
+    # redirect would move the fetch somewhere the checks made before it never
+    # saw, so a redirect is answered as the response it is.
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+class _Exchange:
+
+    """!
+    The connections of one request, so that the request can be stopped at
+    its time limit wherever it is, finding the host's addresses, connecting,
+    reading the headers or reading the body.
+
+    The addresses are found on a thread of their own, and each socket is
+    made here and connected without blocking. The TLS handshake and every
+    read of the response also wait on the socket and the wake pair
+    together. So stop ends any of these waits on every system, and none
+    runs past the deadline. Sending the request is limited by the time
+    left. Each connection is also shut down through a copy of its socket,
+    which works whether or not TLS has wrapped the socket since.
+    """
+
+    def __init__(self, timer, deadline):
+        self._timer = timer
+        self._deadline = deadline
+        self._lock = threading.Lock()
+        self._sockets = []
+        self._stopped = False
+        # Written to by stop and when the addresses are found, to wake the
+        # thread waiting for either.
+        self._wake_reader, self._wake_writer = socket.socketpair()
+
+    def connect(self, address, timeout=None, source_address=None):
+        """!
+        Connect to a host and port, as socket.create_connection does, within
+        the deadline. http.client calls this in its place.
+        """
+        host, port = address[0], address[1]
+        error = None
+        refused = False
+        # The name is resolved once, here, and only an address that passes
+        # the check is connected to, in the order the resolver gave.
+        for family, kind, protocol, _, target in self._resolve(host, port):
+            if self._stopped or self._remaining() <= 0:
+                break
+            if not _connectable(target[0]):
+                refused = True
+                continue
+            sock = None
+            try:
+                # A family the host cannot open fails here, and the next
+                # address is tried, as create_connection does.
+                sock = socket.socket(family, kind, protocol)
+                self.track(sock)
+                if source_address is not None:
+                    sock.bind(source_address)
+                self._connect_one(sock, target)
+                remaining = self._remaining()
+                if remaining <= 0:
+                    raise TimeoutError(TIMED_OUT)
+                # Each later wait is limited by the time left, and the stop
+                # at the deadline ends it in any case.
+                sock.settimeout(remaining)
+                return sock
+            except TimeoutError:
+                if sock is not None:
+                    sock.close()
+                raise
+            except OSError as failure:
+                # The next address is tried, as create_connection does.
+                error = failure
+                if sock is not None:
+                    sock.close()
+        if error is None and refused:
+            raise AddressRefused(ADDRESS_REFUSED)
+        raise error if error is not None else TimeoutError(TIMED_OUT)
+
+    def _resolve(self, host, port):
+        found = []
+
+        def resolve():
+            try:
+                found.append(socket.getaddrinfo(
+                    host, port, 0, socket.SOCK_STREAM))
+            except OSError as failure:
+                found.append(failure)
+            self._wake()
+
+        # A daemon thread, so a lookup that hangs never holds up the
+        # process from exiting, and the request is not held up by it.
+        threading.Thread(target=resolve, daemon=True).start()
+        while not found:
+            self._wait(None)
+        if isinstance(found[0], OSError):
+            raise found[0]
+        return found[0]
+
+    def _connect_one(self, sock, target):
+        sock.setblocking(False)
+        result = sock.connect_ex(target)
+        if result == 0:
+            return
+        if result not in _CONNECTING:
+            raise _ConnectFailed(result, "the connection was refused")
+        while not self._wait(sock):
+            pass
+        result = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+        if result != 0:
+            raise _ConnectFailed(result, "the connection failed")
+
+    def _wait(self, sock, events=selectors.EVENT_WRITE):
+        # Wait until the socket is ready for the events, by default ready to
+        # write to, which is when it has connected or failed to, or
+        # something wakes this thread. Raises once the request is stopped or
+        # its time has run out. The selector the platform offers has no
+        # limit on descriptor numbers, and on Windows it reports a failed
+        # connection as ready to write, so the caller reads the outcome from
+        # the socket either way.
+        remaining = self._remaining()
+        if self._stopped or remaining <= 0:
+            raise TimeoutError(TIMED_OUT)
+        selector = selectors.DefaultSelector()
+        try:
+            selector.register(self._wake_reader, selectors.EVENT_READ)
+            if sock is not None:
+                selector.register(sock, events)
+            ready = selector.select(remaining)
+        finally:
+            selector.close()
+        found = False
+        for key, happened in ready:
+            if key.fileobj is self._wake_reader:
+                try:
+                    self._wake_reader.recv(WAKE_BYTES)
+                except OSError:
+                    pass
+            elif happened & events:
+                found = True
+        if self._stopped:
+            raise TimeoutError(TIMED_OUT)
+        return found
+
+    def handshake(self, sock):
+        """!
+        Run the TLS handshake of a socket TLS has wrapped without one.
+        """
+        sock.setblocking(False)
+        while True:
+            try:
+                sock.do_handshake()
+                break
+            except ssl.SSLWantReadError:
+                self._wait(sock, selectors.EVENT_READ)
+            except ssl.SSLWantWriteError:
+                self._wait(sock, selectors.EVENT_WRITE)
+        remaining = self._remaining()
+        if remaining <= 0:
+            raise TimeoutError(TIMED_OUT)
+        # Sending the request is limited by the time left.
+        sock.settimeout(remaining)
+
+    def response(self, sock, *args, **kwargs):
+        """!
+        The response on a connection, read through this exchange.
+        http.client makes it through the connection's response_class.
+        """
+        return http.client.HTTPResponse(
+            _ResponseSocket(sock, self), *args, **kwargs)
+
+    def read(self, sock, raw, buffer):
+        """!
+        Read from a socket into buffer, once it has data. A stop, or the
+        time running out, raises TimeoutError, so a stopped response never
+        reads as one that ended. A read the stop has cut short, whether it
+        gives no bytes or fails, raises TimeoutError too.
+        """
+        while True:
+            pending = getattr(sock, "pending", None)
+            # Data TLS has already decrypted is read without waiting, as
+            # the socket shows nothing more to read.
+            if (pending is None or not pending()) and \
+                    not self._wait(sock, selectors.EVENT_READ):
+                continue
+            try:
+                count = raw.readinto(buffer)
+            except ssl.SSLWantReadError:
+                continue
+            except ssl.SSLWantWriteError:
+                self._wait(sock, selectors.EVENT_WRITE)
+                continue
+            except OSError:
+                # Some systems fail a read of a connection that has been
+                # shut down, rather than give no bytes.
+                if self._stopped:
+                    raise TimeoutError(TIMED_OUT)
+                raise
+            # A stop that lands after the wait can end the read as the end
+            # of the connection would, and it reads as the stop it is.
+            if count == 0 and self._stopped:
+                raise TimeoutError(TIMED_OUT)
+            if count is not None:
+                return count
+
+    def _wake(self):
+        try:
+            self._wake_writer.send(b"x")
+        except OSError:
+            # The request has finished and closed the pair already.
+            pass
+
+    def _remaining(self):
+        return self._deadline - self._timer.monotonic()
+
+    def track(self, sock):
+        copy = sock.dup()
+        with self._lock:
+            if not self._stopped:
+                self._sockets.append(copy)
+                return sock
+        _shut_down(copy)
+        return sock
+
+    def stop(self):
+        self._close(True)
+
+    def finish(self):
+        self._close(False)
+
+    def _close(self, shut_down):
+        with self._lock:
+            self._stopped = True
+            sockets, self._sockets = self._sockets, []
+        for copy in sockets:
+            if shut_down:
+                _shut_down(copy)
+            else:
+                copy.close()
+        if shut_down:
+            self._wake()
+        else:
+            self._wake_reader.close()
+            self._wake_writer.close()
+
+
+def _shut_down(sock):
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        # The connection has closed already.
+        pass
+    sock.close()
+
+
+class _ResponseSocket:
+
+    """!
+    A connection's socket as http.client's response sees it, whose reads go
+    through the exchange.
+    """
+
+    def __init__(self, sock, exchange):
+        self._sock = sock
+        self._exchange = exchange
+
+    def makefile(self, mode):
+        return io.BufferedReader(
+            _Reader(self._sock, self._exchange), READ_CHUNK_BYTES)
+
+
+class _Reader(io.RawIOBase):
+
+    """!
+    Reads a response through the exchange. The request has been sent, so
+    the socket no longer blocks, and the exchange waits for each read.
+    """
+
+    def __init__(self, sock, exchange):
+        super(_Reader, self).__init__()
+        # The socket's own reader, which also keeps the socket open once
+        # http.client lets go of it, as the response it reads needs.
+        self._raw = sock.makefile("rb", buffering=0)
+        self._sock = sock
+        self._exchange = exchange
+        sock.setblocking(False)
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        return self._exchange.read(self._sock, self._raw, buffer)
+
+    def close(self):
+        if not self.closed:
+            self._raw.close()
+        super(_Reader, self).close()
+
+
+class _HandshakingContext:
+
+    """!
+    A TLS context whose sockets run their handshake through the exchange.
+    """
+
+    def __init__(self, context, exchange):
+        self._context = context
+        self._exchange = exchange
+
+    def wrap_socket(self, sock, server_hostname=None, **options):
+        options["do_handshake_on_connect"] = False
+        wrapped = self._context.wrap_socket(
+            sock, server_hostname=server_hostname, **options)
+        try:
+            self._exchange.handshake(wrapped)
+        except BaseException:
+            wrapped.close()
+            raise
+        return wrapped
+
+    def __getattr__(self, name):
+        return getattr(self._context, name)
+
+
+def _tracked(connection_class, exchange):
+
+    def connect(host, **options):
+        connection = connection_class(host, **options)
+        connection._create_connection = exchange.connect
+        connection.response_class = exchange.response
+        context = getattr(connection, "_context", None)
+        if context is not None:
+            connection._context = _HandshakingContext(context, exchange)
+        return connection
+
+    return connect
+
+
+class _HttpHandler(urllib.request.HTTPHandler):
+
+    def __init__(self, exchange):
+        super(_HttpHandler, self).__init__()
+        self._connect = _tracked(http.client.HTTPConnection, exchange)
+
+    def http_open(self, req):
+        return self.do_open(self._connect, req)
+
+
+class _HttpsHandler(urllib.request.HTTPSHandler):
+
+    def __init__(self, exchange):
+        super(_HttpsHandler, self).__init__()
+        self._connect = _tracked(http.client.HTTPSConnection, exchange)
+
+    def https_open(self, req):
+        return self.do_open(self._connect, req, context=self._context)
+
+
+class AddressRefused(Exception):
+
+    """!
+    A host none of whose addresses may be connected to. Not an OSError, so
+    that urllib passes it on as it is.
+    """
+
+
+class _ConnectFailed(OSError):
+    # An address that could not be connected to. A subclass, so that an
+    # errno such as ETIMEDOUT is not turned into TimeoutError, which ends
+    # the request, and the next address is tried instead.
+    pass
+
+
+class UrllibHttpClient:
+
+    """!
+    The HTTP client used unless another is given. It does not follow
+    redirects, uses no proxy, connects only to an address that is globally
+    reachable, and stops a request at its time limit, from finding the
+    host's addresses to the last byte of the body.
+    """
+
+    def __init__(self, timer=None):
+        self._timer = timer or SYSTEM_TIMER
+
+    def get(self, url, headers, timeout_seconds):
+        """!
+        Send a GET request.
+
+        @type url: str
+        @param url: The address
+        @type headers: dict
+        @param headers: The request headers
+        @type timeout_seconds: float
+        @param timeout_seconds: The time limit on the whole request, which
+        is shut down when it runs out
+        @rtype: HttpResponse
+        """
+        exchange = _Exchange(
+            self._timer, self._timer.monotonic() + timeout_seconds)
+        stop = self._timer.call_later(timeout_seconds, exchange.stop)
+
+        def close():
+            stop.cancel()
+            response.close()
+            exchange.finish()
+
+        # No proxy, so that the connection goes to an address the exchange
+        # checked and not to one a proxy resolves.
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), _NoRedirect(),
+            _HttpHandler(exchange), _HttpsHandler(exchange))
+        request = urllib.request.Request(url, headers=headers, method="GET")
+        try:
+            response = opener.open(request, timeout=timeout_seconds)
+        except urllib.error.HTTPError as error:
+            response = error
+        except BaseException:
+            stop.cancel()
+            exchange.finish()
+            raise
+        length = response.headers.get("Content-Length")
+        try:
+            length = int(length) if length is not None else None
+        except ValueError:
+            length = None
+        joined = {}
+        for name, value in response.headers.items():
+            name = name.lower()
+            joined[name] = joined[name] + ", " + value \
+                if name in joined else value
+        return HttpResponse(
+            response.status if hasattr(response, "status")
+            else response.code,
+            response.geturl(),
+            joined,
+            length,
+            iter(lambda: response.read(READ_CHUNK_BYTES), b""),
+            close,
+            # Stopping the exchange wakes the thread reading the response,
+            # whose read then raises, and which closes the response itself.
+            exchange.stop)
+
+
+class DirectoryEntry:
+
+    """!
+    The result of one fetch. fetched_at is in seconds since the epoch, and
+    max_age is the response's Cache-Control max-age in seconds, or None.
+    failure_url is the address whose fetch failed, which may be the JWKS
+    an agent card names rather than the address asked for, or None when it
+    is not known.
+    """
+
+    def __init__(self, success, directory, card, fetched_at,
+                 failure_reason, max_age, failure_url=None):
+        self.success = success
+        self.directory = directory
+        self.card = card
+        self.fetched_at = fetched_at
+        self.failure_reason = failure_reason
+        self.max_age = max_age
+        self.failure_url = failure_url
+
+    @staticmethod
+    def succeeded(directory, card, fetched_at, max_age):
+        return DirectoryEntry(True, directory, card, fetched_at, None,
+                              max_age)
+
+    @staticmethod
+    def failed(fetched_at, failure_reason, failure_url=None):
+        return DirectoryEntry(False, None, None, fetched_at, failure_reason,
+                              None, failure_url)
+
+
+def is_safe_url(url):
+    """!
+    Whether an address may be fetched, being an HTTPS address with no user
+    information whose host, where it is written as an IP address, may be
+    connected to. The default client checks every address a name resolves
+    to in the same way.
+    """
+    if not isinstance(url, str):
+        return False
+    parts = parse_absolute_url(url)
+    if parts is None or parts.scheme.lower() != HTTPS_SCHEME:
+        return False
+    # Anything before an '@' names a user rather than a host, a well worn
+    # way of writing an address that reads as one host and connects to
+    # another.
+    if "@" in parts.netloc:
+        return False
+    address = _ip_address(parts.hostname)
+    return address is None or not is_refused_address(address)
+
+
+def _ip_address(host):
+    try:
+        return ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    if LEGACY_IPV4.match(host):
+        try:
+            return ipaddress.ip_address(socket.inet_aton(host))
+        except OSError:
+            return None
+    return None
+
+
+# The blocks of the IANA IPv4 and IPv6 Special-Purpose Address Registries,
+# whose entries RFC 6890 sections 2.2.2 and 2.2.3 define, with each one's
+# Globally Reachable value as RFC 8190 section 2.1 defines it: whether a
+# datagram to the block is forwardable beyond a specified administrative
+# domain. A block the registry gives no value for is left out, so the
+# block that holds it decides. Read from the registries on 24 December
+# 2026.
+_SPECIAL_PURPOSE = tuple((ipaddress.ip_network(block), reachable) for
+                         block, reachable in (
+    ("0.0.0.0/8", False),
+    ("0.0.0.0/32", False),
+    ("10.0.0.0/8", False),
+    ("100.64.0.0/10", False),
+    ("127.0.0.0/8", False),
+    ("169.254.0.0/16", False),
+    ("172.16.0.0/12", False),
+    ("192.0.0.0/24", False),
+    ("192.0.0.0/29", False),
+    ("192.0.0.8/32", False),
+    ("192.0.0.9/32", True),
+    ("192.0.0.10/32", True),
+    ("192.0.0.170/32", False),
+    ("192.0.0.171/32", False),
+    ("192.0.2.0/24", False),
+    ("192.31.196.0/24", True),
+    ("192.52.193.0/24", True),
+    ("192.88.99.2/32", False),
+    ("192.168.0.0/16", False),
+    ("192.175.48.0/24", True),
+    ("198.18.0.0/15", False),
+    ("198.51.100.0/24", False),
+    ("203.0.113.0/24", False),
+    ("240.0.0.0/4", False),
+    ("255.255.255.255/32", False),
+    ("::1/128", False),
+    ("::/128", False),
+    ("::ffff:0:0/96", False),
+    ("64:ff9b::/96", True),
+    ("64:ff9b:1::/48", False),
+    ("100::/64", False),
+    ("100:0:0:1::/64", False),
+    ("2001::/23", False),
+    ("2001:1::1/128", True),
+    ("2001:1::2/128", True),
+    ("2001:1::3/128", True),
+    ("2001:2::/48", False),
+    ("2001:3::/32", True),
+    ("2001:4:112::/48", True),
+    ("2001:20::/28", True),
+    ("2001:30::/28", True),
+    ("2001:db8::/32", False),
+    ("2620:4f:8000::/48", True),
+    ("3fff::/20", False),
+    ("5f00::/16", False),
+    ("fc00::/7", False),
+    ("fe80::/10", False),
+))
+# Site-local addresses, which RFC 3879 deprecated and the registry does not
+# list, are used only inside a site.
+_ALSO_REFUSED = (ipaddress.ip_network("fec0::/10"),)
+_MULTICAST = (ipaddress.ip_network("224.0.0.0/4"),
+              ipaddress.ip_network("ff00::/8"))
+# The IPv6 blocks whose addresses carry an IPv4 address, with where it is.
+_IPV4_COMPATIBLE = ipaddress.ip_network("::/96")
+_NAT64 = (ipaddress.ip_network("64:ff9b::/96"),
+          ipaddress.ip_network("64:ff9b:1::/48"))
+_6TO4 = ipaddress.ip_network("2002::/16")
+
+
+def is_refused_address(address):
+    """!
+    Whether an IP address may not be connected to. It may not where the
+    most specific block of the Special-Purpose Address Registries that
+    holds it is not globally reachable, or where it is multicast. An IPv6
+    address that carries an IPv4 address, being an IPv4-mapped,
+    IPv4-compatible, NAT64 or 6to4 address, is also refused where the IPv4
+    address it carries is.
+
+    @type address: ipaddress.IPv4Address or ipaddress.IPv6Address
+    @rtype: bool
+    """
+    if any(address in network for network in _MULTICAST
+           if network.version == address.version):
+        return True
+    refused = False
+    longest_prefix = -1
+    for network, reachable in _SPECIAL_PURPOSE:
+        if network.version == address.version and address in network and \
+                network.prefixlen > longest_prefix:
+            longest_prefix = network.prefixlen
+            refused = not reachable
+    if refused:
+        return True
+    if any(address in network for network in _ALSO_REFUSED
+           if network.version == address.version):
+        return True
+    carried = _carried_ipv4(address)
+    return carried is not None and is_refused_address(carried)
+
+
+def _carried_ipv4(address):
+    if address.version != 6:
+        return None
+    if address.ipv4_mapped is not None:
+        return address.ipv4_mapped
+    if address.sixtofour is not None:
+        return address.sixtofour
+    value = int(address)
+    if address in _IPV4_COMPATIBLE or any(
+            address in network for network in _NAT64):
+        return ipaddress.IPv4Address(value & 0xFFFFFFFF)
+    return None
+
+
+def _connectable(host):
+    # The address a resolver gives, which for IPv6 may carry a zone.
+    try:
+        address = ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError:
+        return False
+    return not is_refused_address(address)
+
+
+class FetchAttempt:
+
+    """!
+    One fetch, which the cache stops at its time limit. Stopping aborts the
+    response being read, which wakes the fetch's thread to close it. A
+    stopped fetch logs nothing more. A fetch the cache runs is made with
+    logs False, so the fetcher logs no failure of its own, and the cache
+    writes the one warning, for the stop or for the fetch's failure,
+    whichever it settled on.
+    """
+
+    def __init__(self, logs=True):
+        self._lock = threading.Lock()
+        self._responses = []
+        self.stopped = False
+        self.logs = logs
+        # The address of the request the fetch sent last.
+        self.address = None
+
+    def track(self, response):
+        with self._lock:
+            if not self.stopped:
+                self._responses.append(response)
+                return
+        response.abort()
+
+    def stop(self):
+        with self._lock:
+            self.stopped = True
+            responses, self._responses = self._responses, []
+        for response in responses:
+            response.abort()
+
+
+class DirectoryFetcher:
+
+    """!
+    Fetches and reads key directories and agent cards.
+    """
+
+    def __init__(self, http_client, clock, max_response_bytes,
+                 logger=LOGGER, timer=None):
+        self._http = http_client
+        self._clock = clock
+        self._max_response_bytes = max_response_bytes
+        self._logger = logger
+        self._timer = timer or SYSTEM_TIMER
+
+    def fetch(self, url, agent_type, timeout_seconds, attempt=None):
+        """!
+        Fetch the keys at an address, as a key directory or a JWKS, or
+        through an agent card for the 'cimd' type.
+
+        @type attempt: FetchAttempt
+        @param attempt: What the cache stops the fetch through, or None
+        @rtype: DirectoryEntry
+        @return: The entry, which says why when the keys could not be had
+        """
+        attempt = attempt or FetchAttempt()
+        deadline = self._timer.monotonic() + timeout_seconds
+        try:
+            if not is_safe_url(url):
+                return self._failed(url, ADDRESS_REFUSED, attempt)
+            if agent_type == AGENT_TYPE_CIMD:
+                return self._fetch_card_and_keys(url, deadline, attempt)
+            return self._fetch_directory(
+                url, agent_type, None, deadline, attempt)
+        except AddressRefused:
+            return self._failed(attempt.address or url, ADDRESS_REFUSED,
+                                attempt)
+        except Exception as exception:  # noqa: B902
+            # The address and everything it sends are chosen by the sender
+            # of the request, so any failure at all is a directory that
+            # could not be had, which reads as Unverified. The default
+            # client gives each socket the time the fetch has left, so a
+            # timeout is read as the fetch's own limit, from any client, as
+            # is any failure once that time is up, whether or not the timer
+            # has stopped the fetch yet.
+            # The address is the one whose request failed, the JWKS an
+            # agent card names included.
+            failed = attempt.address or url
+            if _is_timeout(exception) or \
+                    self._timer.monotonic() >= deadline:
+                return self._failed(failed, TIMED_OUT, attempt)
+            return self._failed(failed, str(exception) or type(
+                exception).__name__, attempt)
+
+    def timed_out(self, url):
+        """!
+        The entry for a fetch the cache stopped at its time limit. The timer
+        asks for it, so it logs nothing, and report_timed_out logs from the
+        fetch's own thread.
+        """
+        return DirectoryEntry.failed(self._clock(), TIMED_OUT)
+
+    def report_timed_out(self, url):
+        """!
+        Log that a fetch was stopped at its time limit.
+        """
+        self._failed(url, TIMED_OUT)
+
+    def report_failure(self, url, entry):
+        """!
+        Log why a fetch the cache ran for url could not be had, giving the
+        address that failed, which may be one the agent card at url names.
+        """
+        self._failed(entry.failure_url or url, entry.failure_reason)
+
+    def read_inline(self, url, content):
+        """!
+        Read a directory carried inline in the Signature-Agent header.
+        """
+        text = content.decode("utf-8", errors="replace")
+        directory = KeyDirectory.parse(text)
+        if directory is None:
+            return self._failed(url, "the directory could not be read")
+        return DirectoryEntry.succeeded(directory, None, self._clock(), None)
+
+    def fetch_card(self, url, deadline, attempt):
+        """!
+        Fetch and read an agent card.
+
+        @rtype: tuple
+        @return: The card and None, or None and why the card could not be
+        read
+        """
+        response = self._send(url, JSON_MEDIA_TYPE, deadline, attempt)
+        try:
+            if response.status != HTTP_OK:
+                return self._card_failed(
+                    url, "the response status was %d" % response.status)
+            # A card is returned directly, so one reached through a redirect
+            # is not the card asked for.
+            if _was_redirected(response, url):
+                return self._card_failed(url, "the request was redirected")
+            body = self._read_body(response, deadline)
+            if body is None:
+                return self._card_failed(
+                    url, "the card was too long to read")
+            card = AgentCard.parse(
+                body.decode("utf-8", errors="replace"), url)
+            if card is None:
+                return self._card_failed(url, "the card could not be read")
+            return card, None
+        finally:
+            response.close()
+
+    def _fetch_card_and_keys(self, url, deadline, attempt):
+        card, reason = self.fetch_card(url, deadline, attempt)
+        if card is None:
+            # One warning says both that the card could not be read and why.
+            return self._failed(
+                url, "the agent card could not be read because " + reason,
+                attempt)
+        if card.jwks is not None:
+            return DirectoryEntry.succeeded(
+                card.jwks, card, self._clock(), None)
+        if not card.jwks_uri:
+            return self._failed(url, "the agent card names no keys", attempt)
+        # The card was fetched because of a header the sender wrote, so the
+        # address it names is checked as the header's own is.
+        if not is_safe_url(card.jwks_uri):
+            return self._failed(
+                url, "the agent card names an address that may not be "
+                "fetched", attempt)
+        return self._fetch_directory(
+            card.jwks_uri, AGENT_TYPE_JWKS_URI, card, deadline, attempt)
+
+    def _fetch_directory(self, url, agent_type, card, deadline, attempt):
+        response = self._send(url, DIRECTORY_MEDIA_TYPE, deadline, attempt)
+        try:
+            if response.status != HTTP_OK:
+                return self._failed(
+                    url, "the response status was %d" % response.status,
+                    attempt)
+            # The well known path ties a key set to a domain, so a response
+            # from somewhere else is not the document asked for.
+            if _was_redirected(response, url):
+                return self._failed(url, "the request was redirected", attempt)
+            media_type = _media_type(response.headers.get("content-type"))
+            if not _is_acceptable_media_type(media_type, agent_type):
+                return self._failed(
+                    url, "the media type was '%s'" % (media_type or "absent"),
+                    attempt)
+            body = self._read_body(response, deadline)
+            if body is None:
+                return self._failed(
+                    url, "the document was too long to read", attempt)
+            directory = KeyDirectory.parse(
+                body.decode("utf-8", errors="replace"))
+            if directory is None:
+                return self._failed(
+                    url, "the directory could not be read", attempt)
+            failure = verify_response_signature(
+                url, response.headers, body, directory)
+            if failure is not None:
+                return self._failed(url, failure, attempt)
+            return DirectoryEntry.succeeded(
+                directory, card, self._clock(),
+                _max_age(response.headers.get("cache-control")))
+        finally:
+            response.close()
+
+    def _send(self, url, accept, deadline, attempt):
+        attempt.address = url
+        headers = {"Accept": accept, "User-Agent": USER_AGENT}
+        response = self._http.get(url, headers, self._remaining(deadline))
+        attempt.track(response)
+        return response
+
+    def _remaining(self, deadline):
+        remaining = deadline - self._timer.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(TIMED_OUT)
+        return remaining
+
+    def _read_body(self, response, deadline):
+        # A declared length over the limit is refused before anything is
+        # read, and the read still counts, because a response may declare
+        # no length or one it then exceeds.
+        if response.content_length is not None and \
+                response.content_length > self._max_response_bytes:
+            return None
+        held = bytearray()
+        for chunk in response.chunks:
+            held.extend(chunk)
+            if len(held) > self._max_response_bytes:
+                return None
+            self._remaining(deadline)
+        # A body that ends before its declared length is a response cut
+        # short, which http.client reads without complaint. A decoded body
+        # need not be as long as the encoded one the length may count.
+        encoding = response.headers.get("content-encoding")
+        if response.content_length is not None and \
+                (encoding is None or
+                 encoding.strip().lower() == "identity") and \
+                len(held) < response.content_length:
+            raise ValueError(SHORT_BODY)
+        return bytes(held)
+
+    def _failed(self, url, reason, attempt=None):
+        if attempt is None or (attempt.logs and not attempt.stopped):
+            self._logger.warning(
+                "The key directory at '%s' could not be read because %s. "
+                "The request reports the Unverified status, which is not "
+                "evidence against the agent.", _loggable(url),
+                _loggable(reason))
+        return DirectoryEntry.failed(self._clock(), reason, url)
+
+    @staticmethod
+    def _card_failed(url, reason):
+        return None, reason
+
+
+def _loggable(text):
+    # Text the sender of a request or a remote server chose, as a warning
+    # carries it. Each character that does not print is written as an
+    # escape, so the entry stays on one line, and a backslash is written as
+    # two, so an escape and the same characters sent as text read apart. No
+    # more than MAX_LOGGED_CHARACTERS are kept.
+    text = "".join(
+        "\\\\" if character == "\\"
+        else character if character.isprintable()
+        else "\\x%02x" % ord(character) if ord(character) < 0x100
+        else "\\u%04x" % ord(character) if ord(character) < 0x10000
+        else "\\U%08x" % ord(character)
+        for character in str(text))
+    if len(text) > MAX_LOGGED_CHARACTERS:
+        text = text[:MAX_LOGGED_CHARACTERS] + "..."
+    return text
+
+
+def _is_timeout(exception):
+    # urllib gives a timeout while connecting, in the TLS handshake or while
+    # sending as the reason of a URLError.
+    return isinstance(exception, TimeoutError) or (
+        isinstance(exception, urllib.error.URLError) and
+        isinstance(exception.reason, TimeoutError))
+
+
+def _was_redirected(response, url):
+    return response.url is not None and response.url != url
+
+
+def _media_type(content_type):
+    if not content_type:
+        return None
+    return content_type.split(";", 1)[0].strip() or None
+
+
+def _is_acceptable_media_type(media_type, agent_type):
+    if media_type is None:
+        return False
+    if media_type.lower() == DIRECTORY_MEDIA_TYPE:
+        return True
+    # A JWKS the agent names directly is an ordinary JSON document.
+    return agent_type == AGENT_TYPE_JWKS_URI and \
+        media_type.lower() == JSON_MEDIA_TYPE
+
+
+def _max_age(cache_control):
+    if not cache_control:
+        return None
+    match = MAX_AGE.search(cache_control)
+    return int(match.group(1)) if match else None
+
+
+def verify_response_signature(url, headers, body, directory):
+    """!
+    Check the digest and the signature a key directory response may carry,
+    the signature being the one the directory draft tags
+    http-message-signatures-directory.
+
+    A sha-256 Content-Digest is checked over the body whenever the header is
+    there, signed or not, and one that cannot be read is not evidence
+    against the response. A Signature-Input that is absent or cannot be read
+    carries no signature, and one under any other tag says nothing about the
+    directory, so either is accepted. Under the directory tag, a Signature
+    header or member for its label that cannot be read is a check that does
+    not pass.
+
+    @rtype: str
+    @return: None when the response is accepted, else why it was refused
+    """
+    digest = headers.get("content-digest")
+    if digest is not None and not _digest_matches(digest, body):
+        return "the content digest did not match the body"
+    input_header = headers.get("signature-input")
+    inputs = parse_dictionary(input_header) \
+        if input_header is not None else None
+    if inputs is None:
+        return None
+    label, member = next(
+        ((label, member) for label, member in inputs.items()
+         if member.is_inner_list and
+         member.get_strict_string_parameter("tag") == TAG_DIRECTORY),
+        (None, None))
+    if member is None:
+        return None
+    signature_header = headers.get("signature")
+    signatures = parse_dictionary(signature_header) \
+        if signature_header is not None else None
+    value = signatures.get(label) if signatures is not None else None
+    if value is None or value.is_inner_list or \
+            not isinstance(value.item.value, bytes):
+        return "the response signature could not be read"
+    candidate = SignatureCandidate(label, member, value.item.value)
+    parts = parse_absolute_url(url)
+    authority = build_authority(parts.netloc, parts.scheme) \
+        if parts is not None else None
+
+    def resolve(name, component):
+        if name == "@authority":
+            # The directory draft has the response signature cover the
+            # authority of the request, written ';req'.
+            return authority if component.has_parameter("req") else None
+        if name.startswith("@") or component.has_parameter("req"):
+            return None
+        value = headers.get(name.lower())
+        return value.strip() if value is not None else None
+
+    base, _ = build_signature_base(
+        candidate.covered_components, candidate.signature_params, resolve)
+    if base is None:
+        return "a covered component of the response signature could not " \
+            "be rebuilt"
+    key = directory.find_key(candidate.key_id)
+    if key is None:
+        return "the response signature named a key the directory does " \
+            "not hold"
+    algorithm, supported = resolve_algorithm(key, candidate.algorithm)
+    if not supported or not verify(
+            algorithm, key, base.encode("ascii", errors="replace"),
+            candidate.signature):
+        return "the response signature did not check out"
+    return None
+
+
+def _digest_matches(header, body):
+    dictionary = parse_dictionary(header)
+    if dictionary is None:
+        return True
+    member = dictionary.get("sha-256")
+    # Only SHA-256 is checked, as the directory draft uses. A digest that
+    # cannot be checked is not evidence against the response.
+    if member is None or member.is_inner_list or \
+            not isinstance(member.item.value, bytes):
+        return True
+    return hmac.compare_digest(hashlib.sha256(body).digest(),
+                               member.item.value)
+
+
+class _FetchRunner:
+
+    """!
+    Runs fetches on threads of their own, no more than the limit at once. A
+    fetch that finds them all busy waits for one, in the order it came, and
+    no more than max_waiting wait.
+    """
+
+    def __init__(self, limit, max_waiting):
+        self._limit = max(1, limit)
+        self._max_waiting = max(1, max_waiting)
+        self._lock = threading.Lock()
+        self._running = 0
+        self._waiting = deque()
+
+    @property
+    def waiting(self):
+        """!
+        The number of fetches waiting for a thread.
+        """
+        return len(self._waiting)
+
+    def submit(self, job):
+        """!
+        Run the job, or queue it.
+
+        @rtype: bool
+        @return: False when the queue was full and the job was not taken
+        """
+        with self._lock:
+            if self._running >= self._limit:
+                if len(self._waiting) >= self._max_waiting:
+                    return False
+                self._waiting.append(job)
+                return True
+            self._running += 1
+        try:
+            # A daemon thread, so a fetch that hangs never holds up the
+            # process from exiting.
+            threading.Thread(target=self._run, args=(job,),
+                             daemon=True).start()
+        except BaseException:
+            with self._lock:
+                self._running -= 1
+            raise
+        return True
+
+    def _run(self, job):
+        while job is not None:
+            try:
+                job()
+            except Exception:  # noqa: B902
+                # A job that raises, such as through a logger that raises,
+                # is let go, and the thread carries on with the next rather
+                # than being lost. The job has set its result unless what
+                # raised came before it, in which case the timer's stop
+                # still settles it. A BaseException, such as SystemExit, is
+                # not caught, and ends the thread.
+                try:
+                    LOGGER.exception("A key directory fetch raised.")
+                except Exception:  # noqa: B902
+                    pass
+            with self._lock:
+                if self._waiting:
+                    job = self._waiting.popleft()
+                else:
+                    job = None
+                    self._running -= 1
+
+
+class WaitBudget:
+
+    """!
+    The wait budget of one request, which every wait for a fetch the request
+    makes shares: the directory, the agent card and the fetch of each of its
+    signatures. It is counted from the request's first wait, so a request
+    waits no longer than one budget in all.
+    """
+
+    def __init__(self, timer, seconds):
+        self._timer = timer
+        self._seconds = seconds
+        self._deadline = None
+
+    def remaining(self):
+        """!
+        The seconds left of the budget, which starts with the first call.
+        """
+        now = self._timer.monotonic()
+        if self._deadline is None:
+            self._deadline = now + self._seconds
+        return max(0.0, self._deadline - now)
+
+
+class DirectoryCache:
+
+    """!
+    Holds the result of each fetch, keyed by the member type and the address,
+    and ages the entries itself, so that a directory past its lifetime keeps
+    answering while a fresh copy is fetched. The least recently used entry
+    is dropped once the cache holds its size.
+
+    A fetch has fetch_timeout_seconds from when it starts on a thread to the
+    last byte of the body. Waiting for a free thread does not count, as
+    nothing has been sent, so a fetch that waits is never a failure for it.
+    When the time runs out the fetch is a failure, and the response it is
+    reading is aborted, which wakes its thread.
+    """
+
+    def __init__(self, fetcher, clock, size, lifetime_seconds,
+                 negative_lifetime_seconds, wait_budget_seconds,
+                 fetch_timeout_seconds, concurrency=DEFAULT_CONCURRENCY,
+                 timer=None):
+        self._fetcher = fetcher
+        self._clock = clock
+        self._size = max(1, size)
+        self._lifetime = lifetime_seconds
+        self._negative_lifetime = negative_lifetime_seconds
+        self._wait_budget = wait_budget_seconds
+        self._fetch_timeout = fetch_timeout_seconds
+        self._timer = timer or SYSTEM_TIMER
+        self._concurrency = concurrency
+        self._runner = self._make_runner()
+        self._slots = OrderedDict()
+        self._lock = threading.Lock()
+        self._fetch_count = 0
+        if hasattr(os, "register_at_fork"):
+            # Held weakly, so the handler keeps no cache alive.
+            held = weakref.ref(self)
+            os.register_at_fork(after_in_child=lambda: _after_fork(held))
+
+    def _make_runner(self):
+        # WAITING_FETCHES_PER_THREAD gives the reason for the bound.
+        return _FetchRunner(self._concurrency, min(
+            self._size, WAITING_FETCHES_PER_THREAD * max(1, self._concurrency)))
+
+    def _holds(self, slot):
+        with self._lock:
+            return self._slots.get(slot.key) is slot
+
+    def _after_fork(self):
+        # A child process has none of its parent's fetch threads, so the
+        # fetches they were running would never finish there. It starts
+        # with nothing held and every thread free.
+        self._lock = threading.Lock()
+        self._slots = OrderedDict()
+        self._runner = self._make_runner()
+
+    @property
+    def fetch_count(self):
+        """!
+        The number of fetches started, for the tests.
+        """
+        return self._fetch_count
+
+    def lookup(self, agent, stop_event=None, budget=None):
+        """!
+        The keys of an agent.
+
+        @type agent: SignatureAgentEntry
+        @param agent: The agent
+        @type stop_event: threading.Event
+        @param stop_event: Set when the request has been abandoned
+        @type budget: WaitBudget
+        @param budget: The request's wait budget, shared by every wait it
+        makes, or None for a whole wait budget for this lookup
+        @rtype: tuple
+        @return: True and None while the fetch is still running after the
+        wait budget, else False and the entry
+        """
+        if agent.inline_directory is not None:
+            # The agent carried the directory in the header, so there is
+            # nothing to fetch and nothing to hold.
+            return False, self._fetcher.read_inline(
+                agent.value, agent.inline_directory)
+        entry = self._slot(agent.key_url, agent.type).resolve(
+            stop_event, budget)
+        return entry is None, entry
+
+    def _slot(self, url, agent_type):
+        # The type is part of the key because what a fetch does with the
+        # address depends on it, and the sender writes both, so a failure
+        # under the wrong type must not answer for the right one.
+        key = agent_type + " " + url
+        with self._lock:
+            slot = self._slots.get(key)
+            if slot is None:
+                slot = _Slot(self, url, agent_type, key)
+                self._slots[key] = slot
+                if len(self._slots) > self._size:
+                    self._slots.popitem(last=False)
+            else:
+                self._slots.move_to_end(key)
+            return slot
+
+    def _start(self, url, agent_type, slot=None):
+        with self._lock:
+            self._fetch_count += 1
+        future = Future()
+        future.set_running_or_notify_cancel()
+        attempt = FetchAttempt(logs=False)
+        lock = threading.Lock()
+
+        def finish(result):
+            # Whether this result is the fetch's, rather than the stop's.
+            with lock:
+                if future.done():
+                    return False
+                future.set_result(result)
+                return True
+
+        def stop():
+            # The timer runs this, so it only signals and never waits. The
+            # check and the result are made under one lock, so a fetch that
+            # finishes at this moment is not reported as stopped.
+            with lock:
+                if future.done():
+                    return
+                future.set_result(self._fetcher.timed_out(url))
+            attempt.stop()
+
+        def load():
+            if slot is not None and not self._holds(slot):
+                # The cache dropped the agent's slot while the fetch waited
+                # for a thread, so nothing would read its result, and it is
+                # not sent.
+                finish(DirectoryEntry.failed(NOT_REMEMBERED, DROPPED))
+                return
+            # The time limit runs from here, once the fetch has a thread.
+            try:
+                limit = self._timer.call_later(self._fetch_timeout, stop)
+            except BaseException as exception:  # noqa: B902
+                finish(DirectoryEntry.failed(self._clock(), str(exception)))
+                return
+            try:
+                result = self._fetcher.fetch(
+                    url, agent_type, self._fetch_timeout, attempt)
+            except BaseException as exception:  # noqa: B902
+                # A request reads this result, so a fetch that raised must
+                # become a failure rather than reach the request.
+                result = DirectoryEntry.failed(
+                    self._clock(), str(exception))
+            limit.cancel()
+            # One warning, for whichever result was settled on under the
+            # lock, written here rather than on the timer's thread.
+            if not finish(result):
+                # The address of the request that stalled, such as the
+                # JWKS an agent card names.
+                self._fetcher.report_timed_out(attempt.address or url)
+            elif not result.success:
+                self._fetcher.report_failure(url, result)
+
+        try:
+            if not self._runner.submit(load):
+                # Too many fetches wait already. The request reads this as a
+                # directory that could not be had, and as the failure is not
+                # remembered, the next request for the agent asks again.
+                finish(DirectoryEntry.failed(NOT_REMEMBERED, QUEUE_FULL))
+        except BaseException as exception:  # noqa: B902
+            # No thread could be started, which is a directory that could
+            # not be had rather than a reason to fail the request.
+            finish(DirectoryEntry.failed(self._clock(), str(exception)))
+        return future
+
+
+def _after_fork(held):
+    cache = held()
+    if cache is not None:
+        cache._after_fork()
+
+
+class _Slot:
+
+    def __init__(self, cache, url, agent_type, key=None):
+        self._cache = cache
+        self._url = url
+        self._type = agent_type
+        self.key = key
+        self._lock = threading.Lock()
+        self._current = None
+        self._last_success = None
+
+    def _current_future(self, start):
+        with self._lock:
+            if self._current is None and start:
+                self._current = self._cache._start(
+                    self._url, self._type, self)
+            return self._current
+
+    def resolve(self, stop_event, budget=None):
+        cache = self._cache
+        if self._current_future(False) is None and \
+                stop_event is not None and stop_event.is_set():
+            # The request has been abandoned, so a fetch started for it
+            # would be work nobody waits for.
+            return None
+        future = self._current_future(True)
+        if not future.done():
+            return self._wait(future, stop_event, budget)
+        entry = future.result()
+        self._remember(entry)
+        if not entry.success:
+            limit = cache._negative_lifetime
+        elif entry.max_age is not None:
+            limit = min(cache._lifetime, entry.max_age)
+        else:
+            limit = cache._lifetime
+        if cache._clock() - entry.fetched_at < limit:
+            return self._answer(entry)
+        self._refresh(future)
+        # Answer from what is held while the fresh copy is fetched, for no more
+        # than one further lifetime. The protocol draft says a directory that
+        # fails to resolve must not throw away a key already held.
+        known = self._last_success
+        if self._still_usable(known):
+            return known
+        return self._wait(self._current_future(True), stop_event, budget)
+
+    def _wait(self, future, stop_event, budget=None):
+        # A set of keys already held answers at once, so a request that
+        # arrives during a refresh does not sit out the budget.
+        known = self._last_success
+        if self._still_usable(known):
+            return known
+        seconds = self._cache._wait_budget if budget is None \
+            else budget.remaining()
+        if not self._cache._timer.wait_for(future, seconds, stop_event):
+            # The fetch carries on, so the next request finds its result.
+            return None
+        entry = future.result()
+        self._remember(entry)
+        return self._answer(entry)
+
+    def _still_usable(self, known):
+        return known is not None and \
+            self._cache._clock() - known.fetched_at < \
+            2 * self._cache._lifetime
+
+    def _remember(self, entry):
+        if entry.success:
+            self._last_success = entry
+
+    def _answer(self, entry):
+        if entry.success:
+            return entry
+        known = self._last_success
+        return known if self._still_usable(known) else entry
+
+    def _refresh(self, observed):
+        with self._lock:
+            if self._current is observed:
+                self._current = self._cache._start(
+                    self._url, self._type, self)

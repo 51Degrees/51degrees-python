@@ -127,6 +127,24 @@ Describe 'free-threaded-python.yml' {
         }
     }
 
+    It 'installs each pipeline package the on-premise tests install from this checkout' {
+        # The tests here import what the package's tox.ini installs, so a
+        # package the job leaves out fails the tests on a missing module.
+        $tox = Join-Path $PSScriptRoot '..' 'device-detection' `
+            'fiftyone_devicedetection_onpremise' 'tox.ini'
+        $packages = @([regex]::Matches((Get-Content -LiteralPath $tox -Raw),
+                '-e\.\./\.\./pipeline/(?<name>[\w]+)/') |
+            ForEach-Object { $_.Groups['name'].Value })
+        $packages.Count | Should -BeGreaterThan 0
+        foreach ($testing in $script:Testing) {
+            $text = $script:Jobs[$testing] -join "`n"
+            foreach ($package in $packages) {
+                $text | Should -Match ([regex]::Escape("-e pipeline/$package") + '\b') `
+                    -Because "the on-premise tox.ini installs $package"
+            }
+        }
+    }
+
     It 'fails the install step when pip fails' {
         foreach ($testing in $script:Testing) {
             $text = $script:Jobs[$testing] -join "`n"

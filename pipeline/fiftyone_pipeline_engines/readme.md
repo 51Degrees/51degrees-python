@@ -20,6 +20,31 @@ This package extends the `flow element` class created by the `fiftyone-pipeline-
 * A service called when a requested property
 * A caching system and implementation of an LRU (least recently used) cache
 
+An engine's results cache gives the same instance of the engine's data to
+every request with the same evidence. Where another element writes the
+engine's data, by naming the engine's data key in its `shared_data_keys`,
+the engine takes only a cache that stores a copy of each result and gives
+each request a copy of its own, one whose `gives_copies` is `True`. Building
+a pipeline with such an element raises a `ValueError` while the engine has
+another cache, and so does giving the engine another cache, with `set_cache`
+or by assigning `cache`, once it is in such a pipeline. The caches in this
+package give the same instance, so their `gives_copies` is `False`. An
+engine says it refuses such a cache with `refuses_later_cache`, and a
+pipeline is not built where an element writes the data of an engine that
+takes a cache with `set_cache` and does not say so. Another element writes
+an engine's data where it shares, or has as its own data key, any key the
+engine's data is held under, which `element_data_keys` gives. The Cloud
+Request Engine holds its data under `cloud` and `cloud-response`. A pipeline
+holds each element's data key and `shared_data_keys` as they are when it is
+built, so a later change to them changes neither where its data is kept,
+what it may write, nor these checks. An element may write a shared key only
+where an element of the pipeline holds its data under it. Once an engine is
+in a pipeline, it holds the cache it had then, its own or a class's, and
+reads only that one. A cache given to the engine afterwards is checked and
+held, `del engine.cache` leaves it with no cache, and a cache given to a
+class does not reach it. An engine in no pipeline reads its cache as
+before.
+
 Engines created by 51Degrees:
 
 - [**fiftyone_devicedetection**](https://pypi.org/project/fiftyone-devicedetection/) - Get details about the devices accessing your web page

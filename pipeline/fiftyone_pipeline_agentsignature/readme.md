@@ -1,0 +1,185 @@
+# Pipeline Agent Signature
+
+![51Degrees](https://raw.githubusercontent.com/51Degrees/51degrees-python/main/.github/images/logo-160.png "Data rewards the curious") **Python Pipeline Agent Signature**
+
+[Developer Documentation](https://51degrees.com/documentation/_pipeline_api__concepts__pipeline_basics.html?utm_source=pypi&utm_medium=package&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_agentsignature&utm_term=pipeline-agent-signature "Developer Documentation")
+
+## Introduction
+
+The Pipeline is a generic web request intelligence and data processing solution with the ability to add a range of 51Degrees and/or custom plug ins (Engines)
+
+## Requirements
+
+* Python 3.10+
+* [cryptography](https://pypi.org/project/cryptography/) 41 or later
+* [fiftyone_pipeline_core](https://pypi.org/project/fiftyone-pipeline-core/) 4.6.3 or later
+* [fiftyone_pipeline_engines](https://pypi.org/project/fiftyone-pipeline-engines/) 4.6.3 or later
+
+## This package fiftyone_pipeline_agentsignature
+
+An automated agent can sign its requests with an HTTP Message Signature
+([RFC 9421](https://www.rfc-editor.org/rfc/rfc9421)) under the IETF Web Bot
+Auth protocol. The request then carries three headers. `Signature-Input`
+lists what the signature covers, `Signature` holds the signature, and
+`Signature-Agent` names where the agent publishes its keys.
+
+This package reads those headers from the evidence, finds the agent's key
+directory at `/.well-known/http-message-signatures-directory`, and checks the
+signature against it. The result is one of five statuses.
+
+| Status | Meaning |
+| --- | --- |
+| Absent | The request carried neither a `Signature` nor a `Signature-Input` header. |
+| Invalid | The signature, or a header carrying it, is wrong. |
+| Unverified | The signature could not be checked, which is not evidence against the agent. |
+| Timeout | The key directory was still being fetched when the wait ran out. The fetch carries on, so a later request from the same agent finds the keys. |
+| Verified | The signature checked out against a key the agent publishes. |
+
+A reason code says why, and the agent, key id, algorithm, created and expiry
+times and nonce are read from the signature. The result also says whether the
+request carries a Web Bot Auth signature, being a `Signature-Input` member
+that is an inner list tagged `web-bot-auth` whose label has a byte sequence in
+`Signature`, whether or not it checks out.
+
+The evidence keys are `header.signature`, `header.signature-input` and
+`header.signature-agent`, with `header.host`, `header.protocol` and the
+request line under `server.request-method`, `server.request-path` and
+`server.request-query`. Their `query.` forms are read only when the
+configuration trusts forwarded evidence.
+
+## The flow element
+
+`AgentSignatureElement` is the flow element. Add it to a pipeline after the
+Device Detection engine. It adds its properties under the element data key
+`agent-signature`, and property names are matched without regard to case.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| AgentSignature | string | The status, one of the five above. Always has a value. |
+| AgentSignatureReason | string | The reason code. Always has a value. |
+| AgentSignatureAgent | string | The `Signature-Agent` member value as the agent sent it. |
+| AgentSignatureKeyId | string | The `keyid` parameter, the thumbprint of the agent's key. |
+| AgentSignatureAlgorithm | string | The algorithm settled on. |
+| AgentSignatureCreated | datetime | The time the `created` parameter names. |
+| AgentSignatureExpires | datetime | The time the `expires` parameter names. |
+| AgentSignatureNonce | string | The `nonce` parameter, when the agent sent one. |
+| AgentSignaturePurpose | string | What the agent says it uses pages for. |
+| AgentSignatureName | string | The `client_name` of the agent card. |
+| AgentSignatureProductToken | string | The `rfc9309-product-token` of the agent card. |
+| AgentSignatureCardUrl | string | The `client_id` of the agent card. |
+
+A property with no value carries a message saying why.
+
+A request that carries a Web Bot Auth signature says it comes from an
+automated agent, whatever its `User-Agent` says and whether or not the
+signature checks out. So for such a request the element sets `IsCrawler` to
+true in the `device` element data, and changes nothing else there. Elements
+after it, such as the derived property element working out HumanConfidence,
+read that value. A request that carries no Web Bot Auth signature leaves the
+`device` data as Device Detection gave it. In a pipeline with no Device
+Detection the element sets nothing there and adds no error. Where Device
+Detection comes after the element, building the pipeline logs a warning,
+because Device Detection's value would then replace the element's.
+
+The engine that gives the `device` data must not give one instance of that
+data to more than one request, because the element writes it. The caching
+page of the pipeline specification says so of any engine whose data another
+element writes. So a pipeline with the element is not built while the
+`device` engine has a results cache, and that engine refuses a cache given
+to it once the pipeline is built. Each raises a `ValueError` that names the
+engine and the element. A cache that stores a copy of each result and gives
+each request a copy of its own, one whose `gives_copies` is `True`, is
+accepted. An engine that takes a cache with `set_cache` and cannot refuse
+one given later, as one from a `fiftyone_pipeline_engines` release before
+4.6.3, is refused at build too, and this package requires 4.6.3 or later.
+The on-premise Device Detection engine refuses a cache in `set_cache`, and
+the cloud Device Detection engine ignores one, so a pipeline of either with
+the element builds as before.
+
+The settings are those of `AgentSignatureConfiguration`, given either as a
+configuration or by name. The names are matched without regard to case or
+underscores.
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| http_client | the default client | What fetches key directories. The default client follows no redirects, uses no proxy, whether the environment or the system names one, and connects only to an address that is globally reachable, checking every address a name resolves to. A client given here gets only the check of an address written in the URL, so it must check the addresses it resolves itself. |
+| cache_size | 1000 | The most key directories held. |
+| cache_lifetime_seconds | 86400 | How long a fetched directory is used. |
+| negative_cache_lifetime_seconds | 300 | How long a failed fetch is remembered. |
+| wait_budget_seconds | 0.35 | How long a request waits in all for its fetches, the key directory, the agent card and those of every signature it carries, counted from its first wait, before it reads Timeout. |
+| fetch_timeout_seconds | 5 | The time limit on one fetch, from when it starts to the last byte read. Time spent waiting for a free thread does not count. |
+| clock_skew_seconds | 60 | The tolerance on `created` and `expires`. |
+| max_lifetime_seconds | 0 | The longest a signature may be valid for, or 0 for no limit. |
+| allow_legacy_signature_agent | True | Whether the bare quoted form of `Signature-Agent` is read. |
+| allow_inline_directory | False | Whether a key set carried in a `data:` URI is used. |
+| trust_forwarded_evidence | False | Whether the `query.` forms of the evidence are read. Turn it on only in a service that receives evidence forwarded by a caller's own pipeline and that no browser can reach, because the query string of a page's address becomes `query.` evidence too. |
+| max_response_bytes | 262144 | The most bytes read from a directory or agent card. |
+| concurrency | the number of processors | The most fetches run at once. A fetch that finds them all running waits for one to finish. At most four fetches for each one run at once wait, and no more than `cache_size`. A fetch past that is not sent, reads as Unverified with the reason DirectoryUnavailable, and is not remembered as a failure. |
+| clock | the system clock | What gives the time in seconds since the epoch. |
+| timer | a timer in real time | What a request waits by and what stops a fetch at its time limit. |
+
+A period that is negative or longer than a year is refused when the element
+is built. Every setting but the HTTP client, the clock and the timer can be
+given in a pipeline configuration file.
+
+```python
+from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+from fiftyone_pipeline_agentsignature import AgentSignatureElement
+
+pipeline = (PipelineBuilder()
+            .add(device_detection_engine)
+            .add(AgentSignatureElement())
+            .build())
+
+flowdata = pipeline.create_flowdata()
+flowdata.evidence.add_from_dict(evidence)
+flowdata.process()
+signature = flowdata.get("agent-signature")
+print(signature.get("AgentSignature").value(),
+      signature.get("AgentSignatureReason").value())
+```
+
+```json
+{
+  "PipelineOptions": {
+    "Elements": [
+      {
+        "elementPath": "fiftyone_pipeline_agentsignature",
+        "elementName": "AgentSignatureElement",
+        "elementParameters": { "wait_budget_seconds": 0.5 }
+      }
+    ]
+  }
+}
+```
+
+`AgentSignatureEvaluator`, which the element wraps, works out the agent
+signature of one request's evidence without a pipeline.
+
+## Example
+
+The [agent signature example](https://github.com/51Degrees/51degrees-python/blob/main/pipeline/fiftyone_pipeline_agentsignature/examples/agent_signature.py)
+needs no data file, no key and no network. It signs its own requests with a
+key it creates and serves that key's directory from memory, and shows what
+the element reports, and when it sets IsCrawler, for a request with no
+signature, one that checks out, one that does not, and one made for another
+purpose. Run it from the `pipeline` folder, once the packages are installed,
+with
+
+```
+python fiftyone_pipeline_agentsignature/examples/agent_signature.py
+```
+
+## Tests
+
+Run the tests with `python -m tox` in this folder. They include the
+answers of the .NET element for the same requests, held in
+`tests/fixtures`. The tests that run the element after the on-premise
+Device Detection engine are in that package's tests, in
+`test_agent_signature.py`.
+
+## Find out more
+
+- [Build your own](https://51degrees.com/build-your-own?utm_source=pypi&utm_medium=package&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_agentsignature&utm_term=find-out-more-build-your-own)
+- [Pipeline API documentation](https://51degrees.com/documentation/_pipeline_api__concepts__pipeline_basics.html?utm_source=pypi&utm_medium=package&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_agentsignature&utm_term=find-out-more-documentation)
+- https://github.com/51Degrees/51degrees-python

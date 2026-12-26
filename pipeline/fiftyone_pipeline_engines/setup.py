@@ -51,9 +51,9 @@ setuptools.setup(
     long_description_content_type='text/markdown',
     python_requires=">=3.10",
     install_requires=[
-          # The first version with _contents_property, which keeps the
-          # values of the Aspect Data this package gives.
-          'fiftyone_pipeline_core>=4.5.44',
+          # The first version with check_shared_data_writer, which
+          # refuses a cache on an engine whose data another element writes.
+          'fiftyone_pipeline_core>=4.6.3',
           'requests',
           'cachetools'
     ],

@@ -25,7 +25,8 @@ A cloud engine accepts no evidence, so there is no key to use in a cache of
 its own. It accepts a cache it is given, so code that gives it one still
 runs, keeps none and logs one warning saying so, and reads the response of
 each request whatever it holds. The cache goes on the Cloud Request Engine
-instead.
+instead. So another element may write a cloud engine's data whatever cache
+the engine was given.
 """
 
 import json
@@ -45,6 +46,16 @@ USER_AGENT = "header.user-agent"
 
 # The logger a cloud engine warns through while it is in no pipeline.
 MODULE_LOGGER = "fiftyone_pipeline_cloudrequestengine.cloudengine"
+
+
+class DeviceWriter(FlowElement):
+    """Shares the device data, so it may write it."""
+
+    shared_data_keys = ("device",)
+
+    def __init__(self):
+        super(DeviceWriter, self).__init__()
+        self.datakey = "writer"
 
 
 class RecordingCache(BasicDictionaryCache):
@@ -178,6 +189,26 @@ class CloudEngineCacheTests(unittest.TestCase):
         self.assertEqual(
             ["first", "second", "first"], self.values_of(pipeline))
         self.assertEqual([], engine.cache.calls)
+
+    def test_an_element_may_write_the_data_of_a_cloud_engine_given_a_cache(
+            self):
+        """A cloud engine never reads a cache, so it gives each request data
+        of its own, and an element may write that data whatever cache the
+        engine was given, before the pipeline is built or after."""
+
+        before = self.device_engine()
+        before.cache = RecordingCache()
+        self.assertFalse(before.reuses_element_data())
+        builder = PipelineBuilder({
+            "add_javascript_builder": False,
+            "use_setheader_properties": False})
+        pipeline = builder.add(StandInRequestEngine()).add(before) \
+            .add(DeviceWriter()).build()
+        self.addCleanup(pipeline.close)
+        before.cache = RecordingCache()
+        self.assertEqual(
+            ["first", "second", "first"], self.values_of(pipeline))
+        self.assertEqual([], before.cache.calls)
 
 
 if __name__ == "__main__":
