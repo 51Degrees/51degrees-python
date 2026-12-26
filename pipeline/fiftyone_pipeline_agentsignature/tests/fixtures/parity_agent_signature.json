@@ -3096,25 +3096,25 @@
    "header.signature-input": ""
   },
   "expected": {
-   "status": "Invalid",
-   "reason": "Malformed",
+   "status": "Absent",
+   "reason": "NoSignature",
    "agent": {
-    "noValue": "The signature headers could not be read"
+    "noValue": "No signature headers were present in the request"
    },
    "keyid": {
-    "noValue": "The signature headers could not be read"
+    "noValue": "No signature headers were present in the request"
    },
    "algorithm": {
-    "noValue": "The signature headers could not be read"
+    "noValue": "No signature headers were present in the request"
    },
    "created": {
-    "noValue": "The signature headers could not be read"
+    "noValue": "No signature headers were present in the request"
    },
    "expires": {
-    "noValue": "The signature headers could not be read"
+    "noValue": "No signature headers were present in the request"
    },
    "nonce": {
-    "noValue": "The signature headers could not be read"
+    "noValue": "No signature headers were present in the request"
    },
    "purpose": {
     "noValue": "The signature was not verified so the directory was not read"

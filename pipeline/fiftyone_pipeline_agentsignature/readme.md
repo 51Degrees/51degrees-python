@@ -29,7 +29,7 @@ signature against it. The result is one of five statuses.
 
 | Status | Meaning |
 | --- | --- |
-| Absent | The request carried neither a `Signature` nor a `Signature-Input` header. |
+| Absent | The request carried neither a `Signature` nor a `Signature-Input` header. An empty header counts as not sent. |
 | Invalid | The signature, or a header carrying it, is wrong. |
 | Unverified | The signature could not be checked, which is not evidence against the agent. |
 | Timeout | The key directory was still being fetched when the wait ran out. The fetch carries on, so a later request from the same agent finds the keys. |

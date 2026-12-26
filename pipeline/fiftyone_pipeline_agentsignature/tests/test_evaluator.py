@@ -169,7 +169,6 @@ GOOD = sign()
                  id="label only in Signature-Input"),
     pytest.param(GOOD.signature, None, id="Signature alone"),
     pytest.param(None, GOOD.signature_input, id="Signature-Input alone"),
-    pytest.param("", "", id="both empty"),
 ])
 def test_malformed_headers_read_malformed(signature, signature_input):
     evidence = dict(PLAIN)

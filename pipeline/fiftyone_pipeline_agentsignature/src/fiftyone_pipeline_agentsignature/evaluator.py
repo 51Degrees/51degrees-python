@@ -68,6 +68,12 @@ ACCEPTED_HEADER_NAMES = (
     c.EVIDENCE_HOST_NAME,
     c.EVIDENCE_PROTOCOL_NAME,
 )
+# Those of them that are dictionaries and carry the signature.
+SIGNATURE_HEADER_NAMES = (
+    c.EVIDENCE_SIGNATURE_NAME,
+    c.EVIDENCE_SIGNATURE_INPUT_NAME,
+    c.EVIDENCE_SIGNATURE_AGENT_NAME,
+)
 REQUEST_LINE_KEYS = (
     c.EVIDENCE_REQUEST_METHOD_KEY,
     c.EVIDENCE_REQUEST_PATH_KEY,
@@ -335,9 +341,10 @@ class AgentSignatureEvaluator:
         # the address bar of an ordinary page and have those checked in
         # place of the request that arrived, so the 'query.' forms are read
         # only when forwarded evidence is trusted.
-        if self._configuration.trust_forwarded_evidence and (
-                get(c.EVIDENCE_QUERY_SIGNATURE_KEY) is not None or
-                get(c.EVIDENCE_QUERY_SIGNATURE_INPUT_KEY) is not None):
+        if self._configuration.trust_forwarded_evidence and any(
+                _value(get, c.EVIDENCE_QUERY_PREFIX, name) is not None
+                for name in (c.EVIDENCE_SIGNATURE_NAME,
+                             c.EVIDENCE_SIGNATURE_INPUT_NAME)):
             return c.EVIDENCE_QUERY_PREFIX
         return c.EVIDENCE_HEADER_PREFIX
 
@@ -574,7 +581,14 @@ def _getter(evidence):
 
 def _value(get, source, name):
     value = get(source + c.EVIDENCE_SEPARATOR + name)
-    return None if value is None else str(value)
+    if value is None:
+        return None
+    value = str(value)
+    # RFC 9651 section 3.2 gives an empty dictionary no field at all, so an
+    # empty signature header is read as one that was not sent.
+    if name.lower() in SIGNATURE_HEADER_NAMES and not trim(value):
+        return None
+    return value
 
 
 def _find_agent(candidate, agents):

@@ -417,6 +417,83 @@ def test_no_header_is_read_from_the_web_request(missing, expected):
     assert outcome(run(evidence)) == expected
 
 
+# A signature header that is empty once trimmed, which is read as one that was
+# not sent.
+
+EMPTY = [pytest.param("", id="no text"), pytest.param(" \t ", id="spaces")]
+
+
+def with_headers(prefix="header", **headers):
+    """A request with the headers given and no other signature header."""
+    evidence = {"header.host": "example.com", "header.protocol": "https"}
+    evidence.update((prefix + "." + name.replace("_", "-"), value)
+                    for name, value in headers.items())
+    return evidence
+
+
+@pytest.mark.parametrize("empty", EMPTY)
+@pytest.mark.parametrize("names", [
+    ("signature", "signature_input"), ("signature",), ("signature_input",)])
+def test_empty_signature_headers_are_absent(names, empty):
+    for prefix, settings in (
+            ("header", {}), ("query", {"trust_forwarded_evidence": True})):
+        flowdata = run(with_headers(prefix, **dict.fromkeys(names, empty)),
+                       **settings)
+        assert outcome(flowdata) == ("Absent", "NoSignature")
+        # Every value and message, and IsCrawler, is that of no header.
+        assert as_reference(flowdata) == as_reference(run(with_headers()))
+        assert is_crawler(flowdata) is False
+
+
+@pytest.mark.parametrize("empty", EMPTY)
+@pytest.mark.parametrize("name", ["signature", "signature_input"])
+def test_an_empty_signature_header_beside_a_good_one_is_malformed(
+        name, empty):
+    signed = sign()
+    headers = {"signature": signed.signature,
+               "signature_input": signed.signature_input,
+               "signature_agent": signed.signature_agent}
+    headers[name] = empty
+    for prefix, settings in (
+            ("header", {}), ("query", {"trust_forwarded_evidence": True})):
+        flowdata = run(with_headers(prefix, **headers), **settings)
+        assert outcome(flowdata) == ("Invalid", "Malformed")
+        assert is_crawler(flowdata) is False
+
+
+@pytest.mark.parametrize("signature_input", [
+    None, "", ",", sign().signature_input])
+def test_two_empty_lines_are_malformed(signature_input):
+    # The two lines are joined with a comma, so the value is not empty.
+    headers = {"signature": ","}
+    if signature_input is not None:
+        headers["signature_input"] = signature_input
+    flowdata = run(with_headers(**headers))
+    assert outcome(flowdata) == ("Invalid", "Malformed")
+    assert is_crawler(flowdata) is False
+
+
+@pytest.mark.parametrize("empty", EMPTY)
+def test_an_empty_signature_agent_is_the_same_as_none(empty):
+    for signed in (sign(agent=None), sign(),
+                   sign(agent=None,
+                        extra_components=[('"signature-agent"', "")])):
+        headers = {"signature": signed.signature,
+                   "signature_input": signed.signature_input}
+        flowdata = run(with_headers(signature_agent=empty, **headers))
+        assert outcome(flowdata) == ("Unverified", "NoAgent")
+        assert as_reference(flowdata) == \
+            as_reference(run(with_headers(**headers)))
+
+
+@pytest.mark.parametrize("empty", EMPTY)
+def test_empty_query_keys_leave_the_header_keys_read(empty):
+    evidence = dict(sign().evidence(), **{
+        "query.signature": empty, "query.signature-input": empty})
+    assert outcome(run(evidence, trust_forwarded_evidence=True)) == \
+        ("Verified", "Verified")
+
+
 # Setting IsCrawler.
 
 def timeout_request():
