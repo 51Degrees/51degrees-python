@@ -355,9 +355,6 @@ class AgentSignatureEvaluator:
         result = self._evaluate_signatures(
             get, source, signature_input, signature, outcome, stop_event)
         result.web_bot_auth = web_bot_auth
-        if result.reason == c.REASON_UNSUPPORTED_ALGORITHM and \
-                result.algorithm == c.ALGORITHM_HMAC_SHA256:
-            self._report_shared_secret(result.algorithm, result.key_id)
         return result
 
     def _report_shared_secret(self, algorithm, key_id):
@@ -540,6 +537,9 @@ class AgentSignatureEvaluator:
         algorithm, supported = resolve_algorithm(key, candidate.algorithm)
         outcome.algorithm = algorithm
         if not supported:
+            # Logged for each signature checked, whichever is reported.
+            if algorithm == c.ALGORITHM_HMAC_SHA256:
+                self._report_shared_secret(algorithm, candidate.key_id)
             return outcome._fail(
                 c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM,
                 Messages.NO_VALUE_DETAIL_NOT_SENT)
