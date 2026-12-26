@@ -38,6 +38,7 @@ from fiftyone_pipeline_agentsignature.constants import (
 from fiftyone_pipeline_agentsignature.keys import (
     JsonWebKey,
     KeyDirectory,
+    base64url_decode,
     canonical_json,
     compute_thumbprint,
 )
@@ -522,3 +523,19 @@ def test_different_components_are_not_repeats():
 def test_authority_is_lower_case_without_the_default_port(
         host, scheme, authority):
     assert build_authority(host, scheme) == authority
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("_-8", b"\xff\xef"),
+    ("_-8=", b"\xff\xef"),
+    ("_w", b"\xff"),
+    ("_w==", b"\xff"),
+    ("AQID", b"\x01\x02\x03"),
+    ("AQID=", None),
+    ("AQID==", None),
+    ("AQID====", None),
+    ("AQI==", None),
+    ("====", None),
+])
+def test_key_text_is_read_with_its_own_padding_or_none(text, expected):
+    assert base64url_decode(text) == expected

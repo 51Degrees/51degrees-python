@@ -25,8 +25,6 @@ Reads the Signature-Agent header, which names where each agent publishes its
 keys.
 """
 
-import base64
-import binascii
 import ipaddress
 import re
 from urllib.parse import unquote, urlsplit
@@ -38,7 +36,12 @@ from .constants import (
     DIRECTORY_MEDIA_TYPE,
     DIRECTORY_PATH,
 )
-from .structured_field import Token, parse_dictionary, parse_item
+from .structured_field import (
+    Token,
+    decode_base64,
+    parse_dictionary,
+    parse_item,
+)
 
 AGENT_TYPES = (AGENT_TYPE_DIRECTORY, AGENT_TYPE_JWKS_URI, AGENT_TYPE_CIMD)
 DATA_SCHEME = "data"
@@ -231,7 +234,4 @@ def _decode_data_url(value):
         return None
     if not is_base64:
         return unquote(payload).encode("utf-8")
-    try:
-        return base64.b64decode(payload.replace(" ", ""), validate=True)
-    except (binascii.Error, ValueError):
-        return None
+    return decode_base64(payload.replace(" ", ""))

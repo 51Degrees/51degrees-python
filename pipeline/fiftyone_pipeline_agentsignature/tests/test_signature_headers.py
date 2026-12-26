@@ -352,6 +352,16 @@ def test_data_member_must_state_the_directory_media_type(header, accepted):
         assert entries[0].key_url is None
 
 
+@pytest.mark.parametrize("payload", [
+    "e30", "e30==", "e30===", "e30=====", "e31dfQ=", "e31d=", "e31d==",
+    "e31d====", "====",
+])
+def test_base64_data_member_of_another_padding_is_refused(payload):
+    assert parse_signature_agent(
+        'a="data:application/http-message-signatures-directory+json;base64,'
+        + payload + '"', False) is None
+
+
 def test_base64_data_member_is_decoded():
     payload = base64.b64encode(b'{"keys":[]}').decode()
     entries = parse_signature_agent(

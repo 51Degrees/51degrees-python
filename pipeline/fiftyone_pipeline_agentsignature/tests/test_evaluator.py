@@ -158,6 +158,8 @@ GOOD = sign()
                  id="missing closing parenthesis"),
     pytest.param(GOOD.signature.replace(":", ""), GOOD.signature_input,
                  id="signature without its colons"),
+    pytest.param(GOOD.signature[:6] + GOOD.signature[8:],
+                 GOOD.signature_input, id="signature two characters short"),
     pytest.param(GOOD.signature + ", sig9=:AQID:", GOOD.signature_input,
                  id="label only in Signature"),
     pytest.param(GOOD.signature,
