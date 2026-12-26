@@ -1448,6 +1448,8 @@ class DirectoryCache:
             return slot
 
     def _start(self, url, agent_type, slot=None):
+        # Gives the future of the fetch, and the entry to log where the fetch
+        # found no place, or None. The caller logs it, once it holds no lock.
         with self._lock:
             self._fetch_count += 1
         future = Future()
@@ -1518,12 +1520,12 @@ class DirectoryCache:
                 entry = DirectoryEntry.failed(
                     NOT_REMEMBERED, QUEUE_FULL, tried=False)
                 finish(entry)
-                self._fetcher.report_failure(url, agent_type, entry)
+                return future, entry
         except BaseException as exception:  # noqa: B902
             # No thread could be started, which is a directory that could
             # not be had rather than a reason to fail the request.
             finish(DirectoryEntry.failed(self._clock(), str(exception)))
-        return future
+        return future, None
 
     def _report_stop(self, url, agent_type):
         # A thread of its own, as a logging handler can wait and the timer
@@ -1555,11 +1557,20 @@ class _Slot:
         self._last_success = None
 
     def _current_future(self, start):
+        refused = None
         with self._lock:
             if self._current is None and start:
-                self._current = self._cache._start(
+                self._current, refused = self._cache._start(
                     self._url, self._type, self)
-            return self._current
+            current = self._current
+        self._report_refused(refused)
+        return current
+
+    def _report_refused(self, entry):
+        # Called with the lock free, as a logging handler can wait and every
+        # request for the agent takes the lock.
+        if entry is not None:
+            self._cache._fetcher.report_failure(self._url, self._type, entry)
 
     def resolve(self, stop_event, budget=None):
         cache = self._cache
@@ -1621,7 +1632,9 @@ class _Slot:
         return known if self._still_usable(known) else entry
 
     def _refresh(self, observed):
+        refused = None
         with self._lock:
             if self._current is observed:
-                self._current = self._cache._start(
+                self._current, refused = self._cache._start(
                     self._url, self._type, self)
+        self._report_refused(refused)
