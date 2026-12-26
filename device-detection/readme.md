@@ -1,4 +1,4 @@
-# 51Degrees Device Detection Engines
+# 51Degrees Device Detection for Python
 
 ![51Degrees](https://raw.githubusercontent.com/51Degrees/51degrees-python/main/.github/images/logo-160.png "Data rewards the curious") **v4 Device Detection Python**
 
