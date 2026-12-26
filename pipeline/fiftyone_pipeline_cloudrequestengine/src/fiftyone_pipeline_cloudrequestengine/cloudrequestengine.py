@@ -1013,6 +1013,20 @@ class CloudRequestEngine(Engine):
 
         return
 
+    def element_data_keys(self):
+
+        """!
+        The data keys the engine's data is held under, being cloud and
+        cloud-response, which give the same object, as process says. An
+        element that shares either key writes that data, so neither is
+        written where the engine has a cache that does not give copies.
+
+        @rtype: tuple
+        @return: The data keys
+        """
+
+        return (self.datakey, Constants.RESPONSE_DATA_KEY)
+
     def process(self, flowdata):
 
         """!
@@ -1031,7 +1045,7 @@ class CloudRequestEngine(Engine):
         # one bypasses_cache picks out, is made for one visitor, so it is
         # neither served from the cache nor stored in it. is_cacheable keeps
         # out every other response made for one visitor.
-        if hasattr(self, "cache") and (
+        if self.cache_in_use() is not None and (
                 humanconfidence.sealed_result_of(
                     flowdata.evidence) is not None
                 or self.bypasses_cache(flowdata.evidence)):
@@ -1040,8 +1054,9 @@ class CloudRequestEngine(Engine):
         else:
             result = super(CloudRequestEngine, self).process(flowdata)
 
-        # FlowData keeps each element's data under its datakey in lower case.
-        data = flowdata.data.get(self.datakey.lower())
+        # FlowData keeps each element's data under the data key its pipeline
+        # holds for it, in lower case.
+        data = flowdata.data.get(flowdata.data_key_of(self))
         if data is not None:
             flowdata.data[Constants.RESPONSE_DATA_KEY] = data
 

@@ -112,7 +112,17 @@ jobs:
             -e pipeline/fiftyone_pipeline_cloudrequestengine `
             -e device-detection/fiftyone_devicedetection_shared `
             -e device-detection/fiftyone_devicedetection_cloud `
-            -e ip-intelligence/fiftyone_ipintelligence_shared
+            -e ip-intelligence/fiftyone_ipintelligence_shared `
+            -e pipeline/fiftyone_pipeline_derivedproperty
+          # The on-premise agent signature tests run the agent signature
+          # element, which needs cryptography. cryptography gives
+          # free-threaded wheels from Python 3.14, so on 3.13t the package is
+          # left out and those tests skip, saying why.
+          $minor = [int](python -c "import sys; print(sys.version_info[1])")
+          if ($minor -ge 14) {
+            python -m pip install --only-binary cryptography `
+              -e pipeline/fiftyone_pipeline_agentsignature
+          }
           # These two require the on-premise package by name, which the
           # tests read from its source folder instead.
           python -m pip install --no-deps `
@@ -174,7 +184,8 @@ jobs:
             Write-Host "::group::$package"
             Push-Location $package
             $env:PYTHONPATH = Join-Path $PWD 'src'
-            # -rs lists any test that skipped, and none should here.
+            # -rs lists any test that skipped. Only the agent signature tests
+            # skip, on 3.13t, as they say.
             python -m pytest -rs tests
             if ($LASTEXITCODE) { $failed = $true }
             Pop-Location

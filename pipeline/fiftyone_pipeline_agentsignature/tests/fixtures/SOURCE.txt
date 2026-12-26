@@ -1,0 +1,64 @@
+rfc9421_appendix_b.json holds the six worked examples of Appendix B.2 of
+RFC 9421, HTTP Message Signatures, from the published text at
+https://www.rfc-editor.org/rfc/rfc9421.txt. Each entry carries the signature
+base, the Signature-Input header value and the Signature header value the RFC
+prints for that example, with the public part of the key from Appendix B.1
+that the example uses. The RFC wraps long lines using the convention of
+RFC 8792, where a line ending in a backslash continues on the next line and
+the leading white space of that next line is not part of the value. Every
+value here was unfolded by that rule, so the backslashes and the wrapping
+white space are gone and the line breaks that belong to a signature base are
+kept.
+
+rsa_limit.json holds two RSA public keys, of 8192 bits, the largest the
+package checks, and of 8256 bits, each with an RSA-PSS SHA-512 signature
+over the text it names. make_rsa_limit.py in this folder made it once, with
+keys it created, used to sign and threw away, so that no test spends time
+making keys this large. Running that script again writes new keys and
+signatures, which the tests read the same way.
+
+parity_agent_signature.json holds requests for the agent signature element
+and the answer the .NET element in 51degrees-dotnet gives for each, at commit
+5e10bc6e2 of that repository, apart from the two cases named below, whose
+answers follow RFC 9421 and this package. The 13 cases whose ids start
+"agent-signature-" are the agent signature cases of the parity corpus in
+51degrees-rust, parity/corpus/evidence.json. The cases whose ids start
+"extra-" or "trusted-" were made for these tests, signed with the Ed25519
+test key of RFC 9421 Appendix B.1.4 by tests/signing.py. A time is written
+as seconds since the epoch, and "iscrawler" says whether the .NET element set
+IsCrawler true in Device Detection's data.
+
+The 79 cases with no "settings" were answered with the element's defaults.
+The 4 cases whose ids start "trusted-" carry the settings they were answered
+with, which trust forwarded evidence.
+
+One case, "extra-token-tag", follows RFC 9421 rather than the recorded .NET
+answer. Section 2.3 of RFC 9421 makes the tag parameter a String, so a tag
+written as the token web-bot-auth is not web-bot-auth. Its expected answer is
+the one for a request with no signature tagged web-bot-auth, Invalid with the
+reason TagMismatch and IsCrawler left false, where the .NET element at that
+commit read the token as the tag and gave SignatureMismatch with IsCrawler
+true.
+
+One case, "extra-token-key-other-header", has the answer this package gives,
+made by running this package's element on it. Its signature covers a
+Signature-Input member whose key is written as a token. Section 2.1.2 of
+RFC 9421 gives the key as a String, so the key names no member and the
+component cannot be rebuilt, which is Unverified with the reason
+ComponentUnavailable. The answers the Java and .NET elements give for it are
+being confirmed.
+
+To make the expected answers again, run a .NET program that builds a
+pipeline of two flow elements. The first adds element data under "device"
+holding IsCrawler as false. The second is the AgentSignatureElement of that
+commit, built with a wait budget of 2 seconds, with trust in forwarded
+evidence as a case's settings say, and with an HTTP client that serves the
+public part of the test key as the key directory of agent.parity.test, with
+the purpose "parity", serves the same directory for slow-agent.parity.test
+only after 10 seconds, and answers 404 to every other address, as the parity
+programs of 51degrees-rust do. Give each case's evidence to a new flow data,
+process it, and write the twelve agent signature values and IsCrawler in the
+form this file holds them, a value as {"value": ...} and a value missing as
+{"noValue": ...} with its message. Then put back the expected answers of
+"extra-token-tag" and "extra-token-key-other-header" as they are, since they
+follow RFC 9421 and not the .NET element's answer.

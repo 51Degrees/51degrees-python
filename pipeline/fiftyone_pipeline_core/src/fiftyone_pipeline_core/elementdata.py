@@ -166,6 +166,24 @@ def _open_while_closing(close):
     return opened
 
 
+def _answering_set_values(get):
+
+    # A value a sharing FlowElement set is given in place of the one get
+    # would read, so every data type answers it without a change of its own.
+    @functools.wraps(get)
+    def answering(self, key, *args, **kwargs):
+        set_values = self._set_values
+        if set_values and isinstance(key, str):
+            name = key.lower()
+            if name in set_values:
+                self._check_readable(key)
+                return set_values[name]
+        return get(self, key, *args, **kwargs)
+
+    answering._answers_set_values = True
+    return answering
+
+
 class ElementData(object):
 
     """!
@@ -200,6 +218,12 @@ class ElementData(object):
     the FlowData is closed raises when it is read, and never reads another
     request's values.
 
+    A FlowElement that shares the data sets a value in it with set_value,
+    through FlowData.set_value. get, and so attribute access and [], then
+    give that value in place of the one the data would read, including in a
+    get a subclass defines. Data that keeps its values in a contents dict
+    holds the value there too, so as_dictionary() and contents give it.
+
     """
 
     def __init_subclass__(cls, **kwargs):
@@ -211,6 +235,11 @@ class ElementData(object):
         if inspect.isfunction(close) and \
                 not getattr(close, "_opens_data", False):
             cls.close = _open_while_closing(close)
+        # A get a subclass defines gives the values set_value set first.
+        get = cls.__dict__.get("get")
+        if inspect.isfunction(get) and \
+                not getattr(get, "_answers_set_values", False):
+            cls.get = _answering_set_values(get)
 
     def __init__(self, flow_element):
 
@@ -233,6 +262,10 @@ class ElementData(object):
     # its FlowData has closed. A read then raises. The pool hands a later
     # request a copy, so this instance is never opened again.
     _closed_for_reading = False
+
+    # The values set_value set, keyed by property name in lower case, or
+    # None when there are none.
+    _set_values = None
 
     def __setattr__(self, name, value):
 
@@ -277,6 +310,36 @@ class ElementData(object):
         """
 
         self._finished = False
+        self._set_values = None
+
+    def set_value(self, name, value):
+
+        """!
+        Set the property name to value, for a FlowElement that shares this
+        data, which calls FlowData.set_value rather than this. get gives the
+        value in place of the one the data would read, comparing names
+        without regard to case. Data that keeps its values in a contents
+        dict holds the value there too, under the name in lower case.
+
+        @type name: str
+        @param name: the property name
+        @type value: mixed
+        @param value: the value, as get gives it
+        @rtype: bool
+        @return: True, as the data holds the value
+        @raise Exception: when no FlowElement that writes the data is
+        processing
+
+        """
+
+        self._check_writable(name)
+        if self._set_values is None:
+            self._set_values = {}
+        self._set_values[name.lower()] = value
+        contents = _get_contents(self)
+        if contents is not None:
+            contents[name.lower()] = value
+        return True
 
     def _check_readable(self, key):
 
@@ -294,11 +357,12 @@ class ElementData(object):
             raise Exception(Messages.ELEMENT_DATA_CLOSED.format(
                 key, getattr(flow_element, "datakey", "")))
 
+    @_answering_set_values
     def get(self, key):
 
         """!
-        Get a value from the elementData contents
-        Proxy for the ElementData.getInternal method
+        Get a value from the elementData contents, or the value set_value
+        set for it. Proxy for the ElementData.getInternal method
 
         @type key: str
         @param: key

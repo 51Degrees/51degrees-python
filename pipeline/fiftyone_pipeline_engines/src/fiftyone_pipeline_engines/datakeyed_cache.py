@@ -30,6 +30,12 @@ class DataKeyedCache(object):
         
     """
 
+    # Whether the cache stores a copy of each value it is given and gives
+    # each caller a copy of its own, rather than the instance itself. An
+    # engine whose data another element writes takes only a cache that
+    # does. The caches in this package store and give the instance itself.
+    gives_copies = False
+
     def get_cache_value(self, cachekey):
 
         """!

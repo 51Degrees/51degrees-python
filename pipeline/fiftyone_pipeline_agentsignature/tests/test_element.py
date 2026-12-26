@@ -1,0 +1,585 @@
+# *********************************************************************
+# This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+#
+# This Original Work is licensed under the European Union Public Licence
+# (EUPL) v.1.2 and is subject to its terms as set out below.
+#
+# If a copy of the EUPL was not distributed with this file, You can obtain
+# one at https://opensource.org/licenses/EUPL-1.2.
+#
+# The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+# amended by the European Commission) shall be deemed incompatible for
+# the purposes of the Work and the provisions of the compatibility
+# clause in Article 5 of the EUPL shall not apply.
+#
+# If using the Work as, or as part of, a network application, by
+# including the attribution notice(s) required under Article 5 of the EUPL
+# in the end user terms of the application under an appropriate heading,
+# such notice(s) shall fulfill the requirements of that article.
+# *********************************************************************
+
+
+"""
+The agent signature flow element in a pipeline. It gives the agent
+signature of each request under its own data key and, where the request
+carries a Web Bot Auth signature, sets IsCrawler true in Device Detection's
+data, whatever the outcome.
+"""
+
+import json
+import threading
+from datetime import datetime
+
+import pytest
+
+from fiftyone_pipeline_core.aspectproperty_value import AspectPropertyValue
+from fiftyone_pipeline_core.elementdata_dictionary import \
+    ElementDataDictionary
+from fiftyone_pipeline_core.flowelement import FlowElement
+from fiftyone_pipeline_core.logger import Logger
+from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+
+from fiftyone_pipeline_agentsignature import (
+    AgentSignatureConfiguration,
+    AgentSignatureElement,
+)
+from fiftyone_pipeline_agentsignature import constants as c
+
+from .parity import PARITY_CASES, PARITY_WAIT_SECONDS, parity_http_client
+from .signing import (
+    AGENT_DIRECTORY_URL,
+    CREATED_SECONDS,
+    ED25519_TEST_KEY,
+    NOW_SECONDS,
+    corrupt,
+    directory_json,
+    sign,
+)
+from .stub_http import Clock, ManualTimer, Route, StubHttpClient
+
+SLOW_AGENT = "https://slow-agent.test"
+SLOW_DIRECTORY_URL = (
+    SLOW_AGENT + "/.well-known/http-message-signatures-directory")
+SHORT_WAIT_SECONDS = 0.1
+LONG_WAIT_SECONDS = 5
+
+# The name of each value in the parity cases, and the property it is.
+PARITY_NAMES = {
+    "status": "AgentSignature", "reason": "AgentSignatureReason",
+    "agent": "AgentSignatureAgent", "keyid": "AgentSignatureKeyId",
+    "algorithm": "AgentSignatureAlgorithm",
+    "created": "AgentSignatureCreated", "expires": "AgentSignatureExpires",
+    "nonce": "AgentSignatureNonce", "purpose": "AgentSignaturePurpose",
+    "name": "AgentSignatureName",
+    "producttoken": "AgentSignatureProductToken",
+    "cardurl": "AgentSignatureCardUrl"}
+
+PROPERTY_NAMES = [
+    "AgentSignature", "AgentSignatureReason", "AgentSignatureAgent",
+    "AgentSignatureKeyId", "AgentSignatureAlgorithm", "AgentSignatureCreated",
+    "AgentSignatureExpires", "AgentSignatureNonce", "AgentSignaturePurpose",
+    "AgentSignatureName", "AgentSignatureProductToken",
+    "AgentSignatureCardUrl"]
+
+HEADER_KEYS = [
+    "header.signature", "header.signature-input", "header.signature-agent",
+    "header.host", "header.protocol", "server.request-method",
+    "server.request-path", "server.request-query"]
+QUERY_KEYS = [
+    "query.signature", "query.signature-input", "query.signature-agent",
+    "query.host", "query.protocol", "query.request-method",
+    "query.request-path", "query.request-query"]
+
+
+class DeviceData(ElementDataDictionary):
+    """Device data that records every value set in it."""
+
+    def __init__(self, flow_element, contents):
+        super(DeviceData, self).__init__(flow_element, contents)
+        self.set_names = []
+
+    def set_value(self, name, value):
+        self.set_names.append(name)
+        return super(DeviceData, self).set_value(name, value)
+
+
+class StandIn(FlowElement):
+    """Adds data under a key with the values given, standing in for an
+    engine."""
+
+    def __init__(self, datakey, values, make=ElementDataDictionary):
+        super(StandIn, self).__init__()
+        self.datakey = datakey
+        self.values = values
+        self.make = make
+        self.properties = {
+            name.lower(): {"name": name, "type": "string"}
+            for name in values}
+
+    def process_internal(self, flowdata):
+        flowdata.set_element_data(self.make(self, {
+            name: AspectPropertyValue(value=value)
+            for name, value in self.values.items()}))
+
+
+def device_detection():
+    """Device Detection's answer for a desktop Chrome, being no crawler."""
+    return StandIn("device", {"IsCrawler": False, "IsMobile": False},
+                   DeviceData)
+
+
+class Recorder(Logger):
+
+    def __init__(self):
+        super(Recorder, self).__init__(min_level="warning")
+        self.logged = []
+
+    def log_internal(self, level, log):
+        self.logged.append((level, log["message"]))
+
+    def warnings(self):
+        return [m for level, m in self.logged if level == "warning"]
+
+
+def directories(timer=None):
+    """The test key's directory, and the slow agent's, which is held, so a
+    request waiting for it runs out its budget on the timer."""
+    return StubHttpClient(timer) \
+        .add_directory(AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY)) \
+        .add(SLOW_DIRECTORY_URL,
+             Route(directory_json(ED25519_TEST_KEY), held=True))
+
+
+def element(**settings):
+    timer = settings.setdefault("timer", ManualTimer())
+    settings.setdefault("http_client", directories(timer))
+    settings.setdefault("clock", Clock(NOW_SECONDS))
+    settings.setdefault("wait_budget_seconds", LONG_WAIT_SECONDS)
+    return AgentSignatureElement(**settings)
+
+
+def build(*elements, logger=None):
+    builder = PipelineBuilder({"add_javascript_builder": False,
+                               "use_setheader_properties": False})
+    if logger is not None:
+        builder.add_logger(logger)
+    for flow_element in elements:
+        builder.add(flow_element)
+    return builder.build()
+
+
+def process(pipeline, evidence):
+    flowdata = pipeline.create_flowdata()
+    flowdata.evidence.add_from_dict(evidence)
+    flowdata.process()
+    return flowdata
+
+
+def outcome(flowdata):
+    data = flowdata.get(c.DEFAULT_ELEMENT_DATA_KEY)
+    return (data.get("AgentSignature").value(),
+            data.get("AgentSignatureReason").value())
+
+
+def is_crawler(flowdata):
+    return flowdata.get("device").get("IsCrawler").value()
+
+
+def run(evidence, **settings):
+    return process(build(device_detection(), element(**settings)), evidence)
+
+
+# The element's shape.
+
+def test_the_data_key_is_agent_signature():
+    assert element().datakey == "agent-signature"
+
+
+def test_the_element_shares_device_detections_data():
+    assert "device" in element().shared_data_keys
+
+
+class CachedDeviceDetection(StandIn):
+    """Device Detection with a results cache that gives one instance of its
+    data to more than one request."""
+
+    def reuses_element_data(self):
+        return True
+
+
+def test_a_device_detection_that_reuses_its_data_refuses_the_pipeline():
+    cached = CachedDeviceDetection("device", {"IsCrawler": False})
+    with pytest.raises(ValueError) as raised:
+        build(cached, element())
+    message = str(raised.value)
+    assert "CachedDeviceDetection" in message
+    assert "AgentSignatureElement" in message
+
+
+def test_each_property_has_its_name_and_type():
+    properties = element().get_properties()
+    assert [p["name"] for p in properties.values()] == PROPERTY_NAMES
+    assert list(properties) == [name.lower() for name in PROPERTY_NAMES]
+    for name, meta in properties.items():
+        expected = "datetime" if name in (
+            c.PROPERTY_CREATED, c.PROPERTY_EXPIRES) else "string"
+        assert meta["type"] == expected, name
+        assert meta["description"], name
+
+
+def test_the_eight_keys_are_accepted_and_no_query_key_by_default():
+    flow_element = element()
+    for key in HEADER_KEYS:
+        assert flow_element.filter_evidence_key(key) is True, key
+        assert flow_element.filter_evidence_key(key.upper()) is True, key
+    for key in QUERY_KEYS + ["header.user-agent", "query.user-agent",
+                             "header.content-type", "server.http-request"]:
+        assert flow_element.filter_evidence_key(key) is False, key
+
+
+def test_the_query_forms_are_accepted_only_when_forwarded_evidence_is_trusted(
+        ):
+    flow_element = element(trust_forwarded_evidence=True)
+    for key in HEADER_KEYS + QUERY_KEYS:
+        assert flow_element.filter_evidence_key(key) is True, key
+    for key in ["query.user-agent", "query.content-type", "header.date"]:
+        assert flow_element.filter_evidence_key(key) is False, key
+
+
+def test_the_listed_keys_are_the_header_forms_whatever_the_trust():
+    # What a caller is told to send never depends on how this deployment
+    # reads what it receives.
+    for trusted in (False, True):
+        listed = element(
+            trust_forwarded_evidence=trusted).get_evidence_key_filter().list
+        assert listed == HEADER_KEYS
+
+
+def test_settings_have_the_configuration_defaults():
+    configuration = AgentSignatureElement().configuration
+    defaults = AgentSignatureConfiguration()
+    for name in ("cache_size", "cache_lifetime_seconds",
+                 "negative_cache_lifetime_seconds", "wait_budget_seconds",
+                 "fetch_timeout_seconds", "clock_skew_seconds",
+                 "max_lifetime_seconds", "allow_legacy_signature_agent",
+                 "allow_inline_directory", "trust_forwarded_evidence",
+                 "max_response_bytes", "concurrency"):
+        assert getattr(configuration, name) == getattr(defaults, name), name
+    assert configuration.wait_budget_seconds == 0.35
+    assert configuration.trust_forwarded_evidence is False
+
+
+def test_settings_are_matched_without_regard_to_case_or_underscores():
+    configuration = AgentSignatureElement(
+        WaitBudgetSeconds=1, trust_forwarded_evidence=True,
+        CACHE_SIZE=5).configuration
+    assert configuration.wait_budget_seconds == 1
+    assert configuration.trust_forwarded_evidence is True
+    assert configuration.cache_size == 5
+
+
+def test_an_unknown_setting_is_refused():
+    with pytest.raises(ValueError, match="'registry'"):
+        AgentSignatureElement(registry="https://example.com")
+
+
+def test_a_period_out_of_range_is_refused_when_the_element_is_built():
+    with pytest.raises(ValueError):
+        AgentSignatureElement(wait_budget_seconds=-1)
+
+
+def test_a_configuration_and_settings_together_are_refused():
+    with pytest.raises(ValueError):
+        AgentSignatureElement(AgentSignatureConfiguration(), cache_size=5)
+
+
+def test_the_element_is_built_from_a_pipeline_configuration():
+    pipeline = PipelineBuilder().build_from_configuration({
+        "PipelineOptions": {"Elements": [{
+            "elementPath": "fiftyone_pipeline_agentsignature",
+            "elementName": "AgentSignatureElement",
+            "elementParameters": {"wait_budget_seconds": 1,
+                                  "trust_forwarded_evidence": True}}]}})
+    flow_element = pipeline.get_element("agent-signature")
+    assert flow_element.configuration.wait_budget_seconds == 1
+    assert flow_element.filter_evidence_key("query.signature") is True
+
+
+# Its own data.
+
+def test_a_request_with_no_signature_is_absent_and_says_why():
+    flowdata = run({"header.host": "example.com"})
+    assert outcome(flowdata) == (c.STATUS_ABSENT, c.REASON_NO_SIGNATURE)
+    data = flowdata.get("agent-signature")
+    agent = data.get("AgentSignatureAgent")
+    assert agent.has_value() is False
+    assert agent.no_value_message() == \
+        "No signature headers were present in the request"
+    assert data.agentsignaturename.no_value_message() == \
+        "No agent card available"
+
+
+def test_requests_with_no_signature_each_have_their_own_data():
+    pipeline = build(device_detection(), element())
+    first = process(pipeline, {})
+    second = process(pipeline, {})
+    assert first.get("agent-signature") is not second.get("agent-signature")
+    assert outcome(second) == (c.STATUS_ABSENT, c.REASON_NO_SIGNATURE)
+
+
+def test_a_verified_signature_gives_its_values():
+    flowdata = run(sign(nonce="a-nonce").evidence())
+    assert outcome(flowdata) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+    data = flowdata.get("agent-signature")
+    assert data.agentsignatureagent.value() == "https://signature-agent.test"
+    assert data.agentsignaturenonce.value() == "a-nonce"
+    assert isinstance(data.agentsignaturecreated.value(), datetime)
+
+
+# Setting IsCrawler.
+
+def timeout_request():
+    return sign(agent=SLOW_AGENT).evidence()
+
+
+def no_agent_request():
+    evidence = sign(agent=None).evidence()
+    evidence["header.signature-agent"] = \
+        'agent1="https://signature-agent.test"'
+    return evidence
+
+
+@pytest.mark.parametrize("make, settings, status", [
+    pytest.param(lambda: sign().evidence(), {}, c.STATUS_VERIFIED,
+                 id="verified"),
+    pytest.param(lambda: corrupt(sign()).evidence(), {}, c.STATUS_INVALID,
+                 id="invalid"),
+    pytest.param(no_agent_request, {}, c.STATUS_UNVERIFIED, id="unverified"),
+    pytest.param(timeout_request,
+                 {"wait_budget_seconds": SHORT_WAIT_SECONDS},
+                 c.STATUS_TIMEOUT, id="timeout"),
+])
+def test_every_outcome_of_a_web_bot_auth_signature_sets_is_crawler(
+        make, settings, status):
+    flowdata = run(make(), **settings)
+    assert outcome(flowdata)[0] == status
+    device = flowdata.get("device")
+    value = device.get("IsCrawler")
+    assert value.has_value() is True
+    assert value.value() is True
+    # Every way of reading the device data gives the value set.
+    assert device.iscrawler.value() is True
+    assert device["IsCrawler"].value() is True
+    assert device.set_names == ["IsCrawler"]
+    assert device.get("IsMobile").value() is False
+    assert dict(flowdata.errors) == {}
+
+
+def signature_alone():
+    return {"header.signature": sign().signature, "header.host": "example.com"}
+
+
+def input_alone():
+    return {"header.signature-input": sign().signature_input,
+            "header.host": "example.com"}
+
+
+@pytest.mark.parametrize("make, reason", [
+    pytest.param(lambda: {"header.host": "example.com"},
+                 c.REASON_NO_SIGNATURE, id="no-signature"),
+    pytest.param(lambda: sign(tag="other").evidence(),
+                 c.REASON_TAG_MISMATCH, id="another-tag"),
+    pytest.param(lambda: sign(tag=None).evidence(),
+                 c.REASON_TAG_MISMATCH, id="no-tag"),
+    pytest.param(signature_alone, c.REASON_MALFORMED, id="signature-alone"),
+    pytest.param(input_alone, c.REASON_MALFORMED, id="input-alone"),
+    pytest.param(lambda: dict(sign().evidence(),
+                              **{"header.signature-input": "sig1=((("}),
+                 c.REASON_MALFORMED, id="unreadable-header"),
+    pytest.param(lambda: {"header.signature-agent":
+                          'agent1="https://signature-agent.test"'},
+                 c.REASON_NO_SIGNATURE, id="signature-agent-alone"),
+])
+def test_a_request_without_a_web_bot_auth_signature_leaves_device_data(
+        make, reason):
+    flowdata = run(make())
+    assert outcome(flowdata)[1] == reason
+    device = flowdata.get("device")
+    assert device.set_names == []
+    assert device.get("IsCrawler").value() is False
+    assert dict(flowdata.errors) == {}
+
+
+def test_an_unreadable_signature_agent_with_a_tagged_signature_sets_it():
+    evidence = sign().evidence()
+    evidence["header.signature-agent"] = "agent1=((("
+    flowdata = run(evidence)
+    assert outcome(flowdata) == (c.STATUS_INVALID, c.REASON_MALFORMED)
+    assert is_crawler(flowdata) is True
+
+
+def forwarded(evidence):
+    return {key.replace("header.", "query."): value
+            for key, value in evidence.items()}
+
+
+def test_a_signature_under_the_trusted_query_keys_sets_it():
+    flowdata = run(forwarded(sign().evidence()),
+                   trust_forwarded_evidence=True)
+    assert outcome(flowdata) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+    assert is_crawler(flowdata) is True
+
+
+def test_a_signature_under_the_query_keys_is_ignored_when_not_trusted():
+    flowdata = run(forwarded(sign().evidence()))
+    assert outcome(flowdata) == (c.STATUS_ABSENT, c.REASON_NO_SIGNATURE)
+    assert is_crawler(flowdata) is False
+
+
+def test_a_pipeline_with_no_device_detection_runs_the_element():
+    logger = Recorder()
+    pipeline = build(element(), logger=logger)
+    flowdata = process(pipeline, sign().evidence())
+    assert outcome(flowdata) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+    assert "device" not in flowdata.data
+    assert dict(flowdata.errors) == {}
+    assert logger.warnings() == []
+
+
+def test_device_detection_after_the_element_writes_one_warning():
+    logger = Recorder()
+    pipeline = build(element(), device_detection(), logger=logger)
+    assert len(logger.warnings()) == 1
+    assert "after" in logger.warnings()[0]
+    # The element still gives its own properties, and Device Detection's
+    # value stands.
+    flowdata = process(pipeline, sign().evidence())
+    assert outcome(flowdata) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+    assert is_crawler(flowdata) is False
+
+
+def test_device_detection_before_the_element_writes_no_warning():
+    logger = Recorder()
+    build(device_detection(), element(), logger=logger)
+    assert logger.warnings() == []
+
+
+def test_a_value_set_in_one_request_does_not_reach_the_next():
+    pipeline = build(device_detection(), element())
+    assert is_crawler(process(pipeline, sign().evidence())) is True
+    assert is_crawler(process(pipeline, {})) is False
+
+
+# A pipeline the default builder makes, as the readme shows, which adds the
+# JSON bundler and the JavaScript builder that write every value as JSON.
+
+def default_pipeline(**settings):
+    return PipelineBuilder() \
+        .add(device_detection()) \
+        .add(element(**settings)) \
+        .build()
+
+
+def expired_request():
+    return sign(created=CREATED_SECONDS - 100,
+                expires=CREATED_SECONDS - 90).evidence()
+
+
+@pytest.mark.parametrize("make, settings, status, reason", [
+    pytest.param(lambda: {"header.host": "example.com"}, {},
+                 c.STATUS_ABSENT, c.REASON_NO_SIGNATURE, id="absent"),
+    pytest.param(lambda: sign().evidence(), {}, c.STATUS_VERIFIED,
+                 c.REASON_VERIFIED, id="verified"),
+    pytest.param(lambda: corrupt(sign()).evidence(), {}, c.STATUS_INVALID,
+                 c.REASON_SIGNATURE_MISMATCH, id="invalid"),
+    pytest.param(expired_request, {}, c.STATUS_INVALID, c.REASON_EXPIRED,
+                 id="expired"),
+    pytest.param(lambda: sign(tag="other").evidence(), {}, c.STATUS_INVALID,
+                 c.REASON_TAG_MISMATCH, id="another-tag"),
+    pytest.param(no_agent_request, {}, c.STATUS_UNVERIFIED,
+                 c.REASON_NO_AGENT, id="unverified"),
+    pytest.param(timeout_request,
+                 {"wait_budget_seconds": SHORT_WAIT_SECONDS},
+                 c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING, id="timeout"),
+])
+def test_every_outcome_runs_in_a_pipeline_the_default_builder_makes(
+        make, settings, status, reason):
+    flowdata = process(default_pipeline(**settings), make())
+    assert outcome(flowdata) == (status, reason)
+    assert dict(flowdata.errors) == {}
+    written = flowdata.jsonbundler.json["agent-signature"]
+    assert written["agentsignature"] == status
+    assert json.loads(json.dumps(flowdata.jsonbundler.json)) == \
+        flowdata.jsonbundler.json
+    assert flowdata.javascriptbuilder.javascript
+
+
+def test_the_default_builder_writes_the_times_as_dotnet_does():
+    flowdata = process(default_pipeline(), sign().evidence())
+    written = flowdata.jsonbundler.json["agent-signature"]
+    # The .NET JSON builder writes a point in time in ISO 8601 form.
+    assert written["agentsignaturecreated"] == "2025-01-01T00:00:00+00:00"
+    assert written["agentsignatureexpires"] == "2124-12-08T00:00:00+00:00"
+    # The property itself keeps its type.
+    data = flowdata.get("agent-signature")
+    assert isinstance(data.agentsignaturecreated.value(), datetime)
+
+
+# Parity with the .NET element, run in a pipeline.
+
+@pytest.fixture(scope="module")
+def parity_pipelines():
+    slow = threading.Event()
+    made = {}
+
+    def pipeline(settings):
+        key = json.dumps(settings, sort_keys=True)
+        if key not in made:
+            timer = ManualTimer()
+            made[key] = build(device_detection(), AgentSignatureElement(
+                http_client=parity_http_client(slow, timer),
+                wait_budget_seconds=PARITY_WAIT_SECONDS,
+                clock=Clock(NOW_SECONDS), timer=timer, **settings))
+        return made[key]
+
+    yield pipeline
+    slow.set()
+
+
+def as_reference(flowdata):
+    """Every value the element gives, in the form of the parity cases."""
+    data = flowdata.get(c.DEFAULT_ELEMENT_DATA_KEY)
+    written = {}
+    for name in PARITY_NAMES:
+        value = data.get(PARITY_NAMES[name])
+        if name in ("status", "reason"):
+            written[name] = value.value()
+        elif not value.has_value():
+            written[name] = {"noValue": value.no_value_message()}
+        elif name in ("created", "expires"):
+            written[name] = {"value": int(value.value().timestamp())}
+        else:
+            written[name] = {"value": value.value()}
+    written["iscrawler"] = is_crawler(flowdata)
+    return written
+
+
+@pytest.mark.parametrize(
+    "case", [pytest.param(case, id=case["id"]) for case in PARITY_CASES])
+def test_every_value_matches_the_reference_element(parity_pipelines, case):
+    flowdata = process(parity_pipelines(case.get("settings", {})),
+                       case["evidence"])
+    assert as_reference(flowdata) == case["expected"]
+    assert dict(flowdata.errors) == {}
+
+
+def test_the_parity_cases_hold_the_corpus_and_both_answers():
+    ids = [case["id"] for case in PARITY_CASES]
+    assert len(ids) == 83
+    assert len([case for case in PARITY_CASES
+                if "settings" not in case]) == 79
+    assert len([i for i in ids if i.startswith("agent-signature-")]) == 13
+    answers = {case["expected"]["iscrawler"] for case in PARITY_CASES}
+    assert answers == {True, False}

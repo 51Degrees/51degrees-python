@@ -111,6 +111,18 @@ class SwigData(AspectData):
         super(SwigData, self)._clear()
         self.swig_results = None
 
+    def _check_readable(self, key):
+
+        """!
+        Raise once the results are closed, as reading any property then
+        does, a value another element set included. See
+        ElementData._check_readable.
+        """
+
+        if self.swig_results is None:
+            raise Exception(RESULTS_CLOSED)
+        super(SwigData, self)._check_readable(key)
+
     def get(self, key):
 
         """!
@@ -122,8 +134,7 @@ class SwigData(AspectData):
 
         # Checked here, because AspectData.get turns an exception from
         # get_internal into a missing property message.
-        if self.swig_results is None:
-            raise Exception(RESULTS_CLOSED)
+        self._check_readable(key)
 
         return super(SwigData, self).get(key)
 

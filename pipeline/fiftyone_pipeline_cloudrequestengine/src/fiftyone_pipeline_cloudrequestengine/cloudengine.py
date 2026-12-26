@@ -132,6 +132,12 @@ class CloudEngine(Engine):
         else:
             _LOGGER.warning(message)
 
+    def _cache_reuses_data(self, cache):
+
+        # process never reads a cache, so each request has data of its own
+        # whatever cache the engine holds, and another element may write it.
+        return False
+
     def process(self, flowdata):
 
         """!

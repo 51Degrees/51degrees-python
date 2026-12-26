@@ -1,0 +1,160 @@
+# *********************************************************************
+# This Original Work is copyright of 51 Degrees Mobile Experts Limited.
+# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
+#
+# This Original Work is licensed under the European Union Public Licence
+# (EUPL) v.1.2 and is subject to its terms as set out below.
+#
+# If a copy of the EUPL was not distributed with this file, You can obtain
+# one at https://opensource.org/licenses/EUPL-1.2.
+#
+# The 'Compatible Licences' set out in the Appendix to the EUPL (as may be
+# amended by the European Commission) shall be deemed incompatible for
+# the purposes of the Work and the provisions of the compatibility
+# clause in Article 5 of the EUPL shall not apply.
+#
+# If using the Work as, or as part of, a network application, by
+# including the attribution notice(s) required under Article 5 of the EUPL
+# in the end user terms of the application under an appropriate heading,
+# such notice(s) shall fulfill the requirements of that article.
+# *********************************************************************
+
+"""
+The time the agent signature element waits by. A request waits for a key
+directory fetch for no longer than its wait budget, and a fetch is stopped
+at its time limit. Both go through a timer, which the tests replace with
+one they move by hand.
+"""
+
+import heapq
+import itertools
+import logging
+import os
+import threading
+import time
+
+LOGGER = logging.getLogger(__name__)
+
+# A request that is waiting checks this often whether it has been abandoned.
+STOP_CHECK_SECONDS = 0.01
+
+
+class TimerHandle:
+
+    """!
+    A callback a timer will run, which cancel stops if it has not run yet.
+    """
+
+    def __init__(self, callback):
+        self._callback = callback
+        self._lock = threading.Lock()
+
+    def cancel(self):
+        with self._lock:
+            self._callback = None
+
+    def run(self):
+        with self._lock:
+            callback, self._callback = self._callback, None
+        if callback is not None:
+            callback()
+
+
+class SystemTimer:
+
+    """!
+    The timer used unless another is given, which waits in real time. It
+    runs every callback on one thread, started when first needed, so a
+    callback must return at once.
+    """
+
+    def __init__(self):
+        self._condition = threading.Condition()
+        self._queue = []
+        self._order = itertools.count()
+        self._thread = None
+
+    def _after_fork(self):
+        # A child process has none of its parent's threads, and none of the
+        # parent's fetches to stop, so it starts again with nothing queued.
+        self._condition = threading.Condition()
+        self._queue = []
+        self._thread = None
+
+    @staticmethod
+    def monotonic():
+        """!
+        The time in seconds from a fixed point, which only moves forward.
+        """
+        return time.monotonic()
+
+    @staticmethod
+    def wait_for(future, seconds, stop_event=None):
+        """!
+        Wait for a future for no longer than seconds, and no longer than
+        stop_event is clear.
+
+        @rtype: bool
+        @return: True when the future finished
+        """
+        done = threading.Event()
+        future.add_done_callback(lambda _: done.set())
+        if stop_event is None:
+            return done.wait(seconds)
+        deadline = time.monotonic() + seconds
+        while not done.is_set():
+            if stop_event.is_set():
+                return False
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            done.wait(min(remaining, STOP_CHECK_SECONDS))
+        return True
+
+    def call_later(self, seconds, callback):
+        """!
+        Run callback once seconds have passed, on the timer's own thread.
+
+        @rtype: TimerHandle
+        """
+        handle = TimerHandle(callback)
+        with self._condition:
+            heapq.heappush(self._queue, (
+                time.monotonic() + seconds, next(self._order), handle))
+            if self._thread is None:
+                # A daemon thread, so a pending callback never holds up the
+                # process from exiting. It is kept only once it has started,
+                # so a start that fails is tried again by the next call.
+                thread = threading.Thread(
+                    target=self._run, name="agent-signature-timer",
+                    daemon=True)
+                thread.start()
+                self._thread = thread
+            self._condition.notify()
+        return handle
+
+    def _run(self):
+        while True:
+            with self._condition:
+                while True:
+                    if not self._queue:
+                        self._condition.wait()
+                        continue
+                    delay = self._queue[0][0] - time.monotonic()
+                    if delay <= 0:
+                        handle = heapq.heappop(self._queue)[2]
+                        break
+                    self._condition.wait(delay)
+            try:
+                handle.run()
+            except Exception:  # noqa: B902
+                # The thread serves every later callback, so one that fails
+                # is logged and the rest still run.
+                LOGGER.exception("A timed callback failed.")
+
+
+SYSTEM_TIMER = SystemTimer()
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=SYSTEM_TIMER._after_fork)

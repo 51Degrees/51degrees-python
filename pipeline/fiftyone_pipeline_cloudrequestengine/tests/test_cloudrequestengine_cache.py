@@ -34,6 +34,7 @@ import json
 
 from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import \
     CloudRequestEngine
+from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_pipeline_engines.aspectdata_dictionary import \
     AspectDataDictionary
@@ -124,6 +125,16 @@ class AlwaysHitCache(BasicDictionaryCache):
         return self.entry
 
 
+class ResponseWriter(FlowElement):
+    """Shares the data the Cloud Request Engine gives under cloud-response."""
+
+    shared_data_keys = ("cloud-response",)
+
+    def __init__(self):
+        super(ResponseWriter, self).__init__()
+        self.datakey = "writer"
+
+
 class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
 
     def pipeline_for(self, client, cache):
@@ -173,6 +184,47 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
         engine, pipeline = self.pipeline_for(client, cache)
         cache.entry = AspectDataDictionary(engine, {"cloud": entry_text})
         return self.answer_for(pipeline), client.data_requests
+
+    def test_an_engine_whose_cache_was_removed_asks_the_service_each_time(
+            self):
+        answer = json.dumps({"device": {"ismobile": True}})
+        client = CountingClient(answer)
+        engine, pipeline = self.pipeline_for(client, BasicDictionaryCache())
+        engine.set_cache(None)
+        for _ in range(2):
+            self.assertEqual(answer, self.answer_for(pipeline))
+            self.assertEqual(answer, self.answer_for(
+                pipeline, [("query.ja4", PER_VISITOR_VALUES["ja4"])]))
+        self.assertEqual(4, client.data_requests)
+
+    def test_the_engine_holds_its_data_under_both_keys(self):
+        engine = CloudRequestEngine({
+            "resource_key": "resource_key",
+            "http_client": CountingClient("{}")})
+        self.assertEqual(("cloud", "cloud-response"),
+                         engine.element_data_keys())
+
+    def test_an_element_writing_the_cloud_response_refuses_a_cache(self):
+        answer = json.dumps({"device": {"ismobile": True}})
+        for when in ("before", "after"):
+            with self.subTest(given=when):
+                engine = CloudRequestEngine({
+                    "resource_key": "resource_key",
+                    "http_client": CountingClient(answer)})
+                builder = PipelineBuilder({
+                    "add_javascript_builder": False,
+                    "use_setheader_properties": False}) \
+                    .add(engine).add(ResponseWriter())
+                if when == "before":
+                    engine.set_cache(BasicDictionaryCache())
+                    with self.assertRaises(ValueError) as raised:
+                        builder.build()
+                else:
+                    pipeline = builder.build()
+                    self.addCleanup(pipeline.close)
+                    with self.assertRaises(ValueError) as raised:
+                        engine.set_cache(BasicDictionaryCache())
+                self.assertIn("ResponseWriter", str(raised.exception))
 
     def test_an_ordinary_response_is_cached(self):
         answer = json.dumps({"device": {"ismobile": True}})
