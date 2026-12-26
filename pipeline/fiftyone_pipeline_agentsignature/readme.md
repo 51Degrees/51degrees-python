@@ -156,6 +156,27 @@ print(signature.get("AgentSignature").value(),
 `AgentSignatureEvaluator`, which the element wraps, works out the agent
 signature of one request's evidence without a pipeline.
 
+## Logging
+
+The element writes to the Python loggers under
+`fiftyone_pipeline_agentsignature`.
+
+| What happened | Level |
+| --- | --- |
+| A key directory, a JWKS, or an agent card was asked for and could not be read | A warning once an hour for each address and kind of document, for the first 1,000 in the hour, then debug |
+| A request was signed with a shared secret, which the protocol forbids | A warning once an hour for each key id, for the first 1,000 in the hour, then debug |
+| An address was not asked for, because it may not be fetched or too many fetches wait | Debug |
+| A key set carried in a `data:` URI could not be read | Debug |
+| A request read Timeout | Debug |
+
+Each hour starts with the first warning in it. An address or a key id is cut
+to 200 characters, and a quote mark or a character that does not print is
+written as an escape. Where Device Detection comes after the element, the
+warning about it goes to the pipeline's logger.
+
+What a logger or one of its handlers raises is dropped, so a line that cannot
+be written changes no request's answer and stops no fetch.
+
 ## Example
 
 The [agent signature example](https://github.com/51Degrees/51degrees-python/blob/main/pipeline/fiftyone_pipeline_agentsignature/examples/agent_signature.py)

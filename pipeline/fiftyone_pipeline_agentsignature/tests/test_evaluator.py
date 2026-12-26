@@ -108,7 +108,8 @@ def test_defaults_are_the_reference_defaults():
     "max_lifetime_seconds",
 ])
 @pytest.mark.parametrize("value", [
-    -1, 365 * 24 * 60 * 60 + 1, float("nan"), float("inf"), "60"])
+    -1, 365 * 24 * 60 * 60 + 1, float("nan"), float("inf"), "60",
+    None])
 def test_a_period_out_of_range_is_refused(name, value):
     with pytest.raises(ValueError):
         AgentSignatureConfiguration(**{name: value})
@@ -729,6 +730,31 @@ def test_a_shared_secret_is_warned_of_once_for_each_key_id(
         caplog, ["one", "one", "two", "one"], algorithm) == [
             ("WARNING", "one"), ("DEBUG", "one"),
             ("WARNING", "two"), ("DEBUG", "one")]
+
+
+@pytest.mark.parametrize("signed,answer,warned", [
+    # The second signature verifies, and answers the request.
+    ([sign(key_id="one", algorithm=None), sign(label="sig2")],
+     (c.STATUS_VERIFIED, c.REASON_VERIFIED), ["one"]),
+    # The first signature's outcome is reported.
+    ([corrupt(sign()), sign(label="sig2", key_id="one", algorithm=None)],
+     (c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH), ["one"]),
+    ([sign(key_id="one", algorithm=None),
+      sign(label="sig2", key_id="two", algorithm=None)],
+     (c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM), ["one", "two"]),
+])
+def test_a_shared_secret_is_logged_for_each_signature_checked(
+        caplog, signed, answer, warned):
+    keys = json.loads(directory_json(ED25519_TEST_KEY))
+    keys["keys"] += [{"kty": "oct", "kid": key_id} for key_id in warned]
+    evaluator = _evaluator(StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, json.dumps(keys)))
+    caplog.set_level("DEBUG", logger=evaluator_module.LOGGER.name)
+    assert _outcome(evaluator.evaluate(merge(*signed).evidence())) == answer
+    assert [(record.levelname, re.search(
+        "using key id '(.*?)'", record.getMessage()).group(1))
+        for record in caplog.records] == [
+            ("WARNING", key_id) for key_id in warned]
 
 
 def test_another_algorithm_not_supported_gives_no_shared_secret_warning(

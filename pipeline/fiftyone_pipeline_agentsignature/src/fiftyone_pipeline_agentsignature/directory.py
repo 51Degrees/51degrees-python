@@ -794,8 +794,8 @@ class FetchAttempt:
     response being read, which wakes the fetch's thread to close it. A
     stopped fetch logs nothing more. A fetch the cache runs is made with
     logs False, so the fetcher logs no failure of its own, and the cache
-    writes the one warning, for the stop or for the fetch's failure,
-    whichever it settled on.
+    writes the one line, for the stop or for the fetch's failure, whichever
+    it settled on.
     """
 
     def __init__(self, logs=True):
@@ -1294,22 +1294,29 @@ class _FetchRunner:
     def _run(self, job):
         while job is not None:
             try:
-                job()
-            except Exception:  # noqa: B902
-                # A job that raises is let go, and the thread carries on with
-                # the next rather than being lost. The job has set its result
-                # unless what raised came before it, in which case the timer's
-                # stop settles it where the timer had taken the time limit. A
-                # BaseException, such as SystemExit, is not caught, and ends
-                # the thread.
-                with LOG_GUARD:
-                    LOGGER.exception("A key directory fetch raised.")
+                self._run_one(job)
+            except BaseException:  # noqa: B902
+                # Such as SystemExit, from the job or from a log handler. The
+                # thread is the runner's own, so it carries on with the next
+                # job, and its place is freed once none waits.
+                pass
             with self._lock:
                 if self._waiting:
                     job = self._waiting.popleft()
                 else:
                     job = None
                     self._running -= 1
+
+    @staticmethod
+    def _run_one(job):
+        try:
+            job()
+        except Exception:  # noqa: B902
+            # A job that raises is let go. It has set its result unless what
+            # raised came before it, in which case the timer's stop settles it
+            # where the timer had taken the time limit.
+            with LOG_GUARD:
+                LOGGER.exception("A key directory fetch raised.")
 
 
 class WaitBudget:
@@ -1441,6 +1448,8 @@ class DirectoryCache:
             return slot
 
     def _start(self, url, agent_type, slot=None):
+        # Gives the future of the fetch, and the entry to log where the fetch
+        # found no place, or None. The caller logs it, once it holds no lock.
         with self._lock:
             self._fetch_count += 1
         future = Future()
@@ -1496,7 +1505,7 @@ class DirectoryCache:
                 result = DirectoryEntry.failed(
                     self._clock(), str(exception))
             limit.cancel()
-            # One warning, for whichever result was settled on under the
+            # One line, for whichever result was settled on under the
             # lock. The stop writes its own, as a client that ignores the
             # time limit may never come back here.
             if finish(result) and not result.success:
@@ -1511,12 +1520,12 @@ class DirectoryCache:
                 entry = DirectoryEntry.failed(
                     NOT_REMEMBERED, QUEUE_FULL, tried=False)
                 finish(entry)
-                self._fetcher.report_failure(url, agent_type, entry)
+                return future, entry
         except BaseException as exception:  # noqa: B902
             # No thread could be started, which is a directory that could
             # not be had rather than a reason to fail the request.
             finish(DirectoryEntry.failed(self._clock(), str(exception)))
-        return future
+        return future, None
 
     def _report_stop(self, url, agent_type):
         # A thread of its own, as a logging handler can wait and the timer
@@ -1548,11 +1557,20 @@ class _Slot:
         self._last_success = None
 
     def _current_future(self, start):
+        refused = None
         with self._lock:
             if self._current is None and start:
-                self._current = self._cache._start(
+                self._current, refused = self._cache._start(
                     self._url, self._type, self)
-            return self._current
+            current = self._current
+        self._report_refused(refused)
+        return current
+
+    def _report_refused(self, entry):
+        # Called with the lock free, as a logging handler can wait and every
+        # request for the agent takes the lock.
+        if entry is not None:
+            self._cache._fetcher.report_failure(self._url, self._type, entry)
 
     def resolve(self, stop_event, budget=None):
         cache = self._cache
@@ -1614,7 +1632,9 @@ class _Slot:
         return known if self._still_usable(known) else entry
 
     def _refresh(self, observed):
+        refused = None
         with self._lock:
             if self._current is observed:
-                self._current = self._cache._start(
+                self._current, refused = self._cache._start(
                     self._url, self._type, self)
+        self._report_refused(refused)
