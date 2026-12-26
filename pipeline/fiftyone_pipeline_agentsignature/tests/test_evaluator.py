@@ -808,6 +808,60 @@ def test_a_component_in_a_rewritten_form_cannot_be_rebuilt(
         c.STATUS_UNVERIFIED, c.REASON_COMPONENT_UNAVAILABLE)
 
 
+@pytest.mark.parametrize("host,components,extra", [
+    pytest.param("example.com", [('"@scheme"', "https")],
+                 {"header.protocol": "https\u00a0"},
+                 id="no-break space after the scheme"),
+    pytest.param("example.com", [
+        ('"@target-uri"', "https://example.com/path/to/resource?a=1")],
+        dict(REQUEST_LINE, **{"header.protocol": "https\u2003"}),
+        id="em space after the scheme of the target URI"),
+    pytest.param("example.com", [('"host"', "example.com")],
+                 {"header.host": "example.com\u00a0"},
+                 id="no-break space after a header"),
+    pytest.param("example.com", [('"@path"', "/?")],
+                 dict(REQUEST_LINE, **{"server.request-path": "/\u00e9"}),
+                 id="path"),
+    pytest.param("example.com", [('"@query"', "??")],
+                 dict(REQUEST_LINE, **{"server.request-query": "\u20ac"}),
+                 id="query"),
+    pytest.param("example.com", [('"@method"', "?")],
+                 dict(REQUEST_LINE, **{"server.request-method": "\u00e9"}),
+                 id="method"),
+    pytest.param("ex?mple.com", [], {"header.host": "ex\u00e4mple.com"},
+                 id="host"),
+    # The Kelvin sign, whose lower case is the ASCII letter k.
+    pytest.param("k.test", [], {"header.host": "\u212a.test"},
+                 id="host whose lower case is ASCII"),
+    pytest.param("example.com", [('"@scheme"', "k")],
+                 {"header.protocol": "\u212a"},
+                 id="scheme whose lower case is ASCII"),
+])
+def test_a_value_that_is_not_ascii_cannot_be_rebuilt(
+        host, components, extra):
+    # The signature is good over the value with its white space trimmed, its
+    # case lowered, or '?' in place of the character.
+    signed = sign(host=host, extra_components=components)
+    result = _evaluator().evaluate(signed.evidence(extra=extra))
+    assert _outcome(result) == (
+        c.STATUS_UNVERIFIED, c.REASON_COMPONENT_UNAVAILABLE)
+
+
+def test_spaces_and_tabs_around_a_value_are_trimmed():
+    signed = sign(extra_components=[
+        ('"@scheme"', "https"), ('"host"', "example.com")])
+    result = _evaluator().evaluate(signed.evidence(
+        host="\t example.com \t", scheme=" https\t"))
+    assert _outcome(result) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+
+
+@pytest.mark.parametrize("host", [" ", "\t", "  \t "])
+def test_a_host_of_only_white_space_gives_no_authority(host):
+    result = _evaluator().evaluate(sign(host="").evidence(host=host))
+    assert _outcome(result) == (
+        c.STATUS_UNVERIFIED, c.REASON_COMPONENT_UNAVAILABLE)
+
+
 def test_legal_spacing_in_the_headers_still_verifies():
     signed = sign(agent_header_parameters="; type=directory",
                   agent_signed_parameters=";type=directory")

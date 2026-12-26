@@ -41,6 +41,8 @@ from .signature_base import (
     build_authority,
     build_signature_base,
     has_repeated_identifier,
+    lower_ascii,
+    trim,
 )
 from .signature_input import build_candidates, carries_web_bot_auth
 from .structured_field import parse_dictionary, serialize
@@ -479,9 +481,7 @@ class AgentSignatureEvaluator:
             return outcome._fail(
                 c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM,
                 Messages.NO_VALUE_DETAIL_NOT_SENT)
-        # A character outside ASCII cannot have been signed as itself, so it
-        # is checked as '?', which makes the check fail as it should.
-        if not verify(algorithm, key, base.encode("ascii", errors="replace"),
+        if not verify(algorithm, key, base.encode("ascii"),
                       candidate.signature):
             return outcome._fail(
                 c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH,
@@ -579,7 +579,7 @@ class _ComponentResolver:
             member = dictionary.get(label) if dictionary is not None \
                 else None
             return serialize(member) if member is not None else None
-        return header.strip()
+        return trim(header)
 
     def _derived(self, name, component):
         if component.has_parameter("req"):
@@ -590,10 +590,12 @@ class _ComponentResolver:
                 return None
             scheme = self._header(c.EVIDENCE_PROTOCOL_NAME)
             return build_authority(
-                host, scheme.strip().lower() if scheme is not None else None)
+                host, lower_ascii(trim(scheme))
+                if scheme is not None else None)
         if name == "@scheme":
             protocol = self._header(c.EVIDENCE_PROTOCOL_NAME)
-            return protocol.strip().lower() if protocol is not None else None
+            return lower_ascii(trim(protocol)) \
+                if protocol is not None else None
         if name == "@method":
             # RFC 9421 section 2.2.1 takes the method as the request carried
             # it, with no change to its case.
@@ -621,7 +623,7 @@ class _ComponentResolver:
         query = self._request_line(c.EVIDENCE_REQUEST_QUERY_KEY)
         if scheme is None or host is None or path is None or query is None:
             return None
-        scheme = scheme.strip().lower()
+        scheme = lower_ascii(trim(scheme))
         authority = build_authority(host, scheme)
         if authority is None:
             return None

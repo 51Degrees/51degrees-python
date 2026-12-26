@@ -421,12 +421,14 @@ def test_base_is_built_up_to_the_limit(over, built):
         assert len(text.encode("utf-8")) == MAX_SIGNATURE_BASE_BYTES
 
 
-def test_the_limit_counts_utf_8_bytes():
+@pytest.mark.parametrize("value", [
+    "\u00e9", "\u00a0", "a\u2003", "\udce9",
+    "\u00e9" * MAX_SIGNATURE_BASE_BYTES])
+def test_a_value_that_is_not_ascii_builds_no_base_whatever_its_length(value):
     text, too_large = build_signature_base(
-        [_item('"a"')], PARAMS,
-        lambda name, item: "é" * (MAX_SIGNATURE_BASE_BYTES // 2))
+        [_item('"a"')], PARAMS, lambda name, item: value)
     assert text is None
-    assert too_large
+    assert not too_large
 
 
 @pytest.mark.parametrize("item", ["1", "?1", "token"])
@@ -469,6 +471,11 @@ def test_different_components_are_not_repeats():
     ("example.com:80", "http", "example.com"),
     ("example.com:8443", "https", "example.com:8443"),
     (" example.com ", "https", "example.com"),
+    ("\texample.com\t", "https", "example.com"),
+    ("\u00a0Example.com", "https", "\u00a0Example.com"),
+    ("\u212a.test", "https", "\u212a.test"),
+    (" ", "https", None),
+    ("\t ", "https", None),
     ("[::1]:443", "https", "[::1]"),
     ("[::1]", "https", "[::1]"),
     ("", "https", None),

@@ -390,6 +390,18 @@ def test_directory_response_signature_that_does_not_check_out_is_refused():
     assert not _fetch(http).success
 
 
+def test_directory_response_covering_a_value_not_ascii_is_refused():
+    # The signature is good over the digest with '?' in place of the
+    # character, and the digest cannot be read, so it decides nothing.
+    body = directory_json(ED25519_TEST_KEY)
+    route = _signed_directory_route(body, content_digest="?")
+    route.headers["Content-Digest"] = "\u00e9"
+    http = StubHttpClient().add(AGENT_DIRECTORY_URL, route)
+    entry = _fetch(http)
+    assert not entry.success
+    assert "could not be rebuilt" in entry.failure_reason
+
+
 def test_directory_response_with_half_its_signature_is_refused():
     body = directory_json(ED25519_TEST_KEY)
     http = StubHttpClient().add(

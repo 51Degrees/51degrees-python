@@ -58,7 +58,7 @@ from .constants import (
 )
 from .keys import AgentCard, KeyDirectory
 from .signature_agent import parse_absolute_url
-from .signature_base import build_authority, build_signature_base
+from .signature_base import build_authority, build_signature_base, trim
 from .signature_input import SignatureCandidate
 from .structured_field import parse_dictionary
 from .timer import SYSTEM_TIMER
@@ -1133,7 +1133,7 @@ def verify_response_signature(url, headers, body, directory):
         if name.startswith("@") or component.has_parameter("req"):
             return None
         value = headers.get(name.lower())
-        return value.strip() if value is not None else None
+        return trim(value) if value is not None else None
 
     base, _ = build_signature_base(
         candidate.covered_components, candidate.signature_params, resolve)
@@ -1146,7 +1146,7 @@ def verify_response_signature(url, headers, body, directory):
             "not hold"
     algorithm, supported = resolve_algorithm(key, candidate.algorithm)
     if not supported or not verify(
-            algorithm, key, base.encode("ascii", errors="replace"),
+            algorithm, key, base.encode("ascii"),
             candidate.signature):
         return "the response signature did not check out"
     return None
