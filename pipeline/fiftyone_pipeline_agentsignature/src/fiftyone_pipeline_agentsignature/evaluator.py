@@ -111,8 +111,8 @@ class AgentSignatureConfiguration:
     @param clock: Gives the time in seconds since the epoch
     @param timer: What waits and stops fetches by the time, a SystemTimer
     unless another is given
-    @raise ValueError: when a period is negative or longer than a year, or a
-    size or the concurrency is below one
+    @raise ValueError: when a period is not a number, is negative, or is
+    longer than a year, or a size or the concurrency is below one
     """
 
     def __init__(self,
@@ -168,10 +168,13 @@ class AgentSignatureConfiguration:
 
 
 def _period(value, name):
-    if value < 0 or value > c.MAXIMUM_PERIOD_SECONDS:
+    # Text cannot be compared with a number, and no comparison holds for NaN.
+    if isinstance(value, str) or \
+            not 0 <= value <= c.MAXIMUM_PERIOD_SECONDS:
         raise ValueError(
-            "The period " + name + " must not be negative and must not be "
-            "longer than " + str(c.MAXIMUM_PERIOD_SECONDS) + " seconds.")
+            "The period " + name + " must be a number of seconds that is not "
+            "negative and not more than " + str(c.MAXIMUM_PERIOD_SECONDS) +
+            ".")
     return value
 
 

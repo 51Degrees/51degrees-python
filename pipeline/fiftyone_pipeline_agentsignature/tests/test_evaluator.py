@@ -106,7 +106,8 @@ def test_defaults_are_the_reference_defaults():
     "clock_skew_seconds",
     "max_lifetime_seconds",
 ])
-@pytest.mark.parametrize("value", [-1, 365 * 24 * 60 * 60 + 1])
+@pytest.mark.parametrize("value", [
+    -1, 365 * 24 * 60 * 60 + 1, float("nan"), float("inf"), "60"])
 def test_a_period_out_of_range_is_refused(name, value):
     with pytest.raises(ValueError):
         AgentSignatureConfiguration(**{name: value})
