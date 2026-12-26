@@ -957,10 +957,11 @@ def test_a_fetch_that_trickles_is_stopped_at_its_time_limit():
               trickle=True))
     cache = _cache(http, Clock(NOW_SECONDS), wait=TRICKLE_WAIT_SECONDS,
                    timer=timer)
-    timer.expire_next_wait()
+    # The wait runs out once the first byte is read, as the time limit has
+    # to be set before the time moves.
     assert cache.lookup(AGENT) == (True, None)
     assert timer.now == TRICKLE_WAIT_SECONDS
-    assert wait_until(lambda: http.bytes_pulled == 1)
+    assert http.bytes_pulled == 1
     timer.advance(FETCH_TIMEOUT_SECONDS - 2 * TRICKLE_WAIT_SECONDS)
     assert http.closed == 0
     timer.advance(TRICKLE_WAIT_SECONDS)
@@ -981,6 +982,8 @@ def test_a_stopped_fetch_is_remembered_for_the_negative_lifetime():
     http = StubHttpClient().add(AGENT_DIRECTORY_URL, route)
     cache = _cache(http, clock, wait=0, timer=timer)
     cache.lookup(AGENT)
+    # The fetch's thread sets its time limit, so the time moves after that.
+    assert route.sent.wait(HOLD_LIMIT_SECONDS)
     timer.advance(FETCH_TIMEOUT_SECONDS)
     assert cache.lookup(AGENT)[1].failure_reason == TIMED_OUT
     route.release()

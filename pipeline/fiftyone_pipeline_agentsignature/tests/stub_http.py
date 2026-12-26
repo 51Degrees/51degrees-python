@@ -128,7 +128,9 @@ class Route:
     """!
     What the stub answers for one address. A held route answers only once
     released, and a trickling one sends the first byte of its body and then
-    nothing more until the response is closed.
+    nothing more until the response is closed. The sent event is set once
+    the client is asked for the address, which is after the cache has set
+    the fetch's time limit.
     """
 
     def __init__(self, body=b"", status=200, media_type=DIRECTORY_MEDIA_TYPE,
@@ -143,6 +145,7 @@ class Route:
         self.released = threading.Event()
         if not held:
             self.released.set()
+        self.sent = threading.Event()
         self.trickle = trickle
         self.error = error
 
@@ -154,8 +157,8 @@ class StubHttpClient:
 
     """!
     Answers from a table of routes. Given a timer, a request that is held,
-    by hold or by its route, makes the next wait for a fetch run out, so a
-    test reads Timeout without waiting.
+    by hold or by its route, or whose body trickles, makes the next wait
+    for a fetch run out, so a test reads Timeout without waiting.
     """
 
     def __init__(self, timer=None):
@@ -198,6 +201,8 @@ class StubHttpClient:
             self.running += 1
             self.most_running = max(self.most_running, self.running)
         route = self.routes.get(url)
+        if route is not None:
+            route.sent.set()
         try:
             if not self._released.is_set() or (
                     route is not None and not route.released.is_set()):
@@ -250,6 +255,8 @@ class StubHttpClient:
         try:
             with self._lock:
                 self.bytes_pulled += 1
+            if self._timer is not None:
+                self._timer.expire_next_wait()
             yield body[:1]
             closed.wait(HOLD_LIMIT_SECONDS)
             raise ConnectionError("the response was closed")
