@@ -98,8 +98,10 @@ def _from_key(key):
         return ALGORITHM_ED25519 if key.curve == "Ed25519" \
             else (key.curve.lower() if key.curve else None)
     if key.key_type == "EC":
-        return ALGORITHM_ECDSA_P256_SHA256 if key.curve == "P-256" \
-            else (key.curve.lower() if key.curve else None)
+        # The name of a curve has a case, so a key with P-256 written in
+        # another case is one that cannot be read, which the check finds.
+        curve = key.curve.lower() if key.curve else None
+        return ALGORITHM_ECDSA_P256_SHA256 if curve == "p-256" else curve
     if key.key_type == "oct":
         # A shared secret, which the Web Bot Auth protocol forbids.
         return ALGORITHM_HMAC_SHA256

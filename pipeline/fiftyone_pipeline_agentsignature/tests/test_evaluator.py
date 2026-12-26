@@ -643,6 +643,26 @@ def test_a_p_256_coordinate_over_32_bytes_reads_signature_mismatch(
     assert _outcome(result) == outcome
 
 
+@pytest.mark.parametrize("algorithm", [None, "ecdsa-p256-sha256"])
+@pytest.mark.parametrize("curve,outcome", [
+    ("P-256", (c.STATUS_VERIFIED, c.REASON_VERIFIED)),
+    ("p-256", (c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH)),
+    ("P-384", (c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM)),
+])
+def test_an_ec_curve_in_another_case_reads_signature_mismatch(
+        curve, outcome, algorithm):
+    private = ec.generate_private_key(ec.SECP256R1())
+    numbers = private.public_key().public_numbers()
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, json.dumps({"keys": [{
+            "kty": "EC", "crv": curve, "kid": "ec",
+            "x": b64url_encode(numbers.x.to_bytes(32, "big")),
+            "y": b64url_encode(numbers.y.to_bytes(32, "big"))}]}))
+    result = _evaluator(http).evaluate(sign(
+        key=private, key_id="ec", algorithm=algorithm).evidence())
+    assert _outcome(result) == outcome
+
+
 def test_key_times_in_milliseconds_are_read_as_seconds():
     now = 1767225600
     http = StubHttpClient().add_directory(
