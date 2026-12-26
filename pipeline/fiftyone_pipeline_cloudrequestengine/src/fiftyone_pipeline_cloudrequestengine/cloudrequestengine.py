@@ -171,6 +171,10 @@ def _mark_request_made(error):
         pass
 
 
+# Changes A to Z alone, so each character stays at the same place.
+_LOWER_CASE = {upper: upper + 32 for upper in range(65, 91)}
+
+
 def _hide(text, values):
 
     """!
@@ -189,12 +193,21 @@ def _hide(text, values):
     forms = {form for value in values
              for form in (value, urllib.parse.quote(
                  value, safe="", errors="replace"))}
-    if len(forms) == 0:
-        return text
-    return re.sub(
-        "|".join(re.escape(form)
-                 for form in sorted(forms, key=len, reverse=True)),
-        Constants.HIDDEN_VALUE, text, flags=re.IGNORECASE)
+    # Searched for and not made into an expression, as a sealed result can
+    # be any length.
+    for form in sorted(forms, key=len, reverse=True):
+        within = text.translate(_LOWER_CASE)
+        sought = form.translate(_LOWER_CASE)
+        kept = []
+        start = 0
+        at = within.find(sought)
+        while at != -1:
+            kept += (text[start:at], Constants.HIDDEN_VALUE)
+            start = at + len(sought)
+            at = within.find(sought, start)
+        if start > 0:
+            text = "".join(kept) + text[start:]
+    return text
 
 
 def _license_keys(setting):

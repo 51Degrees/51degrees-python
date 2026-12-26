@@ -157,6 +157,14 @@ class LicenceKeyReasonTests(CloudRequestEngineTestsBase):
         self.assertNotIn(KEY.lower(), str(caught.exception))
         self.assertIn(HIDDEN, str(caught.exception))
 
+    def test_a_long_sealed_result_is_hidden_with_the_key(self):
+        engine = LicenceKeyErrorTests.engine(self)
+        sealed = "Ab1." * 100000
+        engine._hidden.values = [sealed]
+        self.assertEqual(
+            "Refused " + HIDDEN + " " + HIDDEN,
+            engine.masked("Refused " + KEY.lower() + " " + sealed))
+
     def test_text_that_cannot_be_encoded_is_hidden(self):
         engine = LicenceKeyErrorTests.engine(self)
         engine._hidden.values = ["\ud800"]

@@ -500,15 +500,13 @@ def _hidden(text: str, values: Tuple[Optional[str], ...]) -> str:
                           urllib.parse.quote_plus(value, errors="replace"))}
     if not forms:
         return text
-    hidden = re.compile("|".join(
-        re.escape(form) for form in sorted(forms, key=len, reverse=True)),
-        re.IGNORECASE)
+    hidden = sorted(forms, key=len, reverse=True)
     parsed = _try_parse_json(text)
     if isinstance(parsed, (dict, list, str)):
         cleaned = _hidden_in(parsed, hidden)
         if cleaned != parsed:
             text = json.dumps(cleaned, ensure_ascii=False)
-    return hidden.sub(_HIDDEN, text)
+    return _replaced(text, hidden)
 
 
 def _license_keys(setting: Optional[str]) -> Tuple[str, ...]:
@@ -521,11 +519,34 @@ def _license_keys(setting: Optional[str]) -> Tuple[str, ...]:
         key.strip() for key in re.split("[,|]", setting) if key.strip())
 
 
-def _hidden_in(parsed: Any, hidden: "re.Pattern[str]") -> Any:
+#: Changes A to Z alone, so each character stays at the same place.
+_LOWER_CASE = {upper: upper + 32 for upper in range(65, 91)}
+
+
+def _replaced(text: str, forms: List[str]) -> str:
+    """The text with each form replaced, in any letter case, the first
+    form first. The forms are searched for and not made into an
+    expression, as a sealed result can be any length."""
+    for form in forms:
+        within = text.translate(_LOWER_CASE)
+        sought = form.translate(_LOWER_CASE)
+        kept: List[str] = []
+        start = 0
+        at = within.find(sought)
+        while at != -1:
+            kept += (text[start:at], _HIDDEN)
+            start = at + len(sought)
+            at = within.find(sought, start)
+        if start > 0:
+            text = "".join(kept) + text[start:]
+    return text
+
+
+def _hidden_in(parsed: Any, hidden: List[str]) -> Any:
     """Decoded JSON with each value left out of every string in it, names
     included."""
     if isinstance(parsed, str):
-        return hidden.sub(_HIDDEN, parsed)
+        return _replaced(parsed, hidden)
     if isinstance(parsed, list):
         return [_hidden_in(item, hidden) for item in parsed]
     if isinstance(parsed, dict):

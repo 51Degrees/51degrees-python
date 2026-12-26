@@ -2654,6 +2654,14 @@ class ErrorsHoldNoKeyTests(unittest.TestCase):
                             self.assertNotIn("key1", text.lower())
                             self.assertNotIn("key2", text.lower())
 
+    def test_a_long_sealed_result_is_hidden_with_the_key(self):
+        sealed = "Ab1." * 100000
+        self.transport.answers["id/redeem"] = (400, json.dumps({
+            "errors": ["Refused " + self.LICENCE_KEY + " " + sealed]}))
+        with self.assertRaises(DidArgumentError) as raised:
+            run(self.client.redeem(self.fod_id, sealed))
+        self.assertEqual("Refused (hidden) (hidden)", str(raised.exception))
+
     def test_a_key_that_cannot_be_a_header_is_not_quoted(self):
         # Nothing listens here, and the header is refused before it matters.
         client = DidClient(RESOURCE, "FIRSTKEY1\n", "http://127.0.0.1:9/")
