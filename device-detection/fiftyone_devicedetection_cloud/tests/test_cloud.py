@@ -30,7 +30,7 @@ from fiftyone_devicedetection_cloud.devicedetection_cloud_pipelinebuilder import
 
 from fiftyone_devicedetection_cloud.devicedetection_cloud import DeviceDetectionCloud
 
-from .live_cloud import find_resource_key, no_resource_key
+from .live_cloud import find_resource_key, missing_from_key, no_resource_key
 
 pytestmark = pytest.mark.live
 
@@ -66,7 +66,11 @@ class DeviceDetectionTests(unittest.TestCase):
         """!
         Tests whether a properties list is created on the cloud engine
         """
-        
+
+        fault = missing_from_key({"device": ()})
+        if fault:
+            self.fail(fault)
+
         pipeline = DeviceDetectionCloudPipelineBuilder(resource_key = self.resource_key).build()
 
         properties = pipeline.get_element("device").get_properties()
@@ -77,6 +81,10 @@ class DeviceDetectionTests(unittest.TestCase):
         """!
         Check property lookup works
         """
+
+        fault = missing_from_key({"device": ("IsMobile",)})
+        if fault:
+            self.fail(fault)
 
         pipeline = DeviceDetectionCloudPipelineBuilder(resource_key = self.resource_key).build()
 
@@ -115,6 +123,10 @@ class DeviceDetectionTests(unittest.TestCase):
         by looking at the metadata dictionary created on init
         """
 
+        fault = missing_from_key({"device": ()})
+        if fault:
+            self.fail(fault)
+
         start = time.time()
 
         pipeline = DeviceDetectionCloudPipelineBuilder(resource_key = self.resource_key).build()
@@ -142,6 +154,10 @@ class DeviceDetectionTests(unittest.TestCase):
         Trigger the missing property service by requesting a property
         not available in cloud
         """
+
+        fault = missing_from_key({"device": ()})
+        if fault:
+            self.fail(fault)
 
         pipeline = DeviceDetectionCloudPipelineBuilder(resource_key = self.resource_key).build()
 

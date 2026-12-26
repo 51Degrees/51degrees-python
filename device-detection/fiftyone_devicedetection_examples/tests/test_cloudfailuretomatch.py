@@ -38,7 +38,8 @@ import pytest
 
 from fiftyone_devicedetection_examples.example_utils import ExampleUtils
 
-from .live_cloud import answered_without, find_resource_key, no_resource_key
+from .live_cloud import (
+    answered_without, find_resource_key, missing_from_key, no_resource_key)
 
 pytestmark = pytest.mark.live
 
@@ -57,6 +58,9 @@ class CloudFailureToMatchTests(unittest.TestCase):
         resource_key = find_resource_key()
         if not resource_key:
             self.skipTest(NO_KEY)
+        fault = missing_from_key({"device": ("IsMobile",)})
+        if fault:
+            self.fail(fault)
 
         printed = io.StringIO()
         with mock.patch.dict(

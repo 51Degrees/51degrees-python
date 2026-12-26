@@ -41,7 +41,7 @@ import pytest
 
 from .live_cloud import (
     RESOURCE_KEY_VARIABLE, answered_without, find_resource_key,
-    no_resource_key)
+    missing_from_key, no_resource_key)
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "cloud" / "web.py"
 
@@ -141,6 +141,9 @@ class LocationWebExampleTests(unittest.TestCase):
         self.assertIn("/json", page)
 
     def test_json_route_gives_the_country_at_the_position(self):
+        fault = missing_from_key({"location": ("Country",)})
+        if fault:
+            self.fail(fault)
         response, text, location = post_position(self.client)
 
         self.assertEqual(200, response.status_code, text)

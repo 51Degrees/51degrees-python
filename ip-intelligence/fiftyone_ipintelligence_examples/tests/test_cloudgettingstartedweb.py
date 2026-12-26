@@ -33,7 +33,7 @@ from fiftyone_ipintelligence_examples.cloud.gettingstarted_web \
     import app as example
 
 from . import known_address
-from .live_cloud import find_resource_key, no_resource_key
+from .live_cloud import find_resource_key, missing_from_key, no_resource_key
 
 pytestmark = pytest.mark.live
 
@@ -70,6 +70,10 @@ class CloudGettingStartedWebTests(unittest.TestCase):
         self.client = example.app.test_client()
 
     def test_page_shows_the_registration_details(self):
+        fault = missing_from_key(
+            {"ip": ("RegisteredName", "RegisteredCountry")})
+        if fault:
+            self.fail(fault)
         response = self.client.get(
             "/", query_string={"client-ip": CLIENT_IP})
         page = response.get_data(as_text=True)
