@@ -51,6 +51,15 @@ class ShareUsageTracker(Tracker):
         # holds this lock. A request's check and update hold it together.
         self._lock = threading.RLock()
 
+    def after_fork(self):
+
+        """!
+        Take a new lock in a child process, as a thread of the parent may have
+        held the one there was.
+        """
+
+        self._lock = threading.RLock()
+
     def track(self, key):
 
         """!
