@@ -36,6 +36,8 @@ from fiftyone_pipeline_core.elementdata_dictionary import \
 from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 
+from .classes.acceptseverykeyelement import AcceptsEveryKeyElement
+
 # Property values chosen to reach every part of the JSON: text that could
 # end a script element, quotes, backslashes, comment and regular expression
 # characters, other scripts, numbers, lists, no value and a property whose
@@ -94,7 +96,8 @@ class ValueEngine(FlowElement):
 def scripts(settings, minify):
     """The JavaScript for each request, in order, and the builder."""
     pipeline = PipelineBuilder({"javascript_builder_settings": dict(
-        settings, minify=minify)}).add(ValueEngine()).build()
+        settings, minify=minify)}).add(ValueEngine()) \
+        .add(AcceptsEveryKeyElement()).build()
     found = []
     for request in range(3 * len(EVIDENCE)):
         with pipeline.create_flowdata() as flowdata:
@@ -127,7 +130,8 @@ class MinifyOnceTests(unittest.TestCase):
         minified, _ = scripts({}, True)
         pipelines = [
             PipelineBuilder({"javascript_builder_settings": {
-                "minify": minify}}).add(ValueEngine()).build()
+                "minify": minify}}).add(ValueEngine())
+            .add(AcceptsEveryKeyElement()).build()
             for minify in (True, False)]
         found = []
         for pipeline in pipelines:
