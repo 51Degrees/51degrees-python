@@ -246,7 +246,8 @@ class ShareUsageEvidenceKeyFilterTests(unittest.TestCase):
                 ShareUsageEvidenceKeyFilter(),
                 ShareUsageEvidenceKeyFilter(share_all=True)):
             for key in accepted + (
-                    "humanconfidence", "Query.HumanConfidence",
+                    "humanconfidence", "humanconfidencepage",
+                    "header.humanconfidence", "Query.HumanConfidence",
                     "QUERY.HUMANCONFIDENCEPAGE"):
                 self.assertFalse(
                     keys.filter_evidence_key(key, UsingPipeline(key)), key)

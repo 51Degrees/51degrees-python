@@ -34,8 +34,9 @@ FIFTYONE_PREFIX = "51d_"
 # make each page a visitor opens look like a new session to the tracker.
 # 'header.cookie' is the Cookie header, which carries every cookie, and the
 # cookies that are shared are shared as their own 'cookie.' evidence.
-# 'humanconfidence' is a sealed result, which is redeemed once, and
-# 'humanconfidencepage' names the page it came from.
+# 'humanconfidence' is a sealed Human Confidence result and
+# 'humanconfidencepage' the page id it is sent back with, which only the server
+# that served the page may use.
 NEVER_SHARED_KEYS = (
     "id.email", "id.salt", "request-query", "request-path", "header.cookie",
     "humanconfidence", "humanconfidencepage")

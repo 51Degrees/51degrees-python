@@ -997,6 +997,46 @@ class UsageTests(unittest.TestCase):
         self.assertNotIn("query string value", app.received[0])
         self.assertNotIn("path value", app.received[0])
 
+    def test_a_sealed_result_and_its_page_are_not_sent(self):
+        """!
+        Check that neither is sent, though an element before usage sharing
+        accepts both, from the evidence and from the web request, and that
+        another parameter it accepts is.
+        """
+
+        parameters = {
+            "query.humanconfidence": "sealed value",
+            "query.humanconfidencepage": "page value",
+            "query.campaign": "campaign value"}
+        for share_all in (False, True):
+            for in_request in (False, True):
+                with self.subTest(share_all=share_all, in_request=in_request):
+                    app.received = []
+                    pipeline = (PipelineBuilder())\
+                        .add(UsingElement(list(parameters)))\
+                        .add(ShareUsage(
+                            requested_package_size=1,
+                            endpoint=testEndpoint,
+                            share_all=share_all))\
+                        .build()
+                    flowdata = pipeline.create_flowdata()
+                    if in_request:
+                        flowdata.evidence.add(
+                            "server.http-request", dict(parameters))
+                    else:
+                        for key, value in parameters.items():
+                            flowdata.evidence.add(key, value)
+                    flowdata.process()
+
+                    self.wait_for(
+                        lambda: app.received, lambda: "nothing was sent")
+                    self.assertEqual(len(app.received), 1)
+                    self.assertIn(
+                        '<query Name="campaign">campaign value</query>',
+                        app.received[0])
+                    self.assertNotIn("sealed value", app.received[0])
+                    self.assertNotIn("page value", app.received[0])
+
     def test_share_all(self):
         """!
         Check that sharing all evidence shares what the other rules leave
