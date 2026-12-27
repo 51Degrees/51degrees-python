@@ -22,17 +22,25 @@
 
 """
 On a free-threaded build of Python with the GIL off, lookups on several
-threads sharing one engine run at the same time, so 4 threads give clearly
-more lookups a second than 1. The check runs in a new interpreter pinned to
-4 processors of one NUMA node where the host has several, because threads
-spread over several nodes scale far less. It is skipped where the
-measurement cannot be sound: a build with the GIL, the GIL turned on when
-the module loads, fewer than 4 usable processors, no NUMA node with 4 usable
-processors on a host with several, a CPU quota below 4, or no way to pin
-the processors.
+threads sharing one engine run at the same time. Lookups on 4 threads are
+compared with the same lookups in 4 processes, which share nothing, and
+nothing here is timed by the clock on the wall, so other work on the host
+does not change the answer:
+- how often a thread stops to wait during its lookups, which finds a lock
+  that lookups share
+- the CPU time a lookup takes, which finds threads that spin while they wait,
+  or that slow each other down
+The GIL is checked on its own, as the threads can take turns with it between
+batches of lookups, where nothing is counted.
+Each thread and each process has a processor of its own, of one NUMA node
+where the host has several. The checks are skipped where they show nothing: a
+build with the GIL, fewer than 4 usable processors, no NUMA node with 4
+usable processors on a host with several, a CPU quota below 4, or no way to
+pin the processors.
 """
 
 import glob
+import json
 import os
 import subprocess
 import sys
@@ -43,67 +51,156 @@ DATA_FILE = os.path.join(
     os.path.dirname(__file__), "..", "..", "..", "cxx", "data",
     "device-detection", "51Degrees-LiteV4.1.hash")
 
-# The threads compared with one thread.
+# The threads, and the processes they are compared with.
 THREADS = 4
 
-# The lookups on 4 threads must be at least this many times those on one.
-# Below what 4 threads on one NUMA node give with the GIL off, so a slower
-# runner still passes. Python 3.13t scales less than 3.14t on the same
-# native code, as its interpreter does more work on objects the threads
-# share. On the 4 processors of ubuntu-latest, 3.13t gave 1.61 to 1.66
-# times for Device Detection and 1.45 to 1.67 for IP Intelligence in runs
-# 48313124582, 48326393515 and 48536897554. 3.14t gave 1.74 and 1.77 for
-# Device Detection in runs 48567559275 and 49447014755, where the rates
-# of the two runs were within 3% of each other, and at least 1.8 in the
-# other 26 runs of the two packages from 48313124582 to 49447014755. With
-# the GIL on it was 0.44 to 0.45, so 1.3 and 1.5 still find threads that
-# wait for each other.
-if sys.version_info >= (3, 14):
-    MINIMUM_SPEED_UP = 1.5
-else:
-    MINIMUM_SPEED_UP = 1.3
+# The lookups each thread and each process does in a round, the lookups in a
+# batch, and the rounds. Threads and processes take turns, so that both see the
+# same work beside them.
+LOOKUPS = 500
+BATCH = 10
+ROUNDS = 5
 
-# The seconds each measurement runs for.
-SECONDS = 2.0
+# The most times the threads may stop to wait in 1,000 lookups. On Python
+# 3.14t it was at most 1.4, in 160 runs on 4 processors, alone and shared with
+# up to 32 busy processes. With one lock held for half of the lookups it was at
+# least 370 alone, 250 beside 8 busy processes, and 12 beside 32. On 3.13t it
+# was 964 to 3,345 with no such lock, as threads wait for the interpreter's own
+# locks there, so it shows nothing about the lookups.
+MAXIMUM_WAITS = 4
+
+# The most CPU time a lookup may take on a thread, as a multiple of the CPU
+# time it takes in a process. In the same runs it was at most 1.3 on 3.14t, and
+# at most 1.47 in 160 runs on 3.13t. With threads that spin while they wait for
+# half of the lookups it was at least 2.09.
+MAXIMUM_CPU_TIME = 1.9
 
 FREE_THREADED = sysconfig.get_config_var("Py_GIL_DISABLED") == 1
 
-# Prints whether the GIL is on after loading the module, then the lookups a
-# second on one thread and on THREADS threads, the best of 3 rounds each.
-CHECK = "\n".join([
-    "import os, sys, threading, time",
-    "os.sched_setaffinity(0, [int(c) for c in sys.argv[2].split(',')])",
-    "from fiftyone_devicedetection_onpremise"
-    ".devicedetection_onpremise_pipelinebuilder import \\",
-    "    DeviceDetectionOnPremisePipelineBuilder",
-    "pipeline = DeviceDetectionOnPremisePipelineBuilder(",
-    "    data_file_path=sys.argv[1], licence_keys='', auto_update=False,",
-    "    usage_sharing=False, create_temp_data_copy=False,",
-    "    restricted_properties=['ismobile'],",
-    "    settings={'add_javascript_builder': False}).build()",
-    "user_agent = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) '",
-    "    'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36')",
-    "def rate(threads):",
-    "    counts = [0] * threads",
-    "    stop = time.perf_counter() + %f" % SECONDS,
-    "    def work(index):",
-    "        while time.perf_counter() < stop:",
-    "            with pipeline.create_flowdata() as flowdata:",
-    "                flowdata.evidence.add('header.user-agent', user_agent)",
-    "                flowdata.process()",
-    "                flowdata.device.ismobile.has_value()",
-    "            counts[index] += 1",
-    "    workers = [threading.Thread(target=work, args=(i,))",
-    "               for i in range(threads)]",
-    "    for worker in workers:",
-    "        worker.start()",
-    "    for worker in workers:",
-    "        worker.join()",
-    "    return sum(counts) / %f" % SECONDS,
-    "print(sys._is_gil_enabled())",
-    "print(max(rate(1) for _ in range(3)))",
-    "print(max(rate(%d) for _ in range(3)))" % THREADS,
-])
+# Prints whether the GIL is on after loading the module, whether the host
+# counts waits, the waits in 1,000 lookups on threads, and the CPU time of a
+# lookup on a thread as a multiple of that in a process. The arguments are the
+# data file, the processors, the three numbers above, and for one of the
+# processes its place in the list of processors.
+CHECK = """
+import gc, json, os, resource, statistics, subprocess, sys, threading, time
+from fiftyone_devicedetection_onpremise\\
+    .devicedetection_onpremise_pipelinebuilder import \\
+    DeviceDetectionOnPremisePipelineBuilder
+
+processors = [int(p) for p in sys.argv[2].split(",")]
+lookups, batch, rounds = (int(a) for a in sys.argv[3:6])
+pipeline = DeviceDetectionOnPremisePipelineBuilder(
+    data_file_path=sys.argv[1], licence_keys="", auto_update=False,
+    usage_sharing=False, create_temp_data_copy=False,
+    restricted_properties=["ismobile"],
+    settings={"add_javascript_builder": False}).build()
+user_agent = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+              "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 "
+              "Safari/537.36")
+
+# The collector stops every thread while it runs, which is not a wait of the
+# lookups, so it runs between the rounds only.
+gc.disable()
+
+def lookup():
+    with pipeline.create_flowdata() as flowdata:
+        flowdata.evidence.add("header.user-agent", user_agent)
+        flowdata.process()
+        flowdata.device.ismobile.has_value()
+
+def waits():
+    # The times this thread gave up its processor to wait for something. A
+    # thread whose processor is taken for other work is not counted.
+    return resource.getrusage(resource.RUSAGE_THREAD).ru_nvcsw
+
+def on_threads(indexes, most_cpu_time=float("inf")):
+    waited, cpu_times, batches = [], [], []
+
+    def next_batch():
+        # Runs on one thread each time they meet, before any goes on.
+        if (len(batches) * batch < lookups and
+                sum(cpu_times) < most_cpu_time * len(indexes)):
+            batches.append(True)
+        else:
+            meeting.finished = True
+
+    meeting = threading.Barrier(len(indexes), next_batch)
+    meeting.finished = False
+
+    def work(index):
+        os.sched_setaffinity(0, [processors[index]])
+        while True:
+            # The threads meet before each batch, so that they do it together
+            # on a busy host too. The meeting itself is not measured.
+            meeting.wait()
+            if meeting.finished:
+                return
+            first_waits, first_cpu_time = waits(), time.thread_time()
+            try:
+                for _ in range(batch):
+                    lookup()
+            except BaseException:
+                meeting.abort()
+                raise
+            waited.append(waits() - first_waits)
+            cpu_times.append(time.thread_time() - first_cpu_time)
+
+    gc.collect()
+    threads = [threading.Thread(target=work, args=(i,)) for i in indexes]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    if meeting.broken:
+        sys.exit("a lookup failed")
+    return len(waited) * batch, sum(waited), sum(cpu_times)
+
+if len(sys.argv) > 6:
+    # One of the processes, which does a round for each line it is sent.
+    for line in sys.stdin:
+        print(json.dumps(on_threads([int(sys.argv[6])])), flush=True)
+    sys.exit()
+
+processes = [subprocess.Popen(
+    [sys.executable, "-c", sys.orig_argv[2], *sys.argv[1:], str(i)],
+    stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    for i in range(len(processors))]
+
+def in_processes():
+    for process in processes:
+        process.stdin.write("round\\n")
+        process.stdin.flush()
+    results = [json.loads(process.stdout.readline()) for process in processes]
+    return [sum(column) for column in zip(*results)]
+
+before = waits()
+for _ in range(10):
+    time.sleep(0.001)
+counted = waits() - before >= 10
+
+# The first round of each reads the data in, so it is not measured.
+on_threads(range(len(processors)))
+in_processes()
+total_lookups = total_waits = 0
+multiples = []
+for _ in range(rounds):
+    done, _, cpu_time = in_processes()
+    in_process = cpu_time / done
+    # Threads that take 10 times as long have shown enough.
+    done, waited, cpu_time = on_threads(
+        range(len(processors)), 10 * in_process * lookups)
+    total_lookups += done
+    total_waits += waited
+    multiples.append(cpu_time / done / in_process)
+for process in processes:
+    process.stdin.close()
+    process.wait()
+print(json.dumps({
+    "gil": sys._is_gil_enabled(), "counted": counted,
+    "waits": 1000 * total_waits / total_lookups,
+    "cpu_time": statistics.median(multiples)}))
+"""
 
 
 def usable_processors():
@@ -159,32 +256,50 @@ def cpu_quota():
     hasattr(os, "sched_setaffinity"), "processors cannot be pinned here")
 class ThreadsScaleTests(unittest.TestCase):
 
-    def test_threads_give_more_lookups_than_one(self):
+    @classmethod
+    def setUpClass(cls):
         processors = usable_processors()
         if len(processors) < THREADS:
-            self.skipTest("fewer than %d usable processors" % THREADS)
+            raise unittest.SkipTest(
+                "fewer than %d usable processors" % THREADS)
         quota = cpu_quota()
         if quota is not None and quota < THREADS:
-            self.skipTest("the CPU quota is below %d processors" % THREADS)
+            raise unittest.SkipTest(
+                "the CPU quota is below %d processors" % THREADS)
         pinned = one_node_processors(processors)[:THREADS]
         if len(pinned) < THREADS:
-            self.skipTest(
+            raise unittest.SkipTest(
                 "no NUMA node has %d usable processors" % THREADS)
         env = dict(os.environ)
         env.pop("PYTHON_GIL", None)
+        # The time limit only ends a run that hangs.
         result = subprocess.run(
             [sys.executable, "-c", CHECK, DATA_FILE,
-             ",".join(str(p) for p in pinned)],
-            env=env, capture_output=True, text=True, timeout=300)
-        self.assertEqual(0, result.returncode, result.stderr[-2000:])
-        gil, one, many = result.stdout.split()
-        if gil == "True":
-            self.skipTest("the GIL is on after loading the module")
-        speed_up = float(many) / float(one)
-        self.assertGreaterEqual(
-            speed_up, MINIMUM_SPEED_UP,
-            "%d threads gave %.0f lookups a second and 1 gave %.0f" % (
-                THREADS, float(many), float(one)))
+             ",".join(str(p) for p in pinned), str(LOOKUPS), str(BATCH),
+             str(ROUNDS)],
+            env=env, capture_output=True, text=True, timeout=1800)
+        if result.returncode != 0:
+            raise AssertionError(result.stderr[-2000:])
+        cls.measured = json.loads(result.stdout)
+
+    def test_the_gil_is_off(self):
+        self.assertFalse(self.measured["gil"])
+
+    @unittest.skipIf(
+        sys.version_info < (3, 14),
+        "before Python 3.14 the interpreter itself makes threads wait")
+    def test_threads_do_not_wait_for_each_other(self):
+        if not self.measured["counted"]:
+            self.skipTest("the host does not count the waits of a thread")
+        self.assertLessEqual(
+            self.measured["waits"], MAXIMUM_WAITS,
+            "the waits in 1,000 lookups on %d threads" % THREADS)
+
+    def test_a_lookup_takes_little_more_cpu_time_than_in_a_process(self):
+        self.assertLessEqual(
+            self.measured["cpu_time"], MAXIMUM_CPU_TIME,
+            "the CPU time of a lookup on %d threads, as a multiple of that "
+            "in %d processes" % (THREADS, THREADS))
 
 
 if __name__ == "__main__":
