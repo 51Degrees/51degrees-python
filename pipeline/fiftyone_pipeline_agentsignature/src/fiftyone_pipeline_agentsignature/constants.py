@@ -24,8 +24,6 @@
 The names, values and defaults of the agent signature element.
 """
 
-import os
-
 # The evidence key separator and the prefixes the element reads under.
 EVIDENCE_SEPARATOR = "."
 EVIDENCE_HEADER_PREFIX = "header"
@@ -137,9 +135,9 @@ DEFAULT_WAIT_BUDGET_SECONDS = 0.35
 # The time limit on one key directory fetch, from when it starts on a thread
 # to the last byte read.
 DEFAULT_FETCH_TIMEOUT_SECONDS = 5.0
-# The most key directory fetches run at once, one for each processor as the
-# .NET element's Concurrency defaults to.
-DEFAULT_CONCURRENCY = os.cpu_count() or 1
+# The most key directory fetches run at once. A fetch spends its time waiting
+# for a server to answer, so the number does not follow the processors.
+DEFAULT_CONCURRENCY = 64
 # The tolerance on 'created' and 'expires' for clocks that differ a little.
 DEFAULT_CLOCK_SKEW_SECONDS = 60
 # The longest a signature may be valid for. Zero means no limit, because the
