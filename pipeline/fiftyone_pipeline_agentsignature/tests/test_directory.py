@@ -2701,6 +2701,10 @@ def _host_with(monkeypatch, timer, *kinds, port=443, refused=()):
                  id="one-that-refuses-gives-its-time-to-the-next"),
     pytest.param([SILENT, REFUSES, ANSWERS], [], [0, 4, 4],
                  id="one-that-refuses-after-a-silent-one"),
+    pytest.param([REFUSES] * 7 + [ANSWERS], ["10.0.0.1"], [0] * 8,
+                 id="the-eighth-that-may-be-fetched"),
+    pytest.param([SILENT, ANSWERS] + [REFUSES] * 7, [], [0, 1.5],
+                 id="nine-share-the-time-as-eight"),
 ])
 def test_each_address_of_a_host_has_an_equal_share_of_the_time_left(
         monkeypatch, kinds, refused, attempts):
@@ -2735,6 +2739,22 @@ def test_the_addresses_are_tried_in_the_order_the_resolver_gave(monkeypatch):
         answer.close()
         assert targets == hosts
     finally:
+        server.close()
+
+
+def test_a_host_has_at_most_eight_of_its_addresses_tried(monkeypatch):
+    timer = ManualTimer()
+    server, port = _answering_server()
+    addresses, _ = _host_with(
+        monkeypatch, timer, *[REFUSES] * 8, ANSWERS, port=port)
+    try:
+        with pytest.raises(urllib.error.URLError) as raised:
+            UrllibHttpClient(timer).get(
+                "http://agent.test:%d/keys" % port, {}, SHARED_LIMIT_SECONDS)
+        assert raised.value.reason.errno == errno.ECONNREFUSED
+        assert len(addresses.attempts) == 8
+    finally:
+        addresses.close()
         server.close()
 
 
@@ -2865,7 +2885,7 @@ def test_tls_at_a_later_address_checks_the_name_of_the_host(
         monkeypatch, tmp_path):
     timer = ManualTimer()
     server, port, addresses, _, names = _tls_host_with(
-        monkeypatch, tmp_path, timer, SILENT, ANSWERS)
+        monkeypatch, tmp_path, timer, SILENT, ANSWERS, ANSWERS)
     try:
         # A name the server's certificate does not have.
         with pytest.raises(urllib.error.URLError) as raised:
@@ -2874,6 +2894,8 @@ def test_tls_at_a_later_address_checks_the_name_of_the_host(
                 SHARED_LIMIT_SECONDS)
         assert isinstance(raised.value.reason, ssl.SSLCertVerificationError)
         assert names == ["other.test"]
+        # The third address isn't tried.
+        assert addresses.attempts == [0, 4]
     finally:
         addresses.close()
         server.close()
@@ -2884,10 +2906,11 @@ def test_giving_up_one_connection_leaves_another_to_be_stopped():
     given_up, given_up_far = socket.socketpair()
     kept, kept_far = socket.socketpair()
     try:
-        exchange.track(kept)
+        kept_copy = exchange.track(kept)
         exchange._give_up(given_up, exchange.track(given_up))
         given_up_far.settimeout(HOLD_LIMIT_SECONDS)
         assert given_up_far.recv(1) == b""
+        assert kept_copy.fileno() != -1
         # The kept socket is open, so only the stop ends its connection.
         kept_far.settimeout(SHORT_WAIT_SECONDS)
         with pytest.raises(socket.timeout):
@@ -2920,10 +2943,10 @@ def test_an_attempt_to_connect_ends_when_the_next_address_is_tried(
         server.close()
 
 
-# A host with so many addresses that the first one's share is a second. All
-# but the last of the others refuse at once, so the last one has nearly all of
-# the time limit left.
-MANY_ADDRESSES = HOLD_LIMIT_SECONDS
+# A host with as many addresses as are tried, so that the first one's share is
+# short. All but the last of the others refuse at once, so the last one has
+# most of the time limit left.
+MANY_ADDRESSES = directory.MAX_ADDRESSES_TRIED
 
 
 def test_the_share_of_an_address_ends_in_real_time(monkeypatch):

@@ -78,6 +78,8 @@ LEGACY_IPV4 = re.compile(r"^[0-9a-fA-FxX.]+$")
 MAX_AGE = re.compile(r"(?:^|[,\s])max-age\s*=\s*\"?(\d+)\"?", re.IGNORECASE)
 TIMED_OUT = "the fetch took longer than its limit"
 ADDRESS_REFUSED = "the address may not be fetched"
+# The most addresses of one host a fetch tries to connect to.
+MAX_ADDRESSES_TRIED = 8
 # The most characters of an address or a reason a warning carries.
 MAX_LOGGED_CHARACTERS = 200
 # How long what was warned of is remembered, from the first of it.
@@ -195,9 +197,11 @@ class _Exchange:
         http.client calls this in its place.
         """
         # The name is resolved once, here, and only an address that passes
-        # the check is connected to, in the order the resolver gave.
+        # the check is connected to, in the order the resolver gave. The first
+        # of those are tried, up to the most a fetch tries.
         found = self._resolve(address[0], address[1])
-        untried = [entry for entry in found if _connectable(entry[4][0])]
+        untried = [entry for entry in found
+                   if _connectable(entry[4][0])][:MAX_ADDRESSES_TRIED]
         error = None
         while untried:
             remaining = self._remaining()
@@ -397,13 +401,15 @@ class _Exchange:
 
     def _give_up(self, sock, copy):
         # The socket's copy is closed too, so that the attempt to connect
-        # ends. There is none where the socket could not be copied.
+        # ends. There is none where the socket could not be copied, and stop
+        # closes any it has taken off the list itself.
         sock.close()
         if copy is None:
             return
         with self._lock:
-            if copy in self._sockets:
-                self._sockets.remove(copy)
+            if copy not in self._sockets:
+                return
+            self._sockets.remove(copy)
         copy.close()
 
     def stop(self):
