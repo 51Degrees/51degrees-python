@@ -275,8 +275,9 @@ ACCEPTED_EVIDENCE = (
 class JavaScriptBuilderEvidenceKeyFilter(EvidenceKeyFilter):
 
     # Evidence keys ignore letter case, so each is matched in lower case. The
-    # keys are matched here rather than in a list filter, so they add no name
-    # to the Vary header of a client-side response.
+    # keys are matched here rather than in a list filter, so the Vary header
+    # of a client-side response names Host or Protocol only when the request
+    # carries that header.
     def filter_evidence_key(self, key):
         return str(key).lower() in ACCEPTED_EVIDENCE
 

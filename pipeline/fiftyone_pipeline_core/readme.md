@@ -29,7 +29,9 @@ application. `webevidence` takes the evidence from a request,
 `javascript_response` and `json_response` answer the requests of the
 client-side JavaScript. The script's callbacks carry a value from the
 script's address, such as `?tenant=acme`, only where a FlowElement in the
-Pipeline accepts its key, which is `query.tenant`.
+Pipeline accepts its key, which is `query.tenant`. After processing, a value
+that no FlowElement accepts is in `flowdata.evidence.get_unaccepted()`, and
+`flowdata.evidence.get("query.tenant")` gives `None`.
 
 A Flow Data cannot be used by two threads at once. Create one for each
 request, use it only in the code that handles that request, and close it

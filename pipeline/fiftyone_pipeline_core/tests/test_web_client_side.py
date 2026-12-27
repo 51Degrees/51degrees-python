@@ -368,7 +368,7 @@ class ClientSideCacheTests(unittest.TestCase):
         """The web integration may add the request itself as
         server.http-request, for the usage sharing element. It holds the
         request's every header, If-None-Match included, so it must not be
-        hashed, even though the JavaScript builder accepts every key."""
+        hashed, whatever the elements accept."""
 
         def with_web_request(request):
             evidence = webevidence(request)
