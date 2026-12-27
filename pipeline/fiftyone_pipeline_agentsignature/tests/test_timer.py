@@ -22,7 +22,8 @@
 
 """
 The timer used unless another is given keeps running callbacks after a start
-of its thread fails, and in a child process.
+of its thread fails, and in a child process. Its lock is made when it is first
+used, so it is of the kind the threading module gives by then.
 """
 
 import threading
@@ -92,3 +93,62 @@ def test_a_child_process_starts_with_nothing_queued(monkeypatch):
     timer.call_later(0, ran.set)
     assert ran.wait(HOLD_LIMIT_SECONDS)
     assert len(timer._queue) == 0
+
+
+def _record_conditions(monkeypatch, wait=lambda: None):
+    """Replace the condition of the threading module, as a server can once an
+    application has been loaded, and give a list of the ones made and a list
+    of the ones notified. An Event makes its own with a lock, so it is in
+    neither."""
+    made = []
+    notified = []
+
+    class Replaced(threading.Condition):
+
+        def __init__(self, lock=None):
+            super(Replaced, self).__init__(lock)
+            self._recorded = lock is None
+            if self._recorded:
+                made.append(self)
+                wait()
+
+        def notify(self, n=1):
+            if self._recorded:
+                notified.append(self)
+            super(Replaced, self).notify(n)
+
+    monkeypatch.setattr(timer_module.threading, "Condition", Replaced)
+    return made, notified
+
+
+@pytest.mark.parametrize("forked", [False, True])
+def test_the_lock_is_made_when_the_timer_is_first_used(monkeypatch, forked):
+    timer = SystemTimer()
+    if forked:
+        timer._after_fork()
+    made, notified = _record_conditions(monkeypatch)
+    for _ in range(2):
+        ran = threading.Event()
+        timer.call_later(0, ran.set)
+        assert ran.wait(HOLD_LIMIT_SECONDS)
+    assert len(made) == 1
+    assert notified == made * 2
+
+
+def test_threads_that_use_the_timer_first_at_once_share_its_lock(monkeypatch):
+    timer = SystemTimer()
+    # Each has made a condition before either uses one.
+    both = threading.Barrier(2)
+    made, notified = _record_conditions(
+        monkeypatch, lambda: both.wait(HOLD_LIMIT_SECONDS))
+    ran = [threading.Event(), threading.Event()]
+    threads = [threading.Thread(target=timer.call_later, args=(0, one.set))
+               for one in ran]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(HOLD_LIMIT_SECONDS)
+    assert all(one.wait(HOLD_LIMIT_SECONDS) for one in ran)
+    assert len(made) == 2
+    assert len(notified) == 2
+    assert notified[0] is notified[1]

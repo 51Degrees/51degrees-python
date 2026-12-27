@@ -1458,7 +1458,8 @@ class DirectoryCache:
 
     def _start(self, url, agent_type, slot=None):
         # Gives the future of the fetch, and the entry to log where the fetch
-        # found no place, or None. The caller logs it, once it holds no lock.
+        # found no place or no thread, or None. The caller logs it, once it
+        # holds no lock.
         with self._lock:
             self._fetch_count += 1
         future = Future()
@@ -1503,7 +1504,11 @@ class DirectoryCache:
             try:
                 limit = self._timer.call_later(self._fetch_timeout, stop)
             except BaseException as exception:  # noqa: B902
-                finish(DirectoryEntry.failed(self._clock(), str(exception)))
+                # With no time limit nothing is sent, and it is logged as any
+                # other fetch that failed is.
+                entry = DirectoryEntry.failed(self._clock(), str(exception))
+                if finish(entry):
+                    self._fetcher.report_failure(url, agent_type, entry)
                 return
             try:
                 result = self._fetcher.fetch(
@@ -1533,7 +1538,9 @@ class DirectoryCache:
         except BaseException as exception:  # noqa: B902
             # No thread could be started, which is a directory that could
             # not be had rather than a reason to fail the request.
-            finish(DirectoryEntry.failed(self._clock(), str(exception)))
+            entry = DirectoryEntry.failed(self._clock(), str(exception))
+            finish(entry)
+            return future, entry
         return future, None
 
     def _report_stop(self, url, agent_type):

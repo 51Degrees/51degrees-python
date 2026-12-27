@@ -2368,13 +2368,44 @@ class _TimerThatCannotStart(ManualTimer):
         raise RuntimeError("can't start new thread")
 
 
-def test_a_timer_that_cannot_start_gives_a_failure_not_an_exception():
+def test_a_timer_that_cannot_start_gives_a_failure_and_one_warning(caplog):
     http = _directory_http()
+    caplog.set_level("WARNING", logger=directory.LOGGER.name)
     cache = _cache(http, Clock(NOW_SECONDS), timer=_TimerThatCannotStart())
     pending, entry = cache.lookup(AGENT)
     assert not pending
     assert entry.failure_reason == "can't start new thread"
     assert http.call_count == 0
+    assert wait_until(lambda: cache._runner._running == 0)
+    assert len(_warnings(caplog)) == 1
+    assert "'%s'" % AGENT_DIRECTORY_URL in _warnings(caplog)[0]
+    assert "start new thread" in _warnings(caplog)[0]
+
+
+def test_a_fetch_with_no_thread_gives_a_failure_and_one_warning_an_hour(
+        caplog, monkeypatch):
+    http = _directory_http()
+    clock = Clock(NOW_SECONDS)
+    cache = _cache(http, clock)
+    caplog.set_level("WARNING", logger=directory.LOGGER.name)
+    start = threading.Thread.start
+
+    def refuse(thread):
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(directory.threading.Thread, "start", refuse)
+    for _ in range(2):
+        pending, entry = cache.lookup(AGENT)
+        assert not pending
+        assert entry.failure_reason == "can't start new thread"
+        clock.now += NEGATIVE_LIFETIME_SECONDS + 1
+    assert cache.fetch_count == 2
+    assert http.call_count == 0
+    assert len(_warnings(caplog)) == 1
+    assert "'%s'" % AGENT_DIRECTORY_URL in _warnings(caplog)[0]
+    assert "start new thread" in _warnings(caplog)[0]
+    monkeypatch.setattr(directory.threading.Thread, "start", start)
+    assert cache.lookup(AGENT)[1].success
 
 
 # The default client's limit covers finding the host's addresses and every
