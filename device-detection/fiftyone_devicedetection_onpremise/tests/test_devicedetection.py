@@ -628,11 +628,13 @@ class DeviceDetectionTests(unittest.TestCase):
 
     def test_engine_init_performance(self):
         """!
-        Test how long it takes for the engine to be initialised
-        by looking at the metadata dictionary created on init
+        Test how much processor time it takes for the engine to be
+        initialised by looking at the metadata dictionary created on init
         """
 
-        start = time.time()
+        # The processor time of this process, so that other work on the
+        # machine is not counted.
+        start = time.process_time()
 
         pipeline = DeviceDetectionOnPremisePipelineBuilder(
             data_file_path=data_file, usage_sharing=False, licence_keys="").build()
@@ -650,7 +652,7 @@ class DeviceDetectionTests(unittest.TestCase):
         for engine_property in properties:
             self.assertNotEqual(fd.device.get(engine_property), None)
 
-        end = time.time()
+        end = time.process_time()
 
         total = end - start
 
