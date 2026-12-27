@@ -45,6 +45,8 @@ import urllib.parse
 from collections import OrderedDict
 
 from fiftyone_pipeline_core.aspectproperty_value import AspectPropertyValue
+from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
+    BasicListEvidenceKeyFilter
 
 from .clouddata import CloudData
 from .cloudengine import CloudEngine
@@ -352,6 +354,17 @@ class DerivedCloud(CloudEngine):
         super(DerivedCloud, self).__init__()
 
         self.datakey = self.DATA_KEY
+
+    def get_evidence_key_filter(self):
+
+        """!
+        The sealed result and the page id sent back with it, so the Cloud
+        Request Engine redeems the sealed result whether or not the cloud
+        service lists it. Neither is written to this engine's data.
+        """
+
+        return BasicListEvidenceKeyFilter(
+            [SEALED_RESULT_EVIDENCE, PAGE_EVIDENCE])
 
     def on_registration(self, pipeline):
 

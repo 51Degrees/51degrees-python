@@ -34,14 +34,17 @@ import warnings
 from unittest.mock import Mock
 
 import requests
+from flask import Flask, request
 
 from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import \
     CloudRequestEngine
 from fiftyone_pipeline_cloudrequestengine.humanconfidence import \
     DerivedCloud, HumanConfidenceTransactions
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+from fiftyone_pipeline_core.web import javascript_response, json_response
 from fiftyone_pipeline_engines.basic_dictionary_cache import \
     BasicDictionaryCache
+from fiftyone_pipeline_engines_fiftyone.share_usage import ShareUsage
 
 RESOURCE = "resource_key"
 LICENCE = "LICENCEKEY1234567890"
@@ -566,15 +569,104 @@ class HumanConfidenceTests(unittest.TestCase):
         self.assertTrue(data.errors)
         self.assert_no_part_of_the_key(messages)
 
+    def test_a_sealed_result_the_service_does_not_list_is_redeemed(self):
+        """DerivedCloud accepts the sealed result, so the engine redeems it
+        whatever the cloud service lists."""
+        self.cloud.evidence_keys = ["header.user-agent"]
+        data = self.process(self.pipeline())
+        self.assert_values(data, "High", "Passive")
+        sent = self.cloud.data_requests[-1]
+        self.assertEqual(SEALED, sent["humanconfidence"])
+        self.assertEqual(self.kept_transaction(), sent["transaction"])
+        self.assertNotIn("humanconfidencepage", sent)
+        self.assertEqual({}, dict(data.errors))
+
+    def test_derived_cloud_accepts_the_sealed_result_and_its_page(self):
+        self.assertEqual(
+            ["query.humanconfidence", "query.humanconfidencepage"],
+            DerivedCloud().get_evidence_key_filter().list)
+
+    def test_the_script_carries_neither_the_sealed_result_nor_the_page(self):
+        engine = self.pipeline().get_element("cloud")
+        pipeline = PipelineBuilder({"use_setheader_properties": False}) \
+            .add(engine).add(DerivedCloud()).build()
+        self.addCleanup(pipeline.close)
+        data = self.process(pipeline)
+        self.assertEqual({}, dict(data.errors))
+        script = data.get("javascriptbuilder").get("javascript")
+        self.assertTrue(script)
+        self.assertNotIn(SEALED, script)
+        self.assertNotIn(self.page.id, script)
+
+    def test_a_sealed_result_a_page_posts_is_redeemed_once(self):
+        """A page posts its sealed result and its page id. The result is
+        redeemed once, and neither value is in the JSON, in the script, in
+        the Vary header, or in what is shared."""
+        self.cloud.evidence_keys = ["header.user-agent"]
+        engine = self.pipeline().get_element("cloud")
+        # Holds what it would share until it closes.
+        usage = ShareUsage(
+            requested_package_size=1000, endpoint="http://127.0.0.1:9")
+        pipeline = PipelineBuilder({
+            "javascript_builder_settings": {
+                "endpoint": "/json", "minify": False}}) \
+            .add(engine).add(DerivedCloud()).add(usage).build()
+        self.addCleanup(pipeline.close)
+        app = Flask(__name__)
+        app.add_url_rule(
+            "/json", "json", lambda: json_response(pipeline, request),
+            methods=["POST"])
+        app.add_url_rule(
+            "/51Degrees.core.js", "script",
+            lambda: javascript_response(pipeline, request),
+            methods=["POST"])
+        client = app.test_client()
+        self.page = self.transactions.issue()
+        form = {"humanconfidence": SEALED,
+                "humanconfidencepage": self.page.id,
+                "51D_answer": "the-answer"}
+
+        answers = [client.post(path, data=form)
+                   for path in ("/json", "/51Degrees.core.js")]
+
+        self.assertEqual([200, 200], [a.status_code for a in answers])
+        first, second = self.cloud.data_requests
+        self.assertEqual(SEALED, first["humanconfidence"])
+        self.assertEqual(self.kept_transaction(), first["transaction"])
+        self.assertNotIn("humanconfidence", second)
+        self.assertNotIn("transaction", second)
+        for sent in (first, second):
+            self.assertNotIn("humanconfidencepage", sent)
+        shared = "".join(usage.share_data)
+        self.assertIn("the-answer", shared)
+        for text in [a.get_data(as_text=True) for a in answers] + [shared]:
+            self.assertNotIn(SEALED, text)
+            self.assertNotIn(self.page.id, text)
+        for answer in answers:
+            self.assertNotIn(
+                "humanconfidence", answer.headers.get("Vary", "").lower())
+
+    def test_the_page_id_is_not_part_of_the_cache_key(self):
+        cache = RecordingCache()
+        pipeline = self.pipeline(cache=cache)
+        self.process(pipeline, sealed=None)
+        self.process(pipeline, sealed=None)
+        self.assertEqual(1, len(set(key for _, key in cache.calls)))
+        self.assertEqual(1, len(self.cloud.data_requests))
+
     def test_a_sealed_result_no_element_accepts_is_left_out(self):
         self.cloud.evidence_keys = ["header.user-agent"]
-        data = self.process(
-            self.pipeline(), header_transaction="from-a-header")
+        full = self.pipeline()
+        engine = full.get_element("cloud")
+        alone = PipelineBuilder({
+            "add_javascript_builder": False,
+            "use_setheader_properties": False}).add(engine).build()
+        data = self.process(alone, header_transaction="from-a-header")
         sent = self.cloud.data_requests[-1]
         self.assertEqual(
             [], [name for name in sent if name.lower() in (
                 "humanconfidence", "transaction", "challenge")])
-        self.assert_not_redeemed(data, NOTHING_REDEEMS)
+        self.assertEqual({}, dict(data.errors))
         # The page's transaction is still kept for a call that can redeem.
         self.cloud.evidence_keys = ["query.humanconfidence"]
         self.process(self.pipeline(), page=self.page)
