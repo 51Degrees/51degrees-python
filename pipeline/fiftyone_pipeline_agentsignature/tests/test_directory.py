@@ -927,9 +927,10 @@ AGENT = parse_signature_agent('a="https://signature-agent.test"', False)[0]
 
 def _join_reports():
     """Wait for each line that a stopped fetch is still writing."""
-    for thread in threading.enumerate():
-        if thread.name == REPORT_THREAD_NAME:
-            thread.join(HOLD_LIMIT_SECONDS)
+    # A thread is listed from before it has started, when it cannot be
+    # joined, until it ends.
+    wait_until(lambda: all(thread.name != REPORT_THREAD_NAME
+                           for thread in threading.enumerate()))
 
 
 @pytest.fixture(autouse=True)
@@ -937,6 +938,34 @@ def _reports_written():
     # A line still being written when a test ends is not the next one's.
     yield
     _join_reports()
+
+
+def test_a_line_is_waited_for_though_its_thread_is_still_starting():
+    release = threading.Event()
+    written = threading.Event()
+
+    class Starting(threading.Thread):
+
+        # The first thing the new thread runs, before it counts as started.
+        def _bootstrap(self):
+            release.wait(HOLD_LIMIT_SECONDS)
+            super(Starting, self)._bootstrap()
+
+    report = Starting(
+        target=written.set, name=REPORT_THREAD_NAME, daemon=True)
+    starter = threading.Thread(target=report.start, daemon=True)
+    starter.start()
+    releasing = threading.Timer(SHORT_WAIT_SECONDS, release.set)
+    try:
+        assert wait_until(lambda: report in threading.enumerate())
+        assert not report.is_alive()
+        releasing.start()
+        _join_reports()
+        assert written.is_set()
+    finally:
+        releasing.cancel()
+        release.set()
+        starter.join(HOLD_LIMIT_SECONDS)
 
 
 def _cache(http, clock, wait=WAIT_SECONDS, size=10, concurrency=4,
