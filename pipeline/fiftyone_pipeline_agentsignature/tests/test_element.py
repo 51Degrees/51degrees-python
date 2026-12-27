@@ -402,6 +402,18 @@ def test_the_request_line_is_unavailable_where_the_server_does_not_give_it(
     assert outcome(run(evidence)) == ("Verified", "Verified")
 
 
+@pytest.mark.parametrize("scheme", ["http", "https"])
+@pytest.mark.parametrize("name", ["example.com", "[::1]"])
+def test_a_flask_request_with_an_empty_port_has_the_authority_without_it(
+        name, scheme):
+    address = scheme + "://" + name
+    signed = sign(host=name, extra_components=[
+        ('"@target-uri"', address + "/p")])
+    evidence = web_evidence(signed, "/p", address, HTTP_HOST=name + ":")
+    assert evidence["header.host"] == name + ":"
+    assert outcome(run(evidence)) == ("Verified", "Verified")
+
+
 @pytest.mark.parametrize("target, expected", [
     ("http:///p", ("Unverified", "ComponentUnavailable")),
     ("https://user@/p", ("Unverified", "ComponentUnavailable")),

@@ -1157,13 +1157,13 @@ def test_a_host_of_only_white_space_gives_no_authority(host):
 
 
 @pytest.mark.parametrize("host,value", [
-    (":443", ""), (" :443", ""), (":", ":"), (":8443", ":8443"),
+    (":443", ""), (" :443", ""), (":", ""), (":8443", ":8443"),
     ("::1", "::1")])
 @pytest.mark.parametrize("target_uri", [False, True])
 def test_a_host_with_no_name_before_the_port_gives_no_authority(
         host, value, target_uri):
     # The signature is good over what is left of the host without its
-    # default port.
+    # default or empty port.
     signed = sign(host=value, cover_authority=not target_uri,
                   extra_components=[(
                       '"@target-uri"',

@@ -516,11 +516,15 @@ def test_different_components_are_not_repeats():
     (" ", "https", None),
     ("\t ", "https", None),
     ("[::1]:443", "https", "[::1]"),
+    ("example.com:", "http", "example.com"),
+    ("example.com:", "https", "example.com"),
+    ("[::1]:", "http", "[::1]"),
+    ("[::1]:", "https", "[::1]"),
     ("[::1]", "https", "[::1]"),
     ("", "https", None),
     (None, "https", None),
 ])
-def test_authority_is_lower_case_without_the_default_port(
+def test_authority_is_lower_case_without_a_default_or_empty_port(
         host, scheme, authority):
     assert build_authority(host, scheme) == authority
 
