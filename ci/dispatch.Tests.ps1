@@ -98,7 +98,14 @@ Describe 'Invoke-ProductStep' {
         Set-ProductStep $script:Repo 'alpha' 'setup-environment' `
             'pwsh -NoProfile -Command { "$env:PIP_RETRIES" } | Set-Content (Join-Path $RepoName "retries.txt")'
 
-        Invoke-ProductStep 'setup-environment' $script:Repo @{ RepoName = $script:Repo }
+        $before = $env:PIP_RETRIES
+        try {
+            $env:PIP_RETRIES = ''
+            . (Join-Path $PSScriptRoot 'dispatch.ps1')
+            Invoke-ProductStep 'setup-environment' $script:Repo @{ RepoName = $script:Repo }
+        } finally {
+            $env:PIP_RETRIES = $before
+        }
 
         Get-Content (Join-Path $script:Repo 'alpha' 'retries.txt') | Should -Be '10'
     }
@@ -176,6 +183,7 @@ Describe 'Invoke-ProductStep' {
         # repository's folder. It once stopped asking for RepoName.
         Copy-Item (Join-Path $PSScriptRoot 'fetch-assets.ps1'), `
             (Join-Path $PSScriptRoot 'dispatch.ps1'), `
+            (Join-Path $PSScriptRoot 'pip-retries.ps1'), `
             (Join-Path $PSScriptRoot 'packages.ps1') (Join-Path $script:Repo 'ci')
         $inCommonCi = Join-Path $script:CommonCi (Split-Path -Leaf $script:Repo)
         Move-Item $script:Repo $inCommonCi
