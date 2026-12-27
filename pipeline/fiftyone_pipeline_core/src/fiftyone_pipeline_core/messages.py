@@ -75,6 +75,12 @@ class Messages():
         "FlowData has been closed. Read the values needed before closing "
         "the FlowData.")
 
+    # The evidence a Flow Element accepts could not be read for a client-side
+    # response. This takes the data keys of the elements as a format argument.
+    CLIENT_SIDE_FILTER_NOT_READ = (
+        "The evidence accepted by {} could not be read, so the client-side "
+        "response has no ETag and is not cached.")
+
     # The usage sharing element is not the last Flow Element. This takes the
     # element's class name, its position counting from 1 and the number of
     # Flow Elements as format arguments.
