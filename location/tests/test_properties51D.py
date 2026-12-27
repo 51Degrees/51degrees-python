@@ -25,7 +25,7 @@ import unittest
 
 from fiftyone_location.location_pipelinebuilder import LocationPipelineBuilder
 from .test_helper import *
-from .live_cloud import find_resource_key, no_resource_key
+from .live_cloud import find_resource_key, missing_from_key, no_resource_key
 
 location_LAT = '51.4578261';
 location_LON = '-0.975922996290084';
@@ -35,16 +35,33 @@ if not resource_key:
     raise unittest.SkipTest(no_resource_key(
         "the location product", "the location properties", several=True))
 
-# Create a simple pipeline to access the engine with and process it with flow data
-pipeline = LocationPipelineBuilder(resource_key = resource_key, location_provider =  "fiftyonedegrees").build()
-
-location_engine = pipeline.get_element("location")
-flowData = pipeline.create_flowdata();
-flowData.evidence.add('query.51D_Pos_latitude', location_LAT);
-flowData.evidence.add('query.51D_Pos_longitude', location_LON);
-flowData.process()
+location_engine = None
+flowData = None
 
 class PropertyTests(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        # A key without the location product fails each test, naming the
+        # variable that holds it, so the pipeline is only built for a key
+        # that carries it.
+        global location_engine, flowData
+        cls.fault = missing_from_key({"location": ()})
+        if cls.fault:
+            return
+
+        # Create a simple pipeline to access the engine with and process it with flow data
+        pipeline = LocationPipelineBuilder(resource_key = resource_key, location_provider =  "fiftyonedegrees").build()
+
+        location_engine = pipeline.get_element("location")
+        flowData = pipeline.create_flowdata();
+        flowData.evidence.add('query.51D_Pos_latitude', location_LAT);
+        flowData.evidence.add('query.51D_Pos_longitude', location_LON);
+        flowData.process()
+
+    def setUp(self):
+        if self.fault:
+            self.fail(self.fault)
 
     def test_available_properties_fiftyonedegrees(self):
 

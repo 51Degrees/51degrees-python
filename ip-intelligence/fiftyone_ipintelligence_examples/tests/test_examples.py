@@ -33,7 +33,7 @@ from fiftyone_ipintelligence_shared.example_constants import ASN_DATAFILE_NAME
 from fiftyone_ipintelligence_shared.example_constants import EVIDENCE_FILE_NAME
 
 from . import known_address
-from .live_cloud import find_resource_key, no_resource_key
+from .live_cloud import find_resource_key, missing_from_key, no_resource_key
 
 # The tests run against the freely available ASN data file the data
 # repository links to, so they only rely on properties that the free data
@@ -75,6 +75,15 @@ for _hash_name in ["51Degrees-LiteV4.1.hash", "TAC-HashV41.hash"]:
 # The evidence that has an example look up the known address.
 KNOWN_EVIDENCE = {
     Constants.EVIDENCE_QUERY_CLIENT_IP_KEY: known_address.ADDRESS}
+
+
+def require_properties(test, wanted):
+    """Fail the test, naming the property and the variable that holds the
+    key, when the resource key does not include a property in wanted, which
+    maps a product to the properties the test reads from it."""
+    fault = missing_from_key(wanted)
+    if fault:
+        test.fail(fault)
 
 
 def require_known_results(test, printed, with_range):
@@ -287,6 +296,9 @@ class ExampleTests(unittest.TestCase):
     def test_cloud_gettingstarted_console(self):
         if not resource_key:
             self.skipTest(NO_IP_KEY)
+        require_properties(self, {"ip": (
+            "RegisteredName", ("Country", "CountryCode"),
+            ("IpRangeStart", "IpRangeEnd"))})
         from fiftyone_ipintelligence_examples.cloud import gettingstarted_console
         printed = []
         # The example looks up the known address after its own ones.
@@ -300,6 +312,7 @@ class ExampleTests(unittest.TestCase):
     def test_cloud_metadata_console(self):
         if not resource_key:
             self.skipTest(NO_IP_KEY)
+        require_properties(self, {"ip": ()})
         from fiftyone_ipintelligence_examples.cloud.metadata_console import MetadataConsole
         printed = []
         MetadataConsole().run(
@@ -314,6 +327,7 @@ class ExampleTests(unittest.TestCase):
     def test_cloud_getallproperties_console(self):
         if not resource_key:
             self.skipTest(NO_IP_KEY)
+        require_properties(self, {"ip": ("RegisteredName",)})
         from fiftyone_ipintelligence_examples.cloud import getallproperties_console
         printed = []
         with mock.patch.object(
@@ -344,6 +358,8 @@ class ExampleTests(unittest.TestCase):
     def test_cloud_mixed_console(self):
         if not resource_key:
             self.skipTest(NO_MIXED_KEY)
+        require_properties(self, {"ip": (
+            "RegisteredName", ("Country", "CountryCode"))})
         from fiftyone_ipintelligence_examples.cloud import mixed_console
         # The known address, with the User-Agent of the example's first
         # evidence. The example shows no range, so none is required.
@@ -360,6 +376,10 @@ class ExampleTests(unittest.TestCase):
     def test_cloud_countries_console(self):
         if not resource_key:
             self.skipTest(NO_COUNTRIES_KEY)
+        require_properties(self, {"countrynamestranslated": (
+            "CountryNamesGeographicalTranslated",
+            "CountryCodesGeographicalAll",
+            "CountryNamesGeographicalAllTranslated")})
         from fiftyone_ipintelligence_examples.cloud import countries_console
         evidence = countries_console.EVIDENCE_VALUES + [{
             Constants.EVIDENCE_QUERY_CLIENT_IP_KEY:

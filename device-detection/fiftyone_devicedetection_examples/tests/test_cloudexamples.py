@@ -36,7 +36,7 @@ from fiftyone_devicedetection_examples.cloud.gettingstarted_console import Getti
 from fiftyone_devicedetection_examples.cloud.configurator_console import ConfiguratorConsole
 
 from .hardware_lookup_output import lookup_fault
-from .live_cloud import find_resource_key, no_resource_key
+from .live_cloud import find_resource_key, missing_from_key, no_resource_key
 
 NO_KEY = no_resource_key(
     "the device product, and the hardware product for the lookups",
@@ -137,6 +137,9 @@ class DeviceDetectionExampleTests(unittest.TestCase):
         self.assertIn("Find out more:", output)
 
     def test_cloud_metadata_console(self):
+        fault = missing_from_key({"device": ()})
+        if fault:
+            self.fail(fault)
         example = MetaDataConsole()
 
         output = self.run_example(
@@ -147,6 +150,9 @@ class DeviceDetectionExampleTests(unittest.TestCase):
         self.assertIn("Find out more:", output)
 
     def test_cloud_configurator_console(self):
+        fault = missing_from_key({"device": ("IsMobile",)})
+        if fault:
+            self.fail(fault)
         example = ConfiguratorConsole()
 
         output = self.run_example(
