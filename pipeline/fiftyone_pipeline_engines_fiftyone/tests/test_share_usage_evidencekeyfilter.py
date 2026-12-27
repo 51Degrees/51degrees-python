@@ -236,6 +236,24 @@ class ShareUsageEvidenceKeyFilterTests(unittest.TestCase):
                     "header.cookie", "HEADER.COOKIE"):
                 self.assertFalse(keys.filter_evidence_key(key), key)
 
+    def test_a_sealed_result_and_its_page_are_never_shared(self):
+        """!
+        Check that neither is shared though an element accepts both.
+        """
+
+        accepted = ("query.humanconfidence", "query.humanconfidencepage")
+        for keys in (
+                ShareUsageEvidenceKeyFilter(),
+                ShareUsageEvidenceKeyFilter(share_all=True)):
+            for key in accepted + (
+                    "humanconfidence", "Query.HumanConfidence",
+                    "QUERY.HUMANCONFIDENCEPAGE"):
+                self.assertFalse(
+                    keys.filter_evidence_key(key, UsingPipeline(key)), key)
+            self.assertTrue(keys.filter_evidence_key(
+                "query.myhumanconfidence",
+                UsingPipeline("query.myhumanconfidence")))
+
     def test_never_shared_keys_match_whole_parts(self):
         """!
         Check that a key that only ends with the same letters as a key
