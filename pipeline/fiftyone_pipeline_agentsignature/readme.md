@@ -254,8 +254,10 @@ An `Exception` that a logger or one of its handlers raises is dropped, so a
 line that cannot be written changes no request's answer. Anything else it
 raises on a request's own thread, such as `SystemExit`, reaches the caller.
 Whatever is raised on the element's own threads, the fetches and the timer
-carry on. Where stopping a fetch raises anything but an `Exception`, there is
-no error line.
+carry on. The read of the registries carries on after an `Exception` from a
+logger. Anything else a logger raises there, or anything your own `timer`
+raises, ends the read until the process restarts. Where stopping a fetch
+raises anything but an `Exception`, there is no error line.
 
 ## Example
 

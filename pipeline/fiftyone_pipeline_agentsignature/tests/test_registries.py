@@ -47,6 +47,7 @@ from fiftyone_pipeline_agentsignature.directory import (
     parse_registry,
 )
 from fiftyone_pipeline_agentsignature.registries import RegistryCards
+from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 
 from .signing import (
     AGENT_DIRECTORY_URL,
@@ -290,6 +291,20 @@ def test_the_element_takes_one_address_or_a_list(name, value, expected):
         **{name: value}).configuration.registry == expected
 
 
+@pytest.mark.parametrize("registry, expected", [
+    (REGISTRY_URL, (REGISTRY_URL,)),
+    ([REGISTRY_URL, NEXT_REGISTRY_URL], (REGISTRY_URL, NEXT_REGISTRY_URL))])
+def test_the_element_takes_the_registries_of_a_pipeline_configuration(
+        registry, expected):
+    pipeline = PipelineBuilder().build_from_configuration({
+        "PipelineOptions": {"Elements": [{
+            "elementPath": "fiftyone_pipeline_agentsignature",
+            "elementName": "AgentSignatureElement",
+            "elementParameters": {"registry": registry}}]}})
+    flow_element = pipeline.get_element("agent-signature")
+    assert flow_element.configuration.registry == expected
+
+
 @pytest.mark.parametrize("value", [5, {"a": 1}, True])
 def test_a_registry_that_is_no_address_or_list_is_refused(value):
     with pytest.raises(ValueError, match="registry must be"):
@@ -453,8 +468,7 @@ def test_a_request_waits_no_longer_than_what_is_left_of_its_budget(caplog):
     found = []
     threading.Thread(target=lambda: found.append(
         reading.cards.find(_keys_url("a"), budget)), daemon=True).start()
-    assert wait_until(lambda: reading.cards._waiting)
-    assert 2 in reading.timer.waits
+    assert wait_until(lambda: 2 in reading.timer.waits)
     reading.timer.advance(2)
     assert wait_until(lambda: found) and found == [None]
     reading.client.end(REGISTRY_URL, None)
@@ -807,6 +821,44 @@ def test_a_request_goes_on_where_no_thread_can_be_started(
     assert reading.find("a") == "a"
 
 
+def test_the_lock_is_not_held_while_the_read_is_started(caplog, monkeypatch):
+    reading = _Reading(caplog, {
+        REGISTRY_URL: _listing("a"), _card_url("a"): _card("a")})
+    start = threading.Thread.start
+    held = []
+
+    def record(thread):
+        if thread.name == registries_module.READ_THREAD_NAME:
+            held.append(reading.cards._lock.locked())
+        start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", record)
+    assert reading.find("a") == "a"
+    assert held == [False]
+
+
+def test_a_request_that_waits_goes_on_where_the_read_cannot_be_started(
+        caplog, monkeypatch):
+    reading = _Reading(caplog, {
+        REGISTRY_URL: _listing("a"), _card_url("a"): _card("a")})
+    start = threading.Thread.start
+    found = []
+
+    def refuse(thread):
+        if thread.name != registries_module.READ_THREAD_NAME:
+            return start(thread)
+        # Another request comes to wait before the start fails.
+        found.append(reading.find_later("a"))
+        assert wait_until(lambda: len(reading.cards._waiting) == 2)
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(threading.Thread, "start", refuse)
+    assert reading.find("a") is None
+    assert wait_until(lambda: found == [[None]])
+    monkeypatch.setattr(threading.Thread, "start", start)
+    assert reading.find("a") == "a"
+
+
 def test_a_fetch_that_cannot_be_started_is_no_warning(caplog, monkeypatch):
     reading = _Reading(caplog, {
         REGISTRY_URL: _listing("a", "b"), _card_url("b"): _card("b")})
@@ -844,13 +896,16 @@ def test_a_child_process_reads_again_unless_the_read_had_ended(ended):
     if child == 0:
         # The child has none of the parent's threads, so a read the parent
         # was in would never end there.
-        os.close(reader)
-        answers[_card_url("bot")] = _card("bot", AGENT_DIRECTORY_URL)
-        del client.asked[:]
-        found = evaluator.evaluate(sign().evidence()).name == "bot" and \
-            (REGISTRY_URL in client.asked) is not ended
-        os.write(writer, b"1" if found else b"0")
-        os._exit(0)
+        try:
+            os.close(reader)
+            answers[_card_url("bot")] = _card("bot", AGENT_DIRECTORY_URL)
+            del client.asked[:]
+            found = evaluator.evaluate(sign().evidence()).name == "bot" and \
+                (REGISTRY_URL in client.asked) is not ended
+            os.write(writer, b"1" if found else b"0")
+        finally:
+            # Whatever is raised, the child runs none of the other tests.
+            os._exit(0)
     os.close(writer)
     try:
         answer = os.read(reader, 1)

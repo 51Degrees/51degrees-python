@@ -105,16 +105,19 @@ class RegistryCards:
         with self._lock:
             if key_url in self._cards or self._finished:
                 return self._cards.get(key_url)
-            if self._wait_end is None and not self._start():
-                return None
+            first = self._wait_end is None
+            if first:
+                self._wait_end = \
+                    self._timer.monotonic() + self._fetch_timeout
             seconds = min(budget.remaining(),
                           self._wait_end - self._timer.monotonic())
-            if seconds <= 0:
-                return None
             waiter = (key_url, Future())
             self._waiting.add(waiter)
         try:
-            self._timer.wait_for(waiter[1], seconds, stop_event)
+            # The lock is let go first, because another request can run while
+            # a thread is started.
+            if (not first or self._start()) and seconds > 0:
+                self._timer.wait_for(waiter[1], seconds, stop_event)
         finally:
             with self._lock:
                 self._waiting.discard(waiter)
@@ -122,16 +125,19 @@ class RegistryCards:
         return card
 
     def _start(self):
-        # Called with the lock held. Where no thread can be started the
-        # request goes on without a card, and the next one tries again.
-        self._wait_end = self._timer.monotonic() + self._fetch_timeout
+        # Where no thread can be started this request, and any that waits by
+        # now, goes on without a card, and the next one tries again.
         try:
             # A daemon thread, so a read never holds up the process from
             # exiting.
             threading.Thread(target=self._run, name=READ_THREAD_NAME,
                              daemon=True).start()
         except RuntimeError:
-            self._wait_end = None
+            with self._lock:
+                self._wait_end = None
+                waiting = list(self._waiting)
+            for _, future in waiting:
+                _settle(future, None)
             return False
         return True
 
