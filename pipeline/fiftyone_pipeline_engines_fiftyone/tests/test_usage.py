@@ -99,13 +99,16 @@ app.delay_release = threading.Event()
 
 @app.route('/', methods=['POST'])
 def server():
+    # Read before the request is counted, because a test that has seen the
+    # request can change the status before the answer is made.
+    status = app.status
     app.attempts.append(time.monotonic())
     if app.delay:
         app.delay_release.wait(app.delay)
     data = gzip.decompress(request.data).decode("utf8")
-    if app.status == 200:
+    if status == 200:
         app.received.append(data)
-    return app.body, app.status
+    return app.body, status
 
 
 def client_ips(received):
