@@ -605,7 +605,8 @@ class DirectoryEntry:
     failure_url is the address whose fetch failed, which may be the JWKS
     an agent card names rather than the address asked for, or None when it
     is not known. tried is False where the fetch was refused, or found no
-    place to run, so that nothing failed that was really tried.
+    place, no thread, or no time limit to run with, so that nothing failed
+    that was really tried.
     """
 
     def __init__(self, success, directory, card, fetched_at,
@@ -896,8 +897,7 @@ class DirectoryFetcher:
             if _is_timeout(exception) or \
                     self._timer.monotonic() >= deadline:
                 return self._failed(failed, TIMED_OUT, attempt)
-            return self._failed(failed, str(exception) or type(
-                exception).__name__, attempt)
+            return self._failed(failed, _reason_of(exception), attempt)
 
     def timed_out(self, url):
         """!
@@ -1094,6 +1094,11 @@ class DirectoryFetcher:
     @staticmethod
     def _card_failed(url, reason):
         return None, reason
+
+
+def _reason_of(exception):
+    # An exception with no text gives the name of its type.
+    return str(exception) or type(exception).__name__
 
 
 def _loggable(text):
@@ -1504,9 +1509,10 @@ class DirectoryCache:
             try:
                 limit = self._timer.call_later(self._fetch_timeout, stop)
             except BaseException as exception:  # noqa: B902
-                # With no time limit nothing is sent, and it is logged as any
-                # other fetch that failed is.
-                entry = DirectoryEntry.failed(self._clock(), str(exception))
+                # With no time limit nothing is sent, so it is logged as a
+                # fetch that was not tried is.
+                entry = DirectoryEntry.failed(
+                    self._clock(), _reason_of(exception), tried=False)
                 if finish(entry):
                     self._fetcher.report_failure(url, agent_type, entry)
                 return
@@ -1517,7 +1523,7 @@ class DirectoryCache:
                 # A request reads this result, so a fetch that raised must
                 # become a failure rather than reach the request.
                 result = DirectoryEntry.failed(
-                    self._clock(), str(exception))
+                    self._clock(), _reason_of(exception))
             limit.cancel()
             # One line, for whichever result was settled on under the
             # lock. The stop writes its own, as a client that ignores the
@@ -1537,10 +1543,11 @@ class DirectoryCache:
                 return future, entry
         except BaseException as exception:  # noqa: B902
             # No thread could be started, which is a directory that could
-            # not be had rather than a reason to fail the request.
-            entry = DirectoryEntry.failed(self._clock(), str(exception))
-            finish(entry)
-            return future, entry
+            # not be had rather than a reason to fail the request. Starting
+            # one can raise once it runs, and its own result then stands.
+            entry = DirectoryEntry.failed(
+                self._clock(), _reason_of(exception), tried=False)
+            return future, entry if finish(entry) else None
         return future, None
 
     def _report_stop(self, url, agent_type):

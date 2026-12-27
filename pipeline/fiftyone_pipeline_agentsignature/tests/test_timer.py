@@ -26,7 +26,10 @@ of its thread fails, and in a child process. Its lock is made when it is first
 used, so it is of the kind the threading module gives by then.
 """
 
+import os
 import threading
+import types
+import warnings
 
 import pytest
 
@@ -96,10 +99,10 @@ def test_a_child_process_starts_with_nothing_queued(monkeypatch):
 
 
 def _record_conditions(monkeypatch, wait=lambda: None):
-    """Replace the condition of the threading module, as a server can once an
-    application has been loaded, and give a list of the ones made and a list
-    of the ones notified. An Event makes its own with a lock, so it is in
-    neither."""
+    """Give the timer's module a condition of another kind, as a server can
+    replace the locks once an application has been loaded, and give a list of
+    the ones made and a list of the ones notified. No other module's
+    conditions are in them."""
     made = []
     notified = []
 
@@ -107,17 +110,16 @@ def _record_conditions(monkeypatch, wait=lambda: None):
 
         def __init__(self, lock=None):
             super(Replaced, self).__init__(lock)
-            self._recorded = lock is None
-            if self._recorded:
-                made.append(self)
-                wait()
+            made.append(self)
+            wait()
 
         def notify(self, n=1):
-            if self._recorded:
-                notified.append(self)
+            notified.append(self)
             super(Replaced, self).notify(n)
 
-    monkeypatch.setattr(timer_module.threading, "Condition", Replaced)
+    names = dict(vars(threading), Condition=Replaced)
+    monkeypatch.setattr(
+        timer_module, "threading", types.SimpleNamespace(**names))
     return made, notified
 
 
@@ -137,7 +139,8 @@ def test_the_lock_is_made_when_the_timer_is_first_used(monkeypatch, forked):
 
 def test_threads_that_use_the_timer_first_at_once_share_its_lock(monkeypatch):
     timer = SystemTimer()
-    # Each has made a condition before either uses one.
+    # Each has made a condition before either uses one. The timer makes one
+    # with no lock held, and a timer that held one here would end the wait.
     both = threading.Barrier(2)
     made, notified = _record_conditions(
         monkeypatch, lambda: both.wait(HOLD_LIMIT_SECONDS))
@@ -152,3 +155,32 @@ def test_threads_that_use_the_timer_first_at_once_share_its_lock(monkeypatch):
     assert len(made) == 2
     assert len(notified) == 2
     assert notified[0] is notified[1]
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
+def test_a_child_process_forked_while_the_lock_is_held_runs_callbacks():
+    timer = timer_module.SYSTEM_TIMER
+    ran = threading.Event()
+    timer.call_later(0, ran.set)
+    assert ran.wait(HOLD_LIMIT_SECONDS)
+    reader, writer = os.pipe()
+    with timer._condition(), warnings.catch_warnings():
+        # Forking while threads run is the case this test is about.
+        warnings.simplefilter("ignore", DeprecationWarning)
+        child = os.fork()
+        if child == 0:
+            # The child's own wait ends it where the callback is never run.
+            started = threading.Event()
+            threading.Thread(
+                target=lambda: timer.call_later(0, started.set),
+                daemon=True).start()
+            os.write(writer, b"1" if started.wait(HOLD_LIMIT_SECONDS)
+                     else b"0")
+            os._exit(0)
+    os.close(writer)
+    try:
+        answer = os.read(reader, 1)
+        os.waitpid(child, 0)
+    finally:
+        os.close(reader)
+    assert answer == b"1"

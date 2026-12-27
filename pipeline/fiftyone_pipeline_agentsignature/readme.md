@@ -165,7 +165,7 @@ The element writes to the Python loggers under
 | --- | --- |
 | A key directory, a JWKS, or an agent card was asked for and could not be read | A warning once an hour for each address and kind of document, for the first 1,000 in the hour, then debug |
 | A request was signed with a shared secret, which the protocol forbids | A warning once an hour for each key id, for the first 1,000 in the hour, then debug |
-| An address was not asked for, because it may not be fetched or too many fetches wait | Debug |
+| An address was not asked for, because it may not be fetched, too many fetches wait, or no thread or timer could be started for the fetch | Debug |
 | A key set carried in a `data:` URI could not be read | Debug |
 | A request read Timeout | Debug |
 | Stopping a fetch at its time limit raised an `Exception`, such as where your own HTTP client raises in its abort | Error, with the trace |
