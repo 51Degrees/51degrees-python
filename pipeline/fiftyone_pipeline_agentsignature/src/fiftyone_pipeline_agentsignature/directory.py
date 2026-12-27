@@ -207,11 +207,12 @@ class _Exchange:
                 self._deadline - remaining + remaining / len(untried)
             family, kind, protocol, _, target = untried.pop(0)
             sock = None
+            copy = None
             try:
                 # A family the host cannot open fails here, and the next
                 # address is tried, as create_connection does.
                 sock = socket.socket(family, kind, protocol)
-                self.track(sock)
+                copy = self.track(sock)
                 if source_address is not None:
                     sock.bind(source_address)
                 self._connect_one(sock, target, share_end)
@@ -227,10 +228,11 @@ class _Exchange:
                     sock.close()
                 raise
             except OSError as failure:
-                # The next address is tried, as create_connection does.
+                # The next address is tried, and the failure of the last one
+                # is the one raised, as create_connection does.
                 error = failure
                 if sock is not None:
-                    self._give_up(sock)
+                    self._give_up(sock, copy)
         if error is not None:
             raise error
         if found and not self._stopped and self._remaining() > 0:
@@ -384,21 +386,25 @@ class _Exchange:
         return self._deadline - self._timer.monotonic()
 
     def track(self, sock):
+        # Returns the copy that stop shuts the connection down through.
         copy = sock.dup()
         with self._lock:
             if not self._stopped:
                 self._sockets.append(copy)
-                return sock
+                return copy
         _shut_down(copy)
-        return sock
+        return copy
 
-    def _give_up(self, sock):
-        # The copy is closed too, so that the attempt to connect ends.
+    def _give_up(self, sock, copy):
+        # The socket's copy is closed too, so that the attempt to connect
+        # ends. There is none where the socket could not be copied.
         sock.close()
+        if copy is None:
+            return
         with self._lock:
-            copies, self._sockets = self._sockets, []
-        for copy in copies:
-            copy.close()
+            if copy in self._sockets:
+                self._sockets.remove(copy)
+        copy.close()
 
     def stop(self):
         self._close(True)

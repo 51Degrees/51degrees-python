@@ -2760,6 +2760,21 @@ def test_a_fetch_no_address_answers_ends_at_its_time_limit(
         addresses.close()
 
 
+def test_the_reason_is_the_failure_of_the_last_address(monkeypatch):
+    timer = ManualTimer()
+    addresses, _ = _host_with(monkeypatch, timer, SILENT, REFUSES)
+    try:
+        entry = DirectoryFetcher(
+            UrllibHttpClient(timer), Clock(NOW_SECONDS),
+            DEFAULT_MAX_RESPONSE_BYTES, timer=timer).fetch(
+            AGENT_DIRECTORY_URL, AGENT_TYPE_DIRECTORY, SHARED_LIMIT_SECONDS)
+        assert "the connection was refused" in entry.failure_reason
+        assert addresses.attempts == [0, 6]
+        assert timer.monotonic() == 6
+    finally:
+        addresses.close()
+
+
 def test_no_address_is_tried_once_the_time_is_up(monkeypatch):
     timer = ManualTimer()
     # The time runs out during the first share, before the timer's stop.
@@ -2813,6 +2828,79 @@ def test_the_response_has_all_the_time_left_and_not_a_share(monkeypatch):
         server.close()
 
 
+def _tls_host_with(monkeypatch, tmp_path, timer, *kinds):
+    """A host as _host_with makes, which answers over TLS. Gives the names
+    its server is asked for too."""
+    server = _TlsServer(TLS_RESPONSE, tmp_path)
+    _trust(monkeypatch, server)
+    names = []
+    server.context.sni_callback = \
+        lambda connection, name, context: names.append(name)
+    port = int(server.url.split(":")[2].split("/")[0])
+    addresses, waits = _host_with(monkeypatch, timer, *kinds, port=port)
+    return server, port, addresses, waits, names
+
+
+def test_tls_at_a_later_address_has_the_name_of_the_host(
+        monkeypatch, tmp_path):
+    timer = ManualTimer()
+    server, port, addresses, waits, names = _tls_host_with(
+        monkeypatch, tmp_path, timer, SILENT, ANSWERS, SILENT)
+    try:
+        answer = UrllibHttpClient(timer).get(
+            "https://%s:%d/keys" % (TUNNELED_HOST, port), {},
+            SHARED_LIMIT_SECONDS)
+        assert b"".join(answer.chunks) == TLS_BODY
+        answer.close()
+        assert names == [TUNNELED_HOST]
+        assert addresses.attempts == [0, 4]
+        # The handshake and the response have all the time left.
+        assert waits and set(waits) == {SHARED_LIMIT_SECONDS - 4}
+    finally:
+        addresses.close()
+        server.close()
+
+
+def test_tls_at_a_later_address_checks_the_name_of_the_host(
+        monkeypatch, tmp_path):
+    timer = ManualTimer()
+    server, port, addresses, _, names = _tls_host_with(
+        monkeypatch, tmp_path, timer, SILENT, ANSWERS)
+    try:
+        # A name the server's certificate does not have.
+        with pytest.raises(urllib.error.URLError) as raised:
+            UrllibHttpClient(timer).get(
+                "https://other.test:%d/keys" % port, {},
+                SHARED_LIMIT_SECONDS)
+        assert isinstance(raised.value.reason, ssl.SSLCertVerificationError)
+        assert names == ["other.test"]
+    finally:
+        addresses.close()
+        server.close()
+
+
+def test_giving_up_one_connection_leaves_another_to_be_stopped():
+    exchange = directory._Exchange(ManualTimer(), SHARED_LIMIT_SECONDS)
+    given_up, given_up_far = socket.socketpair()
+    kept, kept_far = socket.socketpair()
+    try:
+        exchange.track(kept)
+        exchange._give_up(given_up, exchange.track(given_up))
+        given_up_far.settimeout(HOLD_LIMIT_SECONDS)
+        assert given_up_far.recv(1) == b""
+        # The kept socket is open, so only the stop ends its connection.
+        kept_far.settimeout(SHORT_WAIT_SECONDS)
+        with pytest.raises(socket.timeout):
+            kept_far.recv(1)
+        exchange.stop()
+        kept_far.settimeout(HOLD_LIMIT_SECONDS)
+        assert kept_far.recv(1) == b""
+    finally:
+        exchange.finish()
+        for sock in (given_up, given_up_far, kept, kept_far):
+            sock.close()
+
+
 def test_an_attempt_to_connect_ends_when_the_next_address_is_tried(
         monkeypatch):
     timer = ManualTimer()
@@ -2832,15 +2920,17 @@ def test_an_attempt_to_connect_ends_when_the_next_address_is_tried(
         server.close()
 
 
-# A host with so many addresses that the first one's share is a second, with
-# nearly all of the time limit left after it.
+# A host with so many addresses that the first one's share is a second. All
+# but the last of the others refuse at once, so the last one has nearly all of
+# the time limit left.
 MANY_ADDRESSES = HOLD_LIMIT_SECONDS
 
 
 def test_the_share_of_an_address_ends_in_real_time(monkeypatch):
     timer = SystemTimer()
     server, port = _answering_server()
-    addresses = _Addresses(timer, SILENT, ANSWERS)
+    addresses = _Addresses(
+        timer, SILENT, *[REFUSES] * (MANY_ADDRESSES - 2), ANSWERS)
     monkeypatch.setattr(directory, "socket", _SocketModule(addresses.socket))
     _resolving_name_to(monkeypatch, *[LOOPBACK] * MANY_ADDRESSES, port=port)
     try:
@@ -2848,7 +2938,7 @@ def test_the_share_of_an_address_ends_in_real_time(monkeypatch):
             "http://agent.test:%d/keys" % port, {}, HOLD_LIMIT_SECONDS)
         assert answer.status == 200
         answer.close()
-        assert len(addresses.attempts) == 2
+        assert len(addresses.attempts) == MANY_ADDRESSES
     finally:
         addresses.close()
         server.close()
