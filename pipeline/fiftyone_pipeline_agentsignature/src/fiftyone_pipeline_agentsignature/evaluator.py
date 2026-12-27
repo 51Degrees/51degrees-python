@@ -29,6 +29,7 @@ IsCrawler in Device Detection's.
 
 import logging
 import os
+import re
 import threading
 import time
 import weakref
@@ -38,10 +39,11 @@ from functools import cached_property
 from . import constants as c
 from .directory import (
     DirectoryCache, DirectoryFetcher, UrllibHttpClient, WaitBudget,
-    WARNINGS_RESET_MINUTES, _after_fork, _log_text, _loggable)
+    WARNINGS_RESET_MINUTES, _after_fork, _log_text, _loggable, is_safe_url)
 from .keys import MAX_UNIX_SECONDS, MIN_UNIX_SECONDS
 from .log import LOG_GUARD
 from .messages import Messages
+from .registries import RegistryCards
 from .scheme import SCHEMES, request_scheme
 from .signature_agent import parse_signature_agent
 from .signature_base import (
@@ -112,6 +114,9 @@ class AgentSignatureConfiguration:
     @param concurrency: The most fetches run at once. A fetch that finds
     them all running waits for one to finish, and at most four for each
     fetch run at once wait, and no more than cache_size.
+    @param registry: The address of a registry of agent cards, or a list of
+    them. One that is not an HTTPS address the element may fetch is left out
+    with a warning.
     @param clock_skew_seconds: The tolerance on 'created' and 'expires'
     @param max_lifetime_seconds: The longest a signature may be valid for,
     or zero for no limit
@@ -154,7 +159,8 @@ class AgentSignatureConfiguration:
                  concurrency=c.DEFAULT_CONCURRENCY,
                  clock=time.time,
                  timer=None,
-                 fixed_scheme=None):
+                 fixed_scheme=None,
+                 registry=()):
         if cache_size < 1:
             raise ValueError(
                 "The cache must be allowed to hold at least one key "
@@ -190,8 +196,28 @@ class AgentSignatureConfiguration:
         self.fixed_scheme = fixed_scheme
         self.max_response_bytes = max_response_bytes
         self.concurrency = concurrency
+        self.registry = _addresses(registry)
         self.clock = clock
         self.timer = timer or SYSTEM_TIMER
+
+
+def _addresses(value):
+    # An empty address, as a setting left blank gives, is none.
+    if isinstance(value, str):
+        value = [value]
+    if value is not None and not isinstance(value, (list, tuple)):
+        raise ValueError(Messages.REGISTRY_TYPE)
+    return tuple(address for address in value or () if address)
+
+
+def _shown_address(address):
+    # A configured address as a log shows it, without any user information,
+    # query, or fragment.
+    shown = re.split("[?#]", str(address), maxsplit=1)[0]
+    scheme, separator, rest = shown.rpartition("://")
+    authority, slash, path = rest.partition("/")
+    return "".join((scheme, separator, authority.rpartition("@")[2],
+                    slash, path))
 
 
 def _period(value, name):
@@ -233,6 +259,9 @@ class AgentSignatureResult:
         self.product_token = None
         self.card_url = None
         self.directory_was_read = False
+        # The address of the keys, where they came with no agent card, which
+        # a card in the registries may name.
+        self.registry_key_url = None
         self.missing_message = missing_message
         self.web_bot_auth = False
 
@@ -271,6 +300,13 @@ class AgentSignatureResult:
             c.PROPERTY_PRODUCT_TOKEN: card(self.product_token),
             c.PROPERTY_CARD_URL: card(self.card_url),
         }
+
+    def _describe(self, card):
+        self.name = card.client_name
+        self.product_token = card.product_token
+        self.card_url = card.client_id
+        if not self.purpose:
+            self.purpose = card.purpose
 
     def _fail(self, status, reason, missing_message):
         self.status = status
@@ -316,6 +352,12 @@ class AgentSignatureEvaluator:
             configuration.fetch_timeout_seconds,
             configuration.concurrency,
             timer)
+        self._cards = RegistryCards(
+            self._registries_to_read(),
+            DirectoryFetcher(
+                http_client, configuration.clock,
+                configuration.max_response_bytes, logger, timer),
+            timer, configuration.fetch_timeout_seconds, logger)
         # Each key id a shared secret was warned of for, escaped and cut as
         # for a warning, and when the first of them was, in the timer's
         # monotonic seconds, which setting the system clock does not move.
@@ -330,6 +372,19 @@ class AgentSignatureEvaluator:
     def _after_fork(self):
         # A thread of the parent may have held the lock.
         self._warned_lock = threading.Lock()
+        self._cards.after_fork()
+
+    def _registries_to_read(self):
+        addresses = []
+        for address in self._configuration.registry:
+            if is_safe_url(address):
+                addresses.append(address)
+            else:
+                shown = _loggable(_shown_address(address))
+                with LOG_GUARD:
+                    self._logger.warning(
+                        Messages.LOG_REGISTRY_IGNORED, shown)
+        return addresses
 
     def evaluate(self, evidence, stop_event=None):
         """!
@@ -476,14 +531,25 @@ class AgentSignatureEvaluator:
                 resolver, candidate, agents, attempt, stop_event, budget,
                 log_text)
             if result.status == c.STATUS_VERIFIED:
-                return result
+                return self._described(result, budget, stop_event)
             if first_tagged is None:
                 first_tagged = result
         if first_tagged is not None:
-            return first_tagged
+            return self._described(first_tagged, budget, stop_event)
         return outcome._fail(
             c.STATUS_INVALID, c.REASON_TAG_MISMATCH,
             Messages.NO_VALUE_DETAIL_WRONG_TAG)
+
+    def _described(self, outcome, budget, stop_event):
+        # Waits for a card only once the outcome is decided, with what the
+        # directories of every signature left of the budget, so a registry
+        # never changes the status.
+        if outcome.registry_key_url is not None:
+            card = self._cards.find(
+                outcome.registry_key_url, budget, stop_event)
+            if card is not None:
+                outcome._describe(card)
+        return outcome
 
     def _evaluate_candidate(self, resolver, candidate, agents, outcome,
                             stop_event, budget=None, log_text=None):
@@ -571,11 +637,9 @@ class AgentSignatureEvaluator:
         outcome.directory_was_read = True
         outcome.purpose = entry.directory.purpose
         if entry.card is not None:
-            outcome.name = entry.card.client_name
-            outcome.product_token = entry.card.product_token
-            outcome.card_url = entry.card.client_id
-            if not outcome.purpose:
-                outcome.purpose = entry.card.purpose
+            outcome._describe(entry.card)
+        elif agent.inline_directory is None:
+            outcome.registry_key_url = agent.key_url
         key = entry.directory.find_key(candidate.key_id)
         if key is None:
             return outcome._fail(

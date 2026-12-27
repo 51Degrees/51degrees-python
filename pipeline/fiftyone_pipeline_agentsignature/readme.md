@@ -150,8 +150,9 @@ underscores.
 | allow_inline_directory | False | Whether a key set carried in a `data:` URI is used. |
 | trust_forwarded_evidence | False | Whether the `query.` forms of the evidence are read, and whether the scheme in `Forwarded`, `X-Origin-Proto`, or `X-Forwarded-Proto` counts. Turn it on only in a service of your own that only your own servers can call. |
 | fixed_scheme | None | The scheme of every request to your site, `http` or `https`. Any other value is refused when the element is built. |
-| max_response_bytes | 262144 | The most bytes read from a directory or agent card. |
+| max_response_bytes | 262144 | The most bytes read from a directory, agent card, or registry. |
 | concurrency | 64 | The most fetches run at once. A fetch that finds them all running waits for one to finish. At most four fetches for each one run at once wait, and no more than `cache_size`. A fetch past that is not sent, reads as Unverified with the reason DirectoryUnavailable, and is not remembered as a failure. Each fetch holds a thread and a connection while it runs, so a small site can set a lower number. |
+| registry | none | The address of a registry of agent cards, or a list of them. A registry is a text document that lists the address of one card on each line, and `#` starts a comment. An address that is not HTTPS, carries user information, or is not globally reachable is left out. See [Agent card registries](#agent-card-registries). |
 | clock | the system clock | What gives the time in seconds since the epoch. |
 | timer | a timer in real time | What a request waits by, what stops a fetch at its time limit, and what measures how long a directory or a failed fetch is kept. |
 
@@ -193,6 +194,26 @@ print(signature.get("AgentSignature").value(),
 `AgentSignatureEvaluator`, which the element wraps, works out the agent
 signature of one request's evidence without a pipeline.
 
+## Agent card registries
+
+A card a registry lists gives the name, product token, and card address of an
+agent whose keys are at the `jwks_uri` of the card, and the purpose where the
+key directory gives none. It never changes the status of a signature.
+
+The registries and the cards they list are read once, one after another, when
+the first signed request needs a card. A card that is listed more than once is
+fetched once. Each has a `fetch_timeout_seconds` of its own, and one that
+answers after that is not used. A card can be used as soon as it has been
+read. A request waits for its card only during the first
+`fetch_timeout_seconds` of the read, and never past its `wait_budget_seconds`.
+Where two cards name the same keys, the first one read is used.
+
+The whole read ends after an hour, and what is left then is not read. An
+`http_client` of your own has to end each fetch at the `timeout_seconds` it is
+given. Where the fetch of a registry or card is still running a second after
+that, the rest are not read. A registry or card that cannot be read is not
+tried again until the process restarts.
+
 ## Logging
 
 The element writes to the Python loggers under
@@ -201,6 +222,12 @@ The element writes to the Python loggers under
 | What happened | Level |
 | --- | --- |
 | A key directory, a JWKS, or an agent card was asked for and could not be read | A warning once an hour for each address and kind of document, for the first 1,000 in the hour, then debug |
+| A registry is left out because its address may not be fetched | A warning when the element is built |
+| A registry could not be read | A warning |
+| An agent card a registry lists could not be read | A warning for the first 1,000, then debug |
+| The read of a registry ended early | A warning with the reason |
+| Some of the cards a registry lists could not be read | One warning for each registry, with how many |
+| Two cards in the registries name the same keys | Debug |
 | A request was signed with a shared secret, which the protocol forbids | A warning once an hour for each key id, for the first 1,000 in the hour, then debug |
 | An address was not asked for, because it may not be fetched, too many fetches wait, or no thread or timer could be started for the fetch | Debug |
 | A key set carried in a `data:` URI could not be read | Debug |

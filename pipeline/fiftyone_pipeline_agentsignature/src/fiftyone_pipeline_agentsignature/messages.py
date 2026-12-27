@@ -55,6 +55,26 @@ class Messages:
         "data, so it has to come after Device Detection. In this pipeline " \
         "Device Detection comes after it, so a signed request keeps the " \
         "IsCrawler value Device Detection gives it."
+    REGISTRY_TYPE = \
+        "The registry must be an address or a list of addresses."
+    LOG_REGISTRY_IGNORED = \
+        "The agent card registry at '%s' is ignored. The element reads a " \
+        "registry only at an HTTPS address that carries no user " \
+        "information and is globally reachable. The signature status is " \
+        "unaffected."
+    LOG_REGISTRY_FETCH_FAILED = \
+        "The agent card registry at '%s' could not be read because %s. The " \
+        "signature status is unaffected."
+    LOG_CARD_FETCH_FAILED = \
+        "The agent card at '%s' could not be read because %s. The " \
+        "signature status is unaffected."
+    LOG_REGISTRY_READ_ENDED = \
+        "The read of the registry at '%s' ended early because %s."
+    LOG_REGISTRY_CARDS_UNREAD = \
+        "%d of the %d agent cards in the registry at '%s' could not be read."
+    LOG_CARD_IGNORED = \
+        "The agent card at '%s' is ignored, because the agent card at '%s' " \
+        "names the same keys and was read first."
     UNKNOWN_SETTING = \
         "The agent signature element has no setting '{}'. Its settings " \
         "are {}."
