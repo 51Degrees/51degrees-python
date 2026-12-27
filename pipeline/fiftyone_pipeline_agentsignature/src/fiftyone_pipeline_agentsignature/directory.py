@@ -190,19 +190,22 @@ class _Exchange:
     def connect(self, address, timeout=None, source_address=None):
         """!
         Connect to a host and port, as socket.create_connection does, within
-        the deadline. http.client calls this in its place.
+        the deadline. Each address still to try gets an equal share of the
+        time left to take the connection, and the last one gets all of it.
+        http.client calls this in its place.
         """
-        host, port = address[0], address[1]
-        error = None
-        refused = False
         # The name is resolved once, here, and only an address that passes
         # the check is connected to, in the order the resolver gave.
-        for family, kind, protocol, _, target in self._resolve(host, port):
-            if self._stopped or self._remaining() <= 0:
-                break
-            if not _connectable(target[0]):
-                refused = True
-                continue
+        found = self._resolve(address[0], address[1])
+        untried = [entry for entry in found if _connectable(entry[4][0])]
+        error = None
+        while untried:
+            remaining = self._remaining()
+            if self._stopped or remaining <= 0:
+                raise TimeoutError(TIMED_OUT)
+            share_end = None if len(untried) == 1 else \
+                self._deadline - remaining + remaining / len(untried)
+            family, kind, protocol, _, target = untried.pop(0)
             sock = None
             try:
                 # A family the host cannot open fails here, and the next
@@ -211,7 +214,7 @@ class _Exchange:
                 self.track(sock)
                 if source_address is not None:
                     sock.bind(source_address)
-                self._connect_one(sock, target)
+                self._connect_one(sock, target, share_end)
                 remaining = self._remaining()
                 if remaining <= 0:
                     raise TimeoutError(TIMED_OUT)
@@ -227,10 +230,12 @@ class _Exchange:
                 # The next address is tried, as create_connection does.
                 error = failure
                 if sock is not None:
-                    sock.close()
-        if error is None and refused:
+                    self._give_up(sock)
+        if error is not None:
+            raise error
+        if found and not self._stopped and self._remaining() > 0:
             raise AddressRefused(ADDRESS_REFUSED)
-        raise error if error is not None else TimeoutError(TIMED_OUT)
+        raise TimeoutError(TIMED_OUT)
 
     def _resolve(self, host, port):
         found = []
@@ -252,30 +257,40 @@ class _Exchange:
             raise found[0]
         return found[0]
 
-    def _connect_one(self, sock, target):
+    def _connect_one(self, sock, target, share_end=None):
+        # Connects until share_end, or until the deadline where there is
+        # none. An address that has taken no connection by share_end is one
+        # that could not be connected to.
         sock.setblocking(False)
         result = sock.connect_ex(target)
         if result == 0:
             return
         if result not in _CONNECTING:
             raise _ConnectFailed(result, "the connection was refused")
-        while not self._wait(sock):
-            pass
+        while not self._wait(sock, share_end=share_end):
+            if share_end is not None and \
+                    self._timer.monotonic() >= share_end:
+                raise _ConnectFailed(
+                    errno.ETIMEDOUT,
+                    "the address took no connection in its share of the time")
         result = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
         if result != 0:
             raise _ConnectFailed(result, "the connection failed")
 
-    def _wait(self, sock, events=selectors.EVENT_WRITE):
+    def _wait(self, sock, events=selectors.EVENT_WRITE, share_end=None):
         # Wait until the socket is ready for the events, by default ready to
         # write to, which is when it has connected or failed to, or
-        # something wakes this thread. Raises once the request is stopped or
-        # its time has run out. The selector the platform offers has no
-        # limit on descriptor numbers, and on Windows it reports a failed
-        # connection as ready to write, so the caller reads the outcome from
-        # the socket either way.
+        # something wakes this thread, or share_end comes. Raises once the
+        # request is stopped or its time has run out. The selector the
+        # platform offers has no limit on descriptor numbers, and on Windows
+        # it reports a failed connection as ready to write, so the caller
+        # reads the outcome from the socket either way.
         remaining = self._remaining()
         if self._stopped or remaining <= 0:
             raise TimeoutError(TIMED_OUT)
+        if share_end is not None:
+            remaining = max(0, min(
+                remaining, share_end - self._timer.monotonic()))
         selector = selectors.DefaultSelector()
         try:
             selector.register(self._wake_reader, selectors.EVENT_READ)
@@ -376,6 +391,14 @@ class _Exchange:
                 return sock
         _shut_down(copy)
         return sock
+
+    def _give_up(self, sock):
+        # The copy is closed too, so that the attempt to connect ends.
+        sock.close()
+        with self._lock:
+            copies, self._sockets = self._sockets, []
+        for copy in copies:
+            copy.close()
 
     def stop(self):
         self._close(True)
