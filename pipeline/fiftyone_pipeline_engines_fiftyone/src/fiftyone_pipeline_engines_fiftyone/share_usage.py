@@ -194,7 +194,7 @@ class ShareUsage(Engine):
         @param query_whitelist: Deprecated, and has no effect. A query
         string or HTTP form parameter is shared only when its name starts
         with '51D_' or the Pipeline uses it as evidence, whatever the
-        settings.
+        settings, apart from the evidence that is never shared.
         @type header_blacklist: list or str
         @param header_blacklist: By default, all HTTP headers
         except Cookie are shared.

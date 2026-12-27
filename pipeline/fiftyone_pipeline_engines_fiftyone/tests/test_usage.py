@@ -1036,6 +1036,50 @@ class UsageTests(unittest.TestCase):
                         app.received[0])
                     self.assertNotIn("sealed value", app.received[0])
                     self.assertNotIn("page value", app.received[0])
+                    # The elements that read them still have them.
+                    # The web request is with the evidence no element accepts.
+                    source = flowdata.evidence.get_unaccepted()[
+                        "server.http-request"] \
+                        if in_request else flowdata.evidence.get_all()
+                    for key, value in parameters.items():
+                        self.assertEqual(value, source[key])
+
+    def test_a_request_that_differs_only_in_a_sealed_result_is_a_repeat(self):
+        """!
+        Check that two requests that differ only in the sealed result and its
+        page are one to usage sharing, and that one that differs in another
+        parameter the Pipeline accepts is not.
+        """
+
+        keys = ["query.humanconfidence", "query.humanconfidencepage",
+                "query.campaign"]
+        for share_all in (False, True):
+            with self.subTest(share_all=share_all):
+                app.received = []
+                pipeline = (PipelineBuilder())\
+                    .add(UsingElement(keys))\
+                    .add(ShareUsage(
+                        requested_package_size=1,
+                        endpoint=testEndpoint,
+                        share_all=share_all))\
+                    .build()
+                for values in (
+                        ("result 1", "page 1", "campaign one"),
+                        ("result 2", "page 2", "campaign one"),
+                        ("result 2", "page 2", "campaign two")):
+                    flowdata = pipeline.create_flowdata()
+                    for key, value in zip(keys, values):
+                        flowdata.evidence.add(key, value)
+                    flowdata.process()
+
+                # Entries are sent in order, so nothing more of the first two
+                # comes after the third.
+                self.wait_for(
+                    lambda: "campaign two" in "".join(app.received),
+                    lambda: "the third was not sent")
+                everything = "".join(app.received)
+                self.assertEqual(1, everything.count("campaign one"))
+                self.assertEqual(1, everything.count("campaign two"))
 
     def test_share_all(self):
         """!
