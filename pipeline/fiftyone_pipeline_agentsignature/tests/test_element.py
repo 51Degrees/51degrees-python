@@ -478,6 +478,18 @@ def test_empty_signature_headers_are_absent(names, empty):
         assert is_crawler(flowdata) is False
 
 
+@pytest.mark.parametrize("text", ["\u00a0", "\x0b", "\x0c", "\u2003"])
+@pytest.mark.parametrize("names", [
+    ("signature", "signature_input"), ("signature",), ("signature_input",)])
+def test_only_spaces_and_tabs_are_trimmed_from_a_signature_header(names, text):
+    for prefix, settings in (
+            ("header", {}), ("query", {"trust_forwarded_evidence": True})):
+        flowdata = run(with_headers(prefix, **dict.fromkeys(names, text)),
+                       **settings)
+        assert outcome(flowdata) == ("Invalid", "Malformed")
+        assert is_crawler(flowdata) is False
+
+
 @pytest.mark.parametrize("empty", EMPTY)
 @pytest.mark.parametrize("name", ["signature", "signature_input"])
 def test_an_empty_signature_header_beside_a_good_one_is_malformed(
