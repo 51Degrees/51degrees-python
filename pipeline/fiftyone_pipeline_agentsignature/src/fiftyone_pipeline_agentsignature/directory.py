@@ -600,8 +600,9 @@ class UrllibHttpClient:
 class DirectoryEntry:
 
     """!
-    The result of one fetch. fetched_at is in seconds since the epoch, and
-    max_age is the response's Cache-Control max-age in seconds, or None.
+    The result of one fetch. fetched_at is in seconds of the clock the
+    fetcher was given, and max_age is the response's Cache-Control max-age
+    in seconds, or None.
     failure_url is the address whose fetch failed, which may be the JWKS
     an agent card names rather than the address asked for, or None when it
     is not known. tried is False where the fetch was refused, or found no
@@ -835,7 +836,9 @@ class FetchAttempt:
 class DirectoryFetcher:
 
     """!
-    Fetches and reads key directories and agent cards.
+    Fetches and reads key directories and agent cards. The clock gives the
+    seconds each result is dated by, and setting the system clock does not
+    move it.
     """
 
     def __init__(self, http_client, clock, max_response_bytes,
@@ -1360,7 +1363,8 @@ class DirectoryCache:
     answering while a fresh copy is fetched. The keys held answer for at most
     two lifetimes from when they were fetched, and a request after that waits
     for the fresh copy. The least recently used entry is dropped once the
-    cache holds its size.
+    cache holds its size. The ages are measured by clock, the one the fetcher
+    dates each result by.
 
     A fetch has fetch_timeout_seconds from when it starts on a thread to the
     last byte of the body. Waiting for a free thread does not count, as
