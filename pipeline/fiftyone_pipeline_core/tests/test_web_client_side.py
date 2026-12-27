@@ -251,6 +251,16 @@ class ClientSideCacheTests(unittest.TestCase):
                         304 if made_for == (method, target) else 200,
                         response.status_code)
 
+        # With a server that does not give the request target the method and
+        # the query are still in the ETag, and the path is not.
+        without = {
+            (method, target): client.open(
+                target, method=method, environ_overrides={
+                    "RAW_URI": "", "REQUEST_URI": ""}).headers["ETag"]
+            for method, target in targets}
+        self.assertEqual(without["GET", "/a"], without["GET", "/b"])
+        self.assertEqual(len(targets) - 1, len(set(without.values())))
+
         client = requests_of(["header.user-agent"])
         self.assertEqual(1, len({
             client.open(target, method=method).headers["ETag"]

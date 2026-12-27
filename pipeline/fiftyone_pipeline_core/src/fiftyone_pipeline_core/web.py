@@ -252,7 +252,8 @@ def javascript_response(
     request supplied that the pipeline's elements accept, the method, path
     and query of its request line included. So a GET and a HEAD for the same
     address have ETags of their own where an element accepts the method, and
-    share one where none does. A GET or HEAD
+    share one where none does. The path is not in it when the server gives the
+    request target in neither RAW_URI nor REQUEST_URI. A GET or HEAD
     request whose If-None-Match header matches it, by the weak comparison of
     RFC 9110 section 13.1.2, gets a 304 without being processed, so a
     browser keeps a good copy while processing fails. A request by any other
