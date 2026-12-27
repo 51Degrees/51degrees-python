@@ -20,9 +20,10 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
-"""The Cloud Request Engine sends every Evidence value in the Flow Data,
-apart from the reserved names and the web request view, as the Processing
-section of cloud-request-engine.md says at e972d136."""
+"""The Cloud Request Engine sends the Evidence in the Flow Data, whether or
+not the cloud service lists it, apart from what the Processing section of
+cloud-request-engine.md leaves out at 3e83bc71. What it leaves out by prefix
+and name is tested in test_evidence_left_out.py."""
 
 import warnings
 
@@ -42,7 +43,8 @@ class TestAllEvidenceSent(CloudRequestEngineTestsBase):
     A cloud-only pipeline, so the Cloud Request Engine is the only element
     and its accepted Evidence is the list the stand-in service gives, which
     holds query.User-Agent alone. Everything else is Evidence no element in
-    the pipeline accepts, and the engine still sends it.
+    the pipeline accepts, and the engine still sends the headers, the other
+    prefixes, and the parameters and cookies whose names start with 51D_.
     """
 
     def send(self, evidence, settings=None):
@@ -239,8 +241,8 @@ class TestAllEvidenceSent(CloudRequestEngineTestsBase):
 
         content = self.send({
             "header.ReSoUrCe": "evidence_resource",
-            "cookie.LiCeNsE": "evidence_license",
-            "query.VALUES": "evidence_values",
+            "server.LiCeNsE": "evidence_license",
+            "fiftyone.VALUES": "evidence_values",
         })
 
         for name, value in content.items():
