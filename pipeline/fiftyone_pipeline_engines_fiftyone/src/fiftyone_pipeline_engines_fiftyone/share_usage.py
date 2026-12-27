@@ -141,6 +141,13 @@ def devices_message(entries):
             f'{"".join(entries)}</Devices>')
 
 
+def _new_event(is_set):
+    event = threading.Event()
+    if is_set:
+        event.set()
+    return event
+
+
 def _after_fork(held):
     usage = held()
     if usage is not None:
@@ -390,11 +397,18 @@ class ShareUsage(Engine):
                 max_workers=1, thread_name_prefix='ShareUsage'))
         return pool
 
+    @thread_pool.setter
+    def thread_pool(self, pool):
+        self._made = {"thread_pool": pool}
+
     def _after_fork(self):
         # A child process has none of its parent's threads, and a lock one of
-        # them held is never let go. The parent sends the entries it has
-        # queued, so the child starts with none. No thread is started here, as
-        # the server may not have chosen the kind of threads yet.
+        # them held is never let go, the lock inside an event included. The
+        # entries the parent has queued stay with the parent, so the child
+        # starts with none, and its first record carries the values that do
+        # not change. No thread is started here, as the server may not have
+        # chosen the kind of threads yet.
+        self._closing = _new_event(self._closing.is_set())
         self._lock = threading.Lock()
         self._invariants_lock = threading.Lock()
         self.backoff.after_fork()
@@ -404,9 +418,11 @@ class ShareUsage(Engine):
         self.share_data = []
         self._discarded = 0
         self._made = {}
-        if not self._server_ip_found.is_set():
-            self._server_ip_found = threading.Event()
-            self._server_ip_needed = True
+        self._invariants_written = None
+        self._invariants_without_server_ip = False
+        found = self._server_ip_found.is_set()
+        self._server_ip_found = _new_event(found)
+        self._server_ip_needed = not found
 
     def _start_server_ip_lookup(self):
         threading.Thread(
@@ -574,7 +590,8 @@ class ShareUsage(Engine):
                 self._start_server_ip_lookup()
             except RuntimeError:
                 # No thread could be started, so the next record tries again.
-                self._server_ip_needed = True
+                with self._invariants_lock:
+                    self._server_ip_needed = True
         with self._invariants_lock:
             server_ip = self._server_ip
             if not self._write_invariants(server_ip):

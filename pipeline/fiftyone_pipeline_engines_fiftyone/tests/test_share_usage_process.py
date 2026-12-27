@@ -163,14 +163,67 @@ class ShareUsageProcessTests(unittest.TestCase):
         self.assertIs(given[0], given[1])
         self.assertFalse(both.broken)
 
+    def test_a_thread_pool_that_is_set_is_the_one_used(self):
+        usage, pipeline, sent = self.build()
+        pool = share_usage.ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="Set")
+        self.addCleanup(pool.shutdown)
+        send = usage.send_thread
+        senders = []
+
+        def record(endpoint, data):
+            senders.append(threading.current_thread().name)
+            return send(endpoint, data)
+
+        usage.send_thread = record
+        usage.thread_pool = pool
+        self.assertIs(pool, usage.thread_pool)
+        self.process(pipeline, "agent")
+        self.assertTrue(wait_until(lambda: len(sent) == 1))
+        self.assertTrue(senders[0].startswith("Set"), senders)
+
+    def test_a_lookup_that_cannot_be_started_is_started_by_the_next_record(
+            self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with mock.patch.object(
+                share_usage, "host_address",
+                lambda: release.wait(3 * GUARD_SECONDS)):
+            usage, pipeline, sent = self.build()
+        # What a child process does first, here with no fork.
+        usage._after_fork()
+        start = threading.Thread.start
+        refused = []
+
+        def refuse_once(thread):
+            if thread.name == "ShareUsageServerIP" and not refused:
+                refused.append(usage._invariants_lock.locked())
+                raise RuntimeError("can't start new thread")
+            start(thread)
+
+        with mock.patch.object(threading.Thread, "start", refuse_once), \
+                mock.patch.object(
+                    share_usage, "host_address", return_value=SERVER_IP):
+            self.process(pipeline, "one")
+            self.assertTrue(wait_until(lambda: len(sent) == 1))
+            self.assertEqual([False], refused)
+            self.assertIn("<ServerIP></ServerIP>", sent[0])
+            self.assertFalse(usage._server_ip_found.is_set())
+            self.process(pipeline, "two")
+            self.assertTrue(usage._server_ip_found.wait(GUARD_SECONDS))
+            self.assertEqual(SERVER_IP, usage._server_ip)
+
     def test_no_lock_is_held_while_a_thread_is_started(self):
         usage, pipeline, sent = self.build(accepted=False)
         start = threading.Thread.start
         held = []
 
         def record(thread):
-            held.append((usage._lock.locked(), isinstance(
-                thread, threading.Timer)))
+            # Only the threads of this element are looked at.
+            timer = isinstance(thread, threading.Timer) and \
+                thread.function == usage._resume
+            if timer or thread.name.startswith("ShareUsage"):
+                held.append((usage._lock.locked(), timer))
             start(thread)
 
         with mock.patch.object(threading.Thread, "start", record):
@@ -188,7 +241,8 @@ class ShareUsageProcessTests(unittest.TestCase):
         refused = []
 
         def refuse_timers(thread):
-            if isinstance(thread, threading.Timer):
+            if isinstance(thread, threading.Timer) and \
+                    thread.function == usage._resume:
                 refused.append(thread)
                 raise RuntimeError("can't start new thread")
             start(thread)
@@ -245,7 +299,8 @@ class ShareUsageProcessTests(unittest.TestCase):
 
         def hold():
             with usage._lock, usage._invariants_lock, \
-                    usage.backoff._lock, usage.tracker._lock:
+                    usage.backoff._lock, usage.tracker._lock, \
+                    usage._closing._cond:
                 locked.set()
                 release.wait(3 * GUARD_SECONDS)
 
@@ -258,7 +313,13 @@ class ShareUsageProcessTests(unittest.TestCase):
             # thread that held the locks, and the tracker's lock lets the
             # thread with that ident in.
             self.process(pipeline, "from the child")
-            return wait_until(lambda: len(sent) == 1)
+            if not wait_until(lambda: len(sent) == 1):
+                return False
+            # Closing sets an event whose lock was held too.
+            closed = threading.Thread(target=usage.close, daemon=True)
+            closed.start()
+            closed.join(GUARD_SECONDS)
+            return not closed.is_alive()
 
         self.assertTrue(self.in_a_child(check))
 
@@ -325,6 +386,57 @@ class ShareUsageProcessTests(unittest.TestCase):
                     SERVER_IP in sent[0]
 
             self.assertTrue(self.in_a_child(check))
+
+    @unittest.skipUnless(hasattr(os, "fork"), "needs os.fork")
+    def test_the_first_record_of_a_child_carries_the_values_that_do_not_change(
+            self):
+        values = ("<Version>", "<Product>", "<FlowElement>", "<Package ",
+                  "<Language>", "<LanguageVersion>",
+                  "<ServerIP>" + SERVER_IP + "</ServerIP>", "<Platform>")
+
+        def carried(record):
+            return [value for value in values if value in record]
+
+        with mock.patch.object(
+                share_usage, "host_address", return_value=SERVER_IP):
+            usage, pipeline, sent = self.build()
+            self.assertTrue(usage._server_ip_found.wait(GUARD_SECONDS))
+            # The parent has written them, and leaves them out from then on.
+            for number in range(2):
+                self.process(pipeline, "of the parent %d" % number)
+                self.assertTrue(wait_until(
+                    lambda: len(sent) == number + 1 and not usage._sending))
+            self.assertEqual(list(values), carried(sent[0]))
+            self.assertEqual([], carried(sent[1]))
+
+            def check():
+                del sent[:]
+                for number in range(2):
+                    self.process(pipeline, "of the child %d" % number)
+                    if not wait_until(lambda: len(sent) == number + 1
+                                      and not usage._sending):
+                        return False
+                return carried(sent[0]) == list(values) and \
+                    carried(sent[1]) == []
+
+            self.assertTrue(self.in_a_child(check))
+
+    @unittest.skipUnless(hasattr(os, "fork"), "needs os.fork")
+    def test_a_child_process_shares_what_only_its_parent_has_shared(self):
+        usage, pipeline, sent = self.build(package_size=2)
+        # This stays in the parent's queue.
+        self.process(pipeline, "agent")
+
+        def check():
+            self.process(pipeline, "agent")
+            self.process(pipeline, "agent")
+            self.process(pipeline, "another agent")
+            return wait_until(lambda: len(sent) == 1) and \
+                sent[0].count("another agent") == 1 and \
+                sent[0].count("agent</header>") == 2
+
+        self.assertTrue(self.in_a_child(check))
+        self.assertEqual(1, len(usage.share_data))
 
 
 if __name__ == "__main__":

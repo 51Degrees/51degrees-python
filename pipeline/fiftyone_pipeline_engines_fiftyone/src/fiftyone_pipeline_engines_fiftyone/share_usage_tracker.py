@@ -54,11 +54,13 @@ class ShareUsageTracker(Tracker):
     def after_fork(self):
 
         """!
-        Take a new lock in a child process, as a thread of the parent may have
-        held the one there was.
+        Take a new lock and an empty cache in a child process, as a thread of
+        the parent may have held the lock, and been changing the cache. The
+        child has shared nothing yet.
         """
 
         self._lock = threading.RLock()
+        self.cache = LRUCache(maxsize=self.cache.maxsize)
 
     def track(self, key):
 
