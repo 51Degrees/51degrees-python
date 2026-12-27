@@ -925,12 +925,15 @@ def test_inline_directory_is_read_without_a_fetch():
 AGENT = parse_signature_agent('a="https://signature-agent.test"', False)[0]
 
 
-def _join_reports():
+def _join_reports(limit_seconds=HOLD_LIMIT_SECONDS):
     """Wait for each line that a stopped fetch is still writing."""
     # A thread is listed from before it has started, when it cannot be
     # joined, until it ends.
-    wait_until(lambda: all(thread.name != REPORT_THREAD_NAME
-                           for thread in threading.enumerate()))
+    assert wait_until(
+        lambda: all(thread.name != REPORT_THREAD_NAME
+                    for thread in threading.enumerate()), limit_seconds), \
+        "the thread that writes the line of a stopped fetch was still " \
+        "running after %s seconds" % limit_seconds
 
 
 @pytest.fixture(autouse=True)
@@ -966,6 +969,19 @@ def test_a_line_is_waited_for_though_its_thread_is_still_starting():
         releasing.cancel()
         release.set()
         starter.join(HOLD_LIMIT_SECONDS)
+
+
+def test_a_line_whose_thread_does_not_end_is_reported():
+    release = threading.Event()
+    report = threading.Thread(
+        target=release.wait, name=REPORT_THREAD_NAME, daemon=True)
+    report.start()
+    try:
+        with pytest.raises(AssertionError, match="was still running after"):
+            _join_reports(SHORT_WAIT_SECONDS)
+    finally:
+        release.set()
+        report.join(HOLD_LIMIT_SECONDS)
 
 
 def _cache(http, clock, wait=WAIT_SECONDS, size=10, concurrency=4,
