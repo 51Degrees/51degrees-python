@@ -33,6 +33,7 @@ from wsgiref.simple_server import make_server
 import gzip
 
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+from fiftyone_pipeline_engines_fiftyone import share_usage
 from fiftyone_pipeline_engines_fiftyone.share_usage import ShareUsage
 from flask import Flask, request, render_template
 import requests
@@ -65,6 +66,55 @@ shareUsageVersion = "1.1"
 # them.
 CLEANUP_BOUND_SECONDS = 5
 MINIMUM_ENTRIES_PER_MESSAGE = 50
+
+# The part of a pause left when a test checks that the pause is still on. It
+# is exact in binary, so the parts of a pause add up to the whole of it.
+LAST_PART_OF_PAUSE_SECONDS = 0.125
+
+
+class ManualClock:
+    """!
+    Stands in for time.monotonic and threading.Timer as the share usage
+    module uses them. Its time moves only when the test calls advance, which
+    runs the timers that are then due.
+    """
+
+    def __init__(self):
+        self.now = 0
+        # The timers started that are still to run.
+        self.timers = []
+
+    def monotonic(self):
+        return self.now
+
+    def make_timer(self, interval, function):
+        return ManualTimer(self, interval, function)
+
+    def advance(self, seconds):
+        self.now += seconds
+        for timer in [t for t in self.timers if t.due <= self.now]:
+            self.timers.remove(timer)
+            timer.function()
+
+
+class ManualTimer:
+    """!
+    A timer of a ManualClock.
+    """
+
+    def __init__(self, clock, interval, function):
+        self.clock = clock
+        self.interval = interval
+        self.function = function
+        self.due = None
+
+    def start(self):
+        self.due = self.clock.now + self.interval
+        self.clock.timers.append(self)
+
+    def cancel(self):
+        if self in self.clock.timers:
+            self.clock.timers.remove(self)
 
 
 class ReceiverThread(threading.Thread):
@@ -153,10 +203,15 @@ class UsageTests(unittest.TestCase):
     def stopReceiver(cls):
         cls.receiver.shutdown()
 
-    def waitForUsageThreads(self):
-        # necessary for context switching and
-        # allowing the thread pool in ShareUsage to start sending data and release the GIL
-        sleep(0.1)
+    def wait_until_sent(self, usage):
+        """!
+        Wait until the element has sent what it decided to send. It decides
+        while it processes a request, so when it has decided to send nothing
+        there is nothing to wait for.
+        """
+        self.wait_for(
+            lambda: not usage._sending,
+            lambda: "The element did not finish sending.")
 
     def wait_for(self, condition, message):
         """!
@@ -168,6 +223,21 @@ class UsageTests(unittest.TestCase):
             if time.monotonic() > end:
                 self.fail(message())
             sleep(0.02)
+
+    def manual_clock(self):
+        """!
+        A clock the test moves, which times the pauses of the elements made
+        after this until the test ends.
+        """
+        clock = ManualClock()
+        for module, name, stand_in in (
+                (share_usage, "time",
+                 mock.Mock(wraps=time, monotonic=clock.monotonic)),
+                (threading, "Timer", clock.make_timer)):
+            patch = mock.patch.object(module, name, stand_in)
+            patch.start()
+            self.addCleanup(patch.stop)
+        return clock
 
     def back_off_pipeline(self, **settings):
         """!
@@ -265,28 +335,35 @@ class UsageTests(unittest.TestCase):
         stops growing at the maximum.
         """
 
+        clock = self.manual_clock()
         usage, pipeline = self.back_off_pipeline(
             failures_to_enter_recovery=1,
             initial_recovery_delay_seconds=0.5,
             max_recovery_delay_seconds=1.0)
         app.status = 500
-        for i in range(40):
-            self.process_unique(pipeline)
+        self.process_unique(pipeline)
 
-        self.wait_for(
-            lambda: len(app.attempts) >= 4,
-            lambda: "Fewer than four sends were made.")
-        gaps = [app.attempts[i] - app.attempts[i - 1] for i in range(1, 4)]
-        shown = ", ".join(f"{gap:.2f}" for gap in gaps)
-        self.assertGreaterEqual(
-            gaps[0], 0.4,
-            f"The first pause was not the initial delay. Gaps: {shown}")
-        self.assertGreaterEqual(
-            gaps[1], 0.9,
-            f"The second pause was not doubled. Gaps: {shown}")
-        self.assertTrue(
-            0.9 <= gaps[2] < 1.9,
-            f"The third pause was not held at the maximum. Gaps: {shown}")
+        # The initial delay, the delay doubled, and the delay held at the
+        # maximum.
+        for sent, pause in enumerate([0.5, 1.0, 1.0], start=1):
+            self.wait_for(
+                lambda: clock.timers,
+                lambda: f"Failed send {sent} did not start a pause.")
+
+            clock.advance(pause - LAST_PART_OF_PAUSE_SECONDS)
+            self.process_unique(pipeline)
+            self.assertFalse(
+                usage._sending,
+                f"Pause {sent} ended before {pause} seconds.")
+            self.assertEqual(
+                sent, len(app.attempts),
+                f"A send was made during pause {sent}.")
+
+            clock.advance(LAST_PART_OF_PAUSE_SECONDS)
+            self.wait_for(
+                lambda: len(app.attempts) == sent + 1,
+                lambda: f"No send was made when pause {sent} should have "
+                f"ended, after {pause} seconds.")
 
     def test_back_off_full_queue_drops_new_evidence(self):
         """!
@@ -611,7 +688,7 @@ class UsageTests(unittest.TestCase):
         flowdata = pipeline.create_flowdata()
         flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertEqual(len(app.received), 1)
         
     def test_data_correct(self):
@@ -629,7 +706,7 @@ class UsageTests(unittest.TestCase):
         flowdata = pipeline.create_flowdata()
         flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertIsNotNone(app.received[0])
         self.assertGreater(len(app.received[0]), 0)
         self.assertRegex(app.received[0], f"^<Devices version=\"{shareUsageVersion}\"><Device>.*")
@@ -657,7 +734,7 @@ class UsageTests(unittest.TestCase):
         flowdata.evidence.add("header.user-agent", uaValue)
         flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertIsNotNone(app.received[0])
         self.assertGreater(len(app.received[0]), 0)
         self.assertIn(f"<header Name=\"user-agent\">{uaValue}</header>", app.received[0]);
@@ -680,7 +757,7 @@ class UsageTests(unittest.TestCase):
         flowdata.evidence.add("server.client-ip", ip)
         flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertIsNotNone(app.received[0])
         self.assertGreater(len(app.received[0]), 0)
         self.assertIn(f"<ClientIP>{ip}</ClientIP>", app.received[0]);
@@ -701,8 +778,9 @@ class UsageTests(unittest.TestCase):
         flowdata = pipeline.create_flowdata()
         flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertEqual(len(app.received), 0)
+        self.assertEqual(len(usage.share_data), 1)
 
     def test_two_events_second(self):
         """!
@@ -724,7 +802,7 @@ class UsageTests(unittest.TestCase):
         flowdata2.evidence.add("header.user-agent", "ua 2")
         flowdata2.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertEqual(len(app.received), 1)
         self.assertIn("ua 1", app.received[0])
         self.assertIn("ua 2", app.received[0])
@@ -750,7 +828,7 @@ class UsageTests(unittest.TestCase):
         flowdata.evidence.add("header.forwarded-for", "2001::")
         flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertEqual(len(app.received), 1)
         self.assertNotIn("x-forwarded-for", app.received[0])
         self.assertNotIn("forwarded-for", app.received[0])
@@ -768,7 +846,7 @@ class UsageTests(unittest.TestCase):
         flowdata.evidence.add("header.user-agent", "some user agent")
         flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertEqual(len(app.received), 1)
         self.assertEqual(len(usage.share_data), 0)
 
@@ -789,7 +867,7 @@ class UsageTests(unittest.TestCase):
         flowdata.evidence.add("query.sequence", "1")
         flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertEqual(len(app.received), 1)
         self.assertIn("<SessionId>1</SessionId>", app.received[0])
         # The Sequence Element is the first element, so it has added one to the
@@ -812,7 +890,7 @@ class UsageTests(unittest.TestCase):
         flowdata.evidence.add("header.user-agent", "1" + chr(0x1f) + "2")
         flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertEqual(len(app.received), 1)
         self.assertNotIn(chr(0x1f), app.received[0])
         self.assertIn('<header Name="user-agent" escaped="true">1\\x001f2</header>', app.received[0])
@@ -835,7 +913,7 @@ class UsageTests(unittest.TestCase):
         flowdata.evidence.add("header.user-agent", ua)
         flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertEqual(len(app.received), 1)
         self.assertIn("truncated=\"true\"", app.received[0])
         self.assertNotIn(ua, app.received[0])
@@ -861,7 +939,7 @@ class UsageTests(unittest.TestCase):
         flowdata2.evidence.add("header.user-agent", "ua 2")
         flowdata2.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertEqual(len(app.received), 2)
         self.assertEqual(len(usage.share_data), 0)
         received = "\n".join(app.received)
@@ -926,7 +1004,7 @@ class UsageTests(unittest.TestCase):
         flowdata.evidence.add("header.user-agent", '"\'&><')
         flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertIsNotNone(app.received[0])
         self.assertGreater(len(app.received[0]), 0)
         self.assertIn('&quot;', app.received[0])
@@ -960,7 +1038,7 @@ class UsageTests(unittest.TestCase):
         flowdata.evidence.add("query.id.email", "email value")
         flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertEqual(len(app.received), 1)
         self.assertIn('<header Name="user-agent">some user agent</header>', app.received[0])
         self.assertIn('<cookie Name="51d_screenpixelswidth">1080</cookie>', app.received[0])
@@ -992,7 +1070,7 @@ class UsageTests(unittest.TestCase):
         flowdata.evidence.add("server.request-path", "path value")
         flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertEqual(len(app.received), 1)
         self.assertIn("some user agent", app.received[0])
         self.assertNotIn("email value", app.received[0])
@@ -1023,7 +1101,7 @@ class UsageTests(unittest.TestCase):
         flowdata.evidence.add("query.id.email", "email value")
         flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertEqual(len(app.received), 1)
         self.assertNotIn("cookie value", app.received[0])
         self.assertIn('<cookie Name="51d_screenpixelswidth">1080</cookie>', app.received[0])
@@ -1049,7 +1127,7 @@ class UsageTests(unittest.TestCase):
         flowdata.evidence.add("query.valid", "first part value")
         flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertEqual(len(app.received), 1)
         self.assertIn('<query Name="valid.email">valid value</query>', app.received[0])
         self.assertNotIn("first part value", app.received[0])
@@ -1078,7 +1156,7 @@ class UsageTests(unittest.TestCase):
             flowdata.evidence.add("query.campaign", "campaign value")
             flowdata.process()
 
-            self.waitForUsageThreads()
+            self.wait_until_sent(usage)
             self.assertEqual(len(app.received), 1)
             self.assertIn("fiftyone value", app.received[0])
             self.assertNotIn("campaign value", app.received[0])
@@ -1105,7 +1183,7 @@ class UsageTests(unittest.TestCase):
         flowdata.evidence.add("cookie._ga", "analytics value")
         flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertFalse(usage.get_evidence_key_filter()
                          .filter_evidence_key("cookie.sessionid"))
         self.assertTrue(usage.tracker_evidence_key_filter
@@ -1136,7 +1214,7 @@ class UsageTests(unittest.TestCase):
             flowdata.evidence.add("cookie.sessionid", session)
             flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertEqual(len(app.received), 1)
         self.assertNotIn("session value", app.received[0])
         self.assertFalse(usage.get_evidence_key_filter().filter_evidence_key("cookie.sessionid"))
@@ -1164,7 +1242,7 @@ class UsageTests(unittest.TestCase):
             flowdata.evidence.add("cookie.sessionid", session)
             flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertEqual(len(app.received), 2)
         received = "\n".join(app.received)
         self.assertEqual(received.count("repeated user agent"), 2)
@@ -1190,7 +1268,7 @@ class UsageTests(unittest.TestCase):
         flowdata.evidence.add("cookie.csrftoken", "token value")
         flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertEqual(len(app.received), 1)
         self.assertIn("some user agent", app.received[0])
         self.assertNotIn("secret value", app.received[0])
@@ -1216,7 +1294,7 @@ class UsageTests(unittest.TestCase):
             flowdata.evidence.add("query.sequence", sequence)
             flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertEqual(len(app.received), 1)
         self.assertIn("<SessionId>session 1</SessionId>", app.received[0])
 
@@ -1237,7 +1315,7 @@ class UsageTests(unittest.TestCase):
         flowdata.evidence.add("nodot", "no prefix value")
         flowdata.process()
 
-        self.waitForUsageThreads()
+        self.wait_until_sent(usage)
         self.assertEqual(len(app.received), 1)
         self.assertIn("<nodot>no prefix value</nodot>", app.received[0])
 
