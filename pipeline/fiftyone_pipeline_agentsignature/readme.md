@@ -114,7 +114,7 @@ underscores.
 | allow_inline_directory | False | Whether a key set carried in a `data:` URI is used. |
 | trust_forwarded_evidence | False | Whether the `query.` forms of the evidence are read. Turn it on only in a service that receives evidence forwarded by a caller's own pipeline and that no browser can reach, because the query string of a page's address becomes `query.` evidence too. |
 | max_response_bytes | 262144 | The most bytes read from a directory or agent card. |
-| concurrency | 64 | The most fetches run at once. A fetch that finds them all running waits for one to finish. At most four fetches for each one run at once wait, and no more than `cache_size`. A fetch past that is not sent, reads as Unverified with the reason DirectoryUnavailable, and is not remembered as a failure. |
+| concurrency | 64 | The most fetches run at once. A fetch that finds them all running waits for one to finish. At most four fetches for each one run at once wait, and no more than `cache_size`. A fetch past that is not sent, reads as Unverified with the reason DirectoryUnavailable, and is not remembered as a failure. Each fetch holds a thread and a connection while it runs, so a small site can set a lower number. |
 | clock | the system clock | What gives the time in seconds since the epoch. |
 | timer | a timer in real time | What a request waits by and what stops a fetch at its time limit. |
 

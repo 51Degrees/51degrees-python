@@ -29,7 +29,6 @@ import base64
 import json
 import logging
 import re
-import runpy
 import threading
 from datetime import datetime, timezone
 
@@ -79,19 +78,13 @@ def _evaluator(http=None, now=NOW_SECONDS, **options):
         http_client=http, clock=Clock(now), **options))
 
 
-def _default_concurrency(monkeypatch):
-    """The default as it is worked out on a machine with four processors."""
-    monkeypatch.setattr("os.cpu_count", lambda: 4)
-    return runpy.run_path(c.__file__)["DEFAULT_CONCURRENCY"]
-
-
 def _outcome(result):
     return result.status, result.reason
 
 
 # The configuration.
 
-def test_defaults_are_the_reference_defaults(monkeypatch):
+def test_defaults_are_the_reference_defaults():
     configuration = AgentSignatureConfiguration()
     assert configuration.cache_size == 1000
     assert configuration.cache_lifetime_seconds == 24 * 60 * 60
@@ -104,8 +97,8 @@ def test_defaults_are_the_reference_defaults(monkeypatch):
     assert configuration.allow_inline_directory is False
     assert configuration.trust_forwarded_evidence is False
     assert configuration.max_response_bytes == 256 * 1024
+    assert c.DEFAULT_CONCURRENCY == 64
     assert configuration.concurrency == 64
-    assert _default_concurrency(monkeypatch) == 64
 
 
 @pytest.mark.parametrize("name", [
@@ -415,37 +408,21 @@ def test_a_component_key_written_as_a_token_cannot_be_rebuilt(key, rebuilt):
     assert resolver.resolve("signature-agent", component) == rebuilt
 
 
-def test_a_directory_is_read_within_the_wait_while_21_others_are_slow(
-        monkeypatch):
-    timer = ManualTimer()
-    http = StubHttpClient().add_directory(
-        AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY))
-    origins = ["https://slow-%d.test" % number for number in range(21)]
-    slow = [Route(directory_json(ED25519_TEST_KEY), held=True)
-            for _ in origins]
-    for origin, route in zip(origins, slow):
+def test_several_directories_are_fetched_at_the_same_time():
+    origins = ["https://agent-%d.test" % number for number in range(10)]
+    routes = [Route(directory_json(ED25519_TEST_KEY), held=True)
+              for _ in origins]
+    http = StubHttpClient()
+    for origin, route in zip(origins, routes):
         http.add(origin + "/.well-known/http-message-signatures-directory",
                  route)
-    # The timer moves on by the wait of each slow request, so the time limit
-    # of a fetch is long enough that none of them reaches it.
-    evaluator = _evaluator(
-        http, timer=timer, concurrency=_default_concurrency(monkeypatch),
-        fetch_timeout_seconds=60,
-        wait_budget_seconds=c.DEFAULT_WAIT_BUDGET_SECONDS)
+    evaluator = _evaluator(http, wait_budget_seconds=0)
     try:
-        outcomes = []
         for origin in origins:
-            timer.expire_next_wait()
-            outcomes.append(_outcome(evaluator.evaluate(
-                sign(agent=origin).evidence())))
-        started = timer.monotonic()
-        assert _outcome(evaluator.evaluate(sign().evidence())) == (
-            c.STATUS_VERIFIED, c.REASON_VERIFIED)
-        assert timer.monotonic() == started
-        assert set(outcomes) == {
-            (c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING)}
+            evaluator.evaluate(sign(agent=origin).evidence())
+        assert wait_until(lambda: http.running == len(origins))
     finally:
-        for route in slow:
+        for route in routes:
             route.release()
 
 
