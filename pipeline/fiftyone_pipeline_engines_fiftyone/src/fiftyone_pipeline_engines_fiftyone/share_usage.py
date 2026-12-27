@@ -194,7 +194,7 @@ class ShareUsage(Engine):
         @param query_whitelist: Deprecated, and has no effect. A query
         string or HTTP form parameter is shared only when its name starts
         with '51D_' or the Pipeline uses it as evidence, whatever the
-        settings.
+        settings, apart from the evidence that is never shared.
         @type header_blacklist: list or str
         @param header_blacklist: By default, all HTTP headers
         except Cookie are shared.
@@ -206,10 +206,11 @@ class ShareUsage(Engine):
         @type share_all: bool
         @param share_all: If True, all evidence is shared apart from the
         email address, the salt used for hashed email identifiers, the
-        request's query string and path, every cookie whose name does not
-        start with '51D_', and every query string or HTTP form parameter
-        whose name does not start with '51D_' and that the Pipeline does
-        not use as evidence. False by default.
+        request's query string and path, a sealed Human Confidence result
+        and its page id, every cookie whose name does not start with
+        '51D_', and every query string or HTTP form parameter whose name
+        does not start with '51D_' and that the Pipeline does not use as
+        evidence. False by default.
         @type share_all_query_string_parameters: bool
         @param share_all_query_string_parameters: Deprecated, and has no
         effect, as query_whitelist.
