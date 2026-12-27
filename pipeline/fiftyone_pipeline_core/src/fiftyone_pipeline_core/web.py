@@ -77,13 +77,15 @@ _FIELD_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9a-z-]+\Z")
 _OWS = " \t"
 
 # The scheme and authority of a request target in absolute form, RFC 9112
-# section 3.2.2, each in a group.
-_ABSOLUTE_FORM = re.compile(r"([a-z][a-z0-9+.-]*)://([^/?#]*)", re.IGNORECASE)
+# section 3.2.2, each in a group. An http or https target is in absolute form
+# without the two slashes as well, and then has no authority.
+_ABSOLUTE_FORM = re.compile(
+    r"(https?(?=:)|[a-z][a-z0-9+.-]*(?=://)):(?://([^/?#]*))?", re.IGNORECASE)
 
 def _request_target(request):
 
-    # The scheme and the authority, or None where the target is not in
-    # absolute form, and the rest of the request target as the server received
+    # The scheme and the authority, which is empty where the target has none,
+    # or None where the target is not in absolute form, and the rest of the request target as the server received
     # it, or None for all three when the server does not say what that was.
     raw = request.environ.get("RAW_URI") or request.environ.get("REQUEST_URI")
     if not raw:
@@ -91,7 +93,8 @@ def _request_target(request):
     absolute = _ABSOLUTE_FORM.match(raw)
     if absolute is None:
         return None, None, raw
-    return absolute.group(1).lower(), absolute.group(2), raw[absolute.end():]
+    return (absolute.group(1).lower(), absolute.group(2) or "",
+            raw[absolute.end():])
 
 def request_line_host(request):
 

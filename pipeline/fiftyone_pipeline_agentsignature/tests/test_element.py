@@ -416,6 +416,8 @@ def test_a_flask_request_with_an_empty_port_has_the_authority_without_it(
 
 @pytest.mark.parametrize("target, expected", [
     ("http:///p", ("Unverified", "ComponentUnavailable")),
+    ("http:/p", ("Unverified", "ComponentUnavailable")),
+    ("HTTPS:p", ("Unverified", "ComponentUnavailable")),
     ("https://user@/p", ("Unverified", "ComponentUnavailable")),
     ("file:///p", ("Verified", "Verified"))])
 def test_an_http_target_with_no_host_has_no_authority(target, expected):

@@ -132,6 +132,21 @@ class RequestLineTests(unittest.TestCase):
                 self.assertEqual("", view["header.host"])
                 self.assertEqual("/p", view["server.request-path"])
 
+    def test_an_http_target_with_no_authority_gives_an_empty_host(self):
+        for target, path, query in (
+                ("http:/a", "/a", ""), ("http:a", "a", ""),
+                ("HTTP:/a", "/a", ""), ("https:/a?b=%20", "/a", "b=%20"),
+                ("http:", "/", ""), ("http://", "/", "")):
+            for name in ("RAW_URI", "REQUEST_URI"):
+                with self.subTest(target=target, name=name):
+                    view = view_of("/", **{
+                        "RAW_URI": "", "REQUEST_URI": "", name: target,
+                        "HTTP_HOST": "a.example"})
+
+                    self.assertEqual("", view["header.host"])
+                    self.assertEqual(path, view["server.request-path"])
+                    self.assertEqual(query, view["server.request-query"])
+
     def test_the_host_is_that_of_the_target_with_no_host_header(self):
         app = Flask(__name__)
         with app.test_request_context(
