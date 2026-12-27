@@ -14,6 +14,11 @@
 # so the steps set it here.
 $env:_51DEGREES_WARNINGS_AS_ERRORS = 'true'
 
+# pip tries a server that doesn't answer again five times, which takes under
+# two minutes. Ten times takes about seven, each wait longer than the last, so
+# a short outage of the package index doesn't fail a build.
+$env:PIP_RETRIES = '10'
+
 # Runs $Step for each affected product, or for each of $Products when given.
 # Every product is run even when an earlier one fails, so one run reports
 # every broken product, and the step fails at the end if any did. A pull

@@ -94,6 +94,15 @@ Describe 'Invoke-ProductStep' {
             Should -Be (Join-Path $script:Repo 'beta')
     }
 
+    It 'has pip try again ten times in a product''s script' {
+        Set-ProductStep $script:Repo 'alpha' 'setup-environment' `
+            'pwsh -NoProfile -Command { "$env:PIP_RETRIES" } | Set-Content (Join-Path $RepoName "retries.txt")'
+
+        Invoke-ProductStep 'setup-environment' $script:Repo @{ RepoName = $script:Repo }
+
+        Get-Content (Join-Path $script:Repo 'alpha' 'retries.txt') | Should -Be '10'
+    }
+
     It 'skips a product that never had the step' {
         Set-ProductStep $script:Repo 'alpha' 'run-unit-tests' 'Write-Output ok'
 
