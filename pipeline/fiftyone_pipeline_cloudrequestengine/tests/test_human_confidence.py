@@ -121,6 +121,8 @@ class StandIn(object):
         self.answer = reply({"derived": {
             "humanconfidence": "High", "humanconfidencesource": "Passive"}})
         self.data_requests = []
+        self.evidence_keys = ["header.user-agent", "query.humanconfidence",
+                              "query.transaction"]
 
     def request(self, type, url, content, origin):
         if "accessibleProperties" in url:
@@ -128,7 +130,7 @@ class StandIn(object):
                 {"Name": "HumanConfidence", "Type": "String"},
                 {"Name": "HumanConfidenceSource", "Type": "String"}]}}})
         if url.endswith("evidencekeys"):
-            return reply(["header.user-agent", "query.humanconfidence"])
+            return reply(self.evidence_keys)
         self.data_requests.append(dict(content or {}))
         if isinstance(self.answer, BaseException):
             raise self.answer
@@ -563,6 +565,21 @@ class HumanConfidenceTests(unittest.TestCase):
                      for error in data.errors.values()]
         self.assertTrue(data.errors)
         self.assert_no_part_of_the_key(messages)
+
+    def test_a_sealed_result_no_element_accepts_is_left_out(self):
+        self.cloud.evidence_keys = ["header.user-agent"]
+        data = self.process(
+            self.pipeline(), header_transaction="from-a-header")
+        sent = self.cloud.data_requests[-1]
+        self.assertEqual(
+            [], [name for name in sent if name.lower() in (
+                "humanconfidence", "transaction", "challenge")])
+        self.assert_not_redeemed(data, NOTHING_REDEEMS)
+        # The page's transaction is still kept for a call that can redeem.
+        self.cloud.evidence_keys = ["query.humanconfidence"]
+        self.process(self.pipeline(), page=self.page)
+        self.assertEqual(self.kept_transaction(),
+                         self.cloud.data_requests[-1]["transaction"])
 
     # A sealed result anywhere but a non-empty query.humanconfidence.
 

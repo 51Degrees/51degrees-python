@@ -154,7 +154,7 @@ class TestCloudRequestEngine(CloudRequestEngineTestsBase):
     @parameterized.expand([
         (False, "query.User-Agent=iPhone", "header.User-Agent=iPhone"),
         (False, "query.User-Agent=iPhone", "cookie.User-Agent=iPhone"),
-        (True, "header.User-Agent=iPhone", "cookie.User-Agent=iPhone"),
+        (True, "header.51D_value=1", "cookie.51D_value=1"),
         (False, "query.value=1", "a.value=1"),
         (True, "a.value=1", "b.value=1"),
         (True, "e.value=1", "f.value=1")

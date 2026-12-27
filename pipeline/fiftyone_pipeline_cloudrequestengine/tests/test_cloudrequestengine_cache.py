@@ -408,8 +408,11 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
         for key in keys:
             with self.subTest(key=key):
                 extra = ((key, value),)
+                # A parameter is sent where the service lists it.
+                listed = json.dumps(["query.User-Agent", key])
 
                 client = CountingClient(answer)
+                client.evidence_keys = listed
                 cache = AlwaysHitCache()
                 engine, pipeline = self.pipeline_for(client, cache)
                 cache.entry = AspectDataDictionary(engine, {
@@ -424,6 +427,7 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
                     {sent.lower() for sent in body} & set(PER_VISITOR_VALUES))
 
                 client = CountingClient(answer)
+                client.evidence_keys = listed
                 cache = BasicDictionaryCache()
                 _, pipeline = self.pipeline_for(client, cache)
                 for _ in range(2):
@@ -434,7 +438,7 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
 
     def test_a_session_id_alone_is_sent_and_never_cached(self):
         self.assert_sent_and_never_cached(
-            "session-id", ("query.session-id", "cookie.Session-Id"))
+            "session-id", ("query.session-id", "header.Session-Id"))
 
     def test_a_sequence_alone_is_sent_and_never_cached(self):
         self.assert_sent_and_never_cached(
