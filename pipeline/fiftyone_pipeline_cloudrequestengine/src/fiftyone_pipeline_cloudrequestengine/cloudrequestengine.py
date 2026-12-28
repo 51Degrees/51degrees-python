@@ -293,15 +293,17 @@ class CloudEvidenceKeyFilter(BasicListEvidenceKeyFilter):
 
     """!
     The evidence the Cloud Request Engine accepts, being the keys the cloud
-    service lists and every page script's answer, as is_answer_key says.
-    Accepting the answers puts them in the cache key, so two requests that
-    differ only in an answer never share a cached response. The answers have
-    no names to list, so list holds the listed keys alone.
+    service lists, every page script's answer, as is_answer_key says, and
+    the sealed Human Confidence result with its page id, which the engine
+    reads itself. Accepting the answers puts them in the cache key, so two
+    requests that differ only in an answer never share a cached response.
+    The answers have no names to list, so list holds the listed keys alone.
     """
 
     def filter_evidence_key(self, key):
 
-        return super().filter_evidence_key(key) or is_answer_key(key)
+        return super().filter_evidence_key(key) or is_answer_key(key) or \
+            str(key).lower() in humanconfidence.REDEEM_EVIDENCE
 
 
 # Engine that makes a call to the 51Degrees cloud service. It gives the raw
@@ -746,7 +748,7 @@ class CloudRequestEngine(Engine):
     def get_evidence_key_filter(self):
         """!
         Instance of EvidenceKeyFilter based on evidence_keys, which also
-        accepts every page script's answer, as CloudEvidenceKeyFilter says.
+        accepts what CloudEvidenceKeyFilter says.
         If the constructor could not fetch the keys, this asks the cloud
         service again and raises if it fails again, so that processing
         reports the failure rather than using a filter that accepts nothing.
@@ -766,6 +768,26 @@ class CloudRequestEngine(Engine):
             kept = (keys, CloudEvidenceKeyFilter(keys))
             self._evidence_key_filter = kept
         return kept[1]
+
+    def filter_evidence(self, flowdata):
+
+        """!
+        The evidence that makes the cache key, being what the engine accepts
+        without the sealed Human Confidence result and its page id. A request
+        with a sealed result never reaches the cache, and the cloud service
+        is never sent the page id or a blank result.
+
+        @type flowdata: FlowData
+        @param flowdata: a FlowData that has some Evidence set
+
+        @rtype: dict
+        @return: Returns a dictionary of evidence that has passed the filter
+        """
+
+        return {
+            key: value
+            for key, value in super().filter_evidence(flowdata).items()
+            if str(key).lower() not in humanconfidence.REDEEM_EVIDENCE}
 
     def get_engine_properties(self):
         """!
@@ -1077,9 +1099,7 @@ class CloudRequestEngine(Engine):
         # A request that carries a sealed result redeems it through this
         # call, with the transaction kept for its page, and only with a
         # licence key. Otherwise the sealed result is not sent, and
-        # DerivedCloud gives Medium with the reason kept here. Where no
-        # element accepts the sealed result the request does not carry it,
-        # so nothing redeems it and the transaction stays kept. See
+        # DerivedCloud gives Medium with the reason kept here. See
         # https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#redeeming-through-the-json-call
         sealed = humanconfidence.sealed_result_of(flowdata.evidence)
         transaction = None
@@ -1087,17 +1107,12 @@ class CloudRequestEngine(Engine):
         left_out = {
             humanconfidence.evidence_name(humanconfidence.PAGE_EVIDENCE)}
         if sealed is not None:
-            accepted = is_accepted(
-                humanconfidence.SEALED_RESULT_EVIDENCE, flowdata.pipeline)
-            if accepted:
-                # Taken whether or not it is used, so it is used once.
-                transaction = self.human_confidence_transactions._take(
-                    humanconfidence.evidence_value(
-                        flowdata.evidence, humanconfidence.PAGE_EVIDENCE))
+            # Taken whether or not it is used, so it is used once.
+            transaction = self.human_confidence_transactions._take(
+                humanconfidence.evidence_value(
+                    flowdata.evidence, humanconfidence.PAGE_EVIDENCE))
             left_out |= humanconfidence.TRANSACTION_SUFFIXES
-            if not accepted:
-                not_sent = humanconfidence.NOT_REDEEMED_NOTHING_REDEEMS
-            elif self.license_key == "":
+            if self.license_key == "":
                 not_sent = humanconfidence.NOT_REDEEMED_NO_LICENSE_KEY
             elif transaction is None:
                 not_sent = humanconfidence.NOT_REDEEMED_NO_TRANSACTION

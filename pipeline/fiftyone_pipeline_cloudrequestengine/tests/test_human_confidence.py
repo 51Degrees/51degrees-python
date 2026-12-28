@@ -570,8 +570,8 @@ class HumanConfidenceTests(unittest.TestCase):
         self.assert_no_part_of_the_key(messages)
 
     def test_a_sealed_result_the_service_does_not_list_is_redeemed(self):
-        """DerivedCloud accepts the sealed result, so the engine redeems it
-        whatever the cloud service lists."""
+        """The Cloud Request Engine accepts the sealed result itself, so it
+        redeems it whatever the cloud service lists."""
         self.cloud.evidence_keys = ["header.user-agent"]
         data = self.process(self.pipeline())
         self.assert_values(data, "High", "Passive")
@@ -581,10 +581,18 @@ class HumanConfidenceTests(unittest.TestCase):
         self.assertNotIn("humanconfidencepage", sent)
         self.assertEqual({}, dict(data.errors))
 
-    def test_derived_cloud_accepts_the_sealed_result_and_its_page(self):
-        self.assertEqual(
-            ["query.humanconfidence", "query.humanconfidencepage"],
-            DerivedCloud().get_evidence_key_filter().list)
+    def test_only_the_request_engine_accepts_the_sealed_result(self):
+        self.cloud.evidence_keys = ["header.user-agent"]
+        engine = self.pipeline().get_element("cloud")
+        for key in ("query.humanconfidence", "query.humanconfidencepage",
+                    "Query.HumanConfidence", "QUERY.HUMANCONFIDENCEPAGE"):
+            with self.subTest(key):
+                self.assertTrue(engine.filter_evidence_key(key))
+                self.assertFalse(DerivedCloud().filter_evidence_key(key))
+        for key in ("humanconfidence", "header.humanconfidence",
+                    "query.myhumanconfidence"):
+            with self.subTest(key):
+                self.assertFalse(engine.filter_evidence_key(key))
 
     def test_the_script_carries_neither_the_sealed_result_nor_the_page(self):
         engine = self.pipeline().get_element("cloud")
@@ -646,32 +654,26 @@ class HumanConfidenceTests(unittest.TestCase):
             self.assertNotIn(
                 "humanconfidence", answer.headers.get("Vary", "").lower())
 
-    def test_the_page_id_is_not_part_of_the_cache_key(self):
+    def test_the_page_id_and_a_blank_result_are_not_in_the_cache_key(self):
         cache = RecordingCache()
         pipeline = self.pipeline(cache=cache)
-        self.process(pipeline, sealed=None)
-        self.process(pipeline, sealed=None)
+        for sealed in (None, None, "", " "):
+            self.process(pipeline, sealed=sealed)
         self.assertEqual(1, len(set(key for _, key in cache.calls)))
         self.assertEqual(1, len(self.cloud.data_requests))
 
-    def test_a_sealed_result_no_element_accepts_is_left_out(self):
+    def test_the_engine_redeems_with_no_element_after_it(self):
         self.cloud.evidence_keys = ["header.user-agent"]
-        full = self.pipeline()
-        engine = full.get_element("cloud")
+        engine = self.pipeline().get_element("cloud")
         alone = PipelineBuilder({
             "add_javascript_builder": False,
             "use_setheader_properties": False}).add(engine).build()
+        self.addCleanup(alone.close)
         data = self.process(alone, header_transaction="from-a-header")
         sent = self.cloud.data_requests[-1]
-        self.assertEqual(
-            [], [name for name in sent if name.lower() in (
-                "humanconfidence", "transaction", "challenge")])
+        self.assertEqual(SEALED, sent["humanconfidence"])
+        self.assertEqual(self.kept_transaction(), sent["transaction"])
         self.assertEqual({}, dict(data.errors))
-        # The page's transaction is still kept for a call that can redeem.
-        self.cloud.evidence_keys = ["query.humanconfidence"]
-        self.process(self.pipeline(), page=self.page)
-        self.assertEqual(self.kept_transaction(),
-                         self.cloud.data_requests[-1]["transaction"])
 
     # A sealed result anywhere but a non-empty query.humanconfidence.
 
