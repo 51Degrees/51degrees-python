@@ -179,8 +179,8 @@ def _hide(text, values):
 
     """!
     The text with each value left out whole, as written or percent-encoded
-    and in any letter case. The longest goes first, so a short value that is
-    part of a longer one can't break it up before it's found.
+    and in any letter case. Every value is found before any is left out, and
+    values that overlap are left out as one, so no part of either is kept.
 
     @type text: string
     @param text: the text
@@ -190,24 +190,27 @@ def _hide(text, values):
     @return: the text without them
     """
 
-    forms = {form for value in values
-             for form in (value, urllib.parse.quote(
-                 value, safe="", errors="replace"))}
+    forms = {form for value in values if value
+             for form in (value,
+                          urllib.parse.quote(value, safe="",
+                                             errors="replace"),
+                          urllib.parse.quote_plus(value, errors="replace"))}
     # Searched for and not made into an expression, as a sealed result can
     # be any length.
-    for form in sorted(forms, key=len, reverse=True):
-        within = text.translate(_LOWER_CASE)
-        sought = form.translate(_LOWER_CASE)
-        kept = []
-        start = 0
+    within = text.translate(_LOWER_CASE)
+    spans = []
+    for sought in {form.translate(_LOWER_CASE) for form in forms}:
         at = within.find(sought)
         while at != -1:
-            kept += (text[start:at], Constants.HIDDEN_VALUE)
-            start = at + len(sought)
-            at = within.find(sought, start)
-        if start > 0:
-            text = "".join(kept) + text[start:]
-    return text
+            spans.append((at, at + len(sought)))
+            at = within.find(sought, at + len(sought))
+    kept = []
+    end = 0
+    for start, stop in sorted(spans):
+        if start >= end:
+            kept += (text[end:start], Constants.HIDDEN_VALUE)
+        end = max(end, stop)
+    return "".join(kept) + text[end:]
 
 
 def _license_keys(setting):
@@ -876,9 +879,8 @@ class CloudRequestEngine(Engine):
         message the engine builds:
         https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
 
-        The longest value goes first, so a short one that is part of a
-        longer one can't break it up before it's found. Any other key a
-        licence parameter in the text names keeps its last four characters.
+        Any other key a licence parameter in the text names keeps its last
+        four characters.
         """
 
         text = str(text)
@@ -902,16 +904,17 @@ class CloudRequestEngine(Engine):
         @return: the JSON text with the key hidden
         """
 
-        # Serializers escape symbols and not letters or digits, so each key
-        # is looked for by its longest run of those before anything is
-        # parsed.
+        # Each key is looked for by its longest run of letters and digits
+        # before anything is parsed. JSON can write one of those only as a
+        # \u escape, so an answer with any of them is parsed.
         if not isinstance(text, str):
             return text
         keys = _license_keys(self.license_key)
         runs = {max(re.findall("[a-z0-9]+", key.lower()), key=len,
                     default="") for key in keys} - {""}
         lower = text.lower()
-        if not any(run in lower for run in runs):
+        if not runs or not ("\\u" in lower
+                            or any(run in lower for run in runs)):
             return text
         try:
             answer = json.loads(text)

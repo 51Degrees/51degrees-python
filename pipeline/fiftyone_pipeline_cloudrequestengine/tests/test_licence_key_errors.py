@@ -24,6 +24,7 @@
 the engine's exception shows only the key's last four characters."""
 
 import json
+import time
 from unittest.mock import Mock
 
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
@@ -164,6 +165,35 @@ class LicenceKeyReasonTests(CloudRequestEngineTestsBase):
         self.assertEqual(
             "Refused " + HIDDEN + " " + HIDDEN,
             engine.masked("Refused " + KEY.lower() + " " + sealed))
+
+    def test_a_very_long_sealed_result_is_hidden_quickly(self):
+        engine = LicenceKeyErrorTests.engine(self)
+        sealed = "Ab1." * 1000000
+        engine._hidden.values = [sealed]
+        # The processor time of this thread, so a busy machine doesn't
+        # count. An expression takes many seconds.
+        start = time.thread_time()
+        text = engine.masked("Refused " + sealed)
+        taken = time.thread_time() - start
+        self.assertEqual("Refused " + HIDDEN, text)
+        self.assertLess(taken, 2)
+
+    def test_values_that_overlap_are_hidden_as_one(self):
+        engine = LicenceKeyErrorTests.engine(self)
+        # The sealed result begins with the last letter of the key.
+        engine._hidden.values = [KEY[-1] + " is not valid here"]
+        self.assertEqual("Key " + HIDDEN + ".",
+                         engine.masked("Key " + KEY + " is not valid here."))
+
+    def test_a_key_with_one_escaped_letter_is_hidden(self):
+        for at in range(len(KEY)):
+            with self.subTest(at=at):
+                sent = "{0}\\u{1:04x}{2}".format(
+                    KEY[:at], ord(KEY[at]), KEY[at + 1:])
+                data = self.process(KEY, '{"device": {"ismobile": null, '
+                    '"ismobilenullreason": "Not with ' + sent + '."}}')
+                self.assertEqual("Not with " + HIDDEN + ".",
+                                 data.device.ismobile.no_value_message())
 
     def test_text_that_cannot_be_encoded_is_hidden(self):
         engine = LicenceKeyErrorTests.engine(self)

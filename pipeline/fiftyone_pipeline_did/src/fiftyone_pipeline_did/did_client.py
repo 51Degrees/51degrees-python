@@ -488,11 +488,9 @@ def _hidden(text: str, values: Tuple[Optional[str], ...]) -> str:
     transaction reaches one, as the specification asks:
     https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
 
-    The longest value goes first, so a short one that is part of a longer
-    one can't break it up before it's found. A JSON body can hold a value
-    escaped, so a body that changes once decoded is written again from the
-    decoded form. A value is also found in its URL encoded forms, and in
-    any letter case."""
+    A JSON body can hold a value escaped, so a body that changes once
+    decoded is written again from the decoded form. A value is also found in
+    its URL encoded forms, and in any letter case."""
     forms = {form for value in values if value
              for form in (value,
                           urllib.parse.quote(value, safe="",
@@ -500,7 +498,7 @@ def _hidden(text: str, values: Tuple[Optional[str], ...]) -> str:
                           urllib.parse.quote_plus(value, errors="replace"))}
     if not forms:
         return text
-    hidden = sorted(forms, key=len, reverse=True)
+    hidden = sorted(forms)
     parsed = _try_parse_json(text)
     if isinstance(parsed, (dict, list, str)):
         cleaned = _hidden_in(parsed, hidden)
@@ -524,22 +522,24 @@ _LOWER_CASE = {upper: upper + 32 for upper in range(65, 91)}
 
 
 def _replaced(text: str, forms: List[str]) -> str:
-    """The text with each form replaced, in any letter case, the first
-    form first. The forms are searched for and not made into an
-    expression, as a sealed result can be any length."""
-    for form in forms:
-        within = text.translate(_LOWER_CASE)
-        sought = form.translate(_LOWER_CASE)
-        kept: List[str] = []
-        start = 0
+    """The text with each form replaced, in any letter case. Every form is
+    found before any is replaced, and forms that overlap are replaced as
+    one, so no part of either is kept. The forms are searched for and not
+    made into an expression, as a sealed result can be any length."""
+    within = text.translate(_LOWER_CASE)
+    spans: List[Tuple[int, int]] = []
+    for sought in {form.translate(_LOWER_CASE) for form in forms}:
         at = within.find(sought)
         while at != -1:
-            kept += (text[start:at], _HIDDEN)
-            start = at + len(sought)
-            at = within.find(sought, start)
-        if start > 0:
-            text = "".join(kept) + text[start:]
-    return text
+            spans.append((at, at + len(sought)))
+            at = within.find(sought, at + len(sought))
+    kept: List[str] = []
+    end = 0
+    for start, stop in sorted(spans):
+        if start >= end:
+            kept += (text[end:start], _HIDDEN)
+        end = max(end, stop)
+    return "".join(kept) + text[end:]
 
 
 def _hidden_in(parsed: Any, hidden: List[str]) -> Any:
@@ -1361,12 +1361,21 @@ async def _send(transport: Optional[Any], timeout: float,
     fail on the await, so the mistake reads as what it is."""
     if transport is None or hasattr(transport, "open"):
         opener = _NO_REDIRECT_OPENER if transport is None else transport
+        answered = None
         try:
-            status, body = await asyncio.to_thread(
+            answered = await asyncio.to_thread(
                 _urlopen, lambda: opener.open(request, timeout=timeout))
-        except ValueError as error:
-            # A header that can't be sent is quoted, and one is the key.
-            raise ValueError(_hidden(str(error), hidden)) from None
+        except ValueError:
+            pass
+        if answered is None:
+            # Python's own message can quote a header, and one is the key.
+            # Raised here and not above, so that message isn't kept as the
+            # context of this one.
+            raise ValueError(
+                "The request can't be sent. Check that the License Key and "
+                "the endpoint have no line break or other character that "
+                "isn't allowed in them.")
+        status, body = answered
     else:
         answer = transport(request)
         if not inspect.isawaitable(answer):

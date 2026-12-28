@@ -27,6 +27,7 @@ import logging
 import os
 import struct
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.parse
@@ -2664,12 +2665,36 @@ class ErrorsHoldNoKeyTests(unittest.TestCase):
 
     def test_a_key_that_cannot_be_a_header_is_not_quoted(self):
         # Nothing listens here, and the header is refused before it matters.
-        client = DidClient(RESOURCE, "FIRSTKEY1\n", "http://127.0.0.1:9/")
-        with self.assertRaises(Exception) as raised:
-            run(client.verify_detailed(self.fod_id))
-        self.assertIsInstance(raised.exception, ValueError)
-        self.assertNotIn("FIRSTKEY1", str(raised.exception))
-        self.assertIsNone(raised.exception.__cause__)
+        for key in ("FIRSTKEY1\n", "FIRST\nKEY1", "FIRST\u2019KEY1"):
+            with self.subTest(key=key):
+                client = DidClient(RESOURCE, key, "http://127.0.0.1:9/")
+                with self.assertRaises(Exception) as raised:
+                    run(client.verify_detailed(self.fod_id))
+                self.assertIsInstance(raised.exception, ValueError)
+                self.assertIn("can't be sent", str(raised.exception))
+                self.assertNotIn("FIRST", str(raised.exception))
+                self.assertNotIn("KEY1", str(raised.exception))
+                self.assertIsNone(raised.exception.__cause__)
+                self.assertIsNone(raised.exception.__context__)
+
+    def test_a_very_long_value_is_hidden_quickly(self):
+        sealed = "Ab1." * 1000000
+        # The processor time of this thread, so a busy machine doesn't
+        # count. An expression takes many seconds.
+        start = time.thread_time()
+        text = did_client._hidden("Refused " + sealed, (sealed,))
+        taken = time.thread_time() - start
+        self.assertEqual("Refused (hidden)", text)
+        self.assertLess(taken, 2)
+
+    def test_values_that_overlap_are_hidden_as_one(self):
+        # The sealed result begins with the last letter of the key.
+        sealed = self.LICENCE_KEY[-1] + " is not valid here"
+        self.transport.answers["id/redeem"] = (400, json.dumps({
+            "errors": ["Key " + self.LICENCE_KEY + " is not valid here."]}))
+        with self.assertRaises(DidArgumentError) as raised:
+            run(self.client.redeem(self.fod_id, sealed))
+        self.assertEqual("Key (hidden).", str(raised.exception))
 
     def test_a_message_without_the_values_is_kept(self):
         self.transport.answers["id/redeem"] = (
