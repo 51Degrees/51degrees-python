@@ -580,8 +580,7 @@ class FodIdTests(unittest.TestCase):
         self.assertEqual(fod1.domain, fod2.domain)
 
 
-#: The layout names the fod_id module held, which it still gives with a
-#: warning until they are removed.
+#: The names the fod_id module held and gives no longer.
 FOD_ID_LAYOUT_NAMES = (
     "FLAGS_OFFSET",
     "GUID_LENGTH",
@@ -592,6 +591,7 @@ FOD_ID_LAYOUT_NAMES = (
     "MATCH_KEY_OFFSET",
     "SUPPORTED_PAYLOAD_VERSION",
     "TERMS_LENGTH",
+    "Terms",
 )
 
 #: Every name a star import of the fod_id module gives other than the
@@ -613,7 +613,6 @@ FOD_ID_STAR_NAMES = (
     "SignatureStatus",
     "Version",
     "IdType",
-    "Terms",
     "Usage",
     "DATE_EPOCH",
     "FodIdParseStatus",
@@ -623,7 +622,6 @@ FOD_ID_STAR_NAMES = (
 
 #: What the warning for a layout name says about the name.
 NOT_SURFACE = "is not part of the package's surface"
-WILL_BE_REMOVED = "will be removed"
 
 #: The longest a fresh interpreter may take over the import check below,
 #: which only stops a run that hangs.
@@ -659,45 +657,11 @@ def same_file(first, second):
 
 
 class FodIdLayoutNameTests(unittest.TestCase):
-    """The layout names the fod_id module held. No 51Did package makes the
-    offsets, the lengths or the payload version public, and a patch
-    release keeps every public name, so each name still reads, with a
-    DeprecationWarning, and the package itself never reads one that way.
-    """
+    """The names the fod_id module held that no 51Did package makes
+    public. They are gone."""
 
     def setUp(self):
         self.factory = FodIdTestFactory()
-
-    def assert_layout_warning(self, caught, name):
-        """One warning was recorded for the name, a DeprecationWarning
-        saying the name is not part of the surface and will be removed,
-        and it points at the line in this file that read the name."""
-        found = surface_warnings(caught)
-        self.assertEqual(1, len(found), [str(w.message) for w in caught])
-        warning = found[0]
-        self.assertIs(DeprecationWarning, warning.category)
-        message = str(warning.message)
-        self.assertIn("fiftyone_pipeline_did.fod_id." + name, message)
-        self.assertIn(WILL_BE_REMOVED, message)
-        self.assertTrue(same_file(__file__, warning.filename),
-                        warning.filename)
-
-    def test_each_name_warns_and_keeps_its_value(self):
-        for name in FOD_ID_LAYOUT_NAMES:
-            with self.subTest(name=name):
-                with warnings.catch_warnings(record=True) as caught:
-                    warnings.simplefilter("always")
-                    value = getattr(fod_id_module, name)
-                self.assertEqual(getattr(_layout, name), value)
-                self.assert_layout_warning(caught, name)
-
-    def test_a_from_import_warns_and_keeps_its_value(self):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            from fiftyone_pipeline_did.fod_id import (
-                SUPPORTED_PAYLOAD_VERSION as version)
-        self.assertEqual(_layout.SUPPORTED_PAYLOAD_VERSION, version)
-        self.assert_layout_warning(caught, "SUPPORTED_PAYLOAD_VERSION")
 
     def test_the_module_holds_none_of_them(self):
         # Only the private _layout module holds them, so dir(), vars() and
@@ -706,6 +670,12 @@ class FodIdLayoutNameTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertNotIn(name, vars(fod_id_module))
                 self.assertNotIn(name, dir(fod_id_module))
+
+    def test_reading_one_fails_as_any_missing_name_does(self):
+        for name in FOD_ID_LAYOUT_NAMES:
+            with self.subTest(name=name):
+                with self.assertRaises(AttributeError):
+                    getattr(fod_id_module, name)
 
     def star_import(self):
         """The names a star import of the fod_id module gives, and the

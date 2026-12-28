@@ -223,8 +223,7 @@ class ClientConstructionTests(unittest.TestCase):
         self.assertEqual(["CLOUD_ENDPOINT_VARIABLE"], named)
 
 
-#: The layout names the did_client module held, which it still gives with
-#: a warning until they are removed.
+#: The names the did_client module held and gives no longer.
 DID_CLIENT_LAYOUT_NAMES = ("GUID_LENGTH", "HEADER_LENGTH", "MATCH_KEY_LENGTH")
 
 #: Every name a star import of the did_client module gives other than the
@@ -284,7 +283,6 @@ DID_CLIENT_STAR_NAMES = (
 
 #: What the warning for a layout name says about the name.
 NOT_SURFACE = "is not part of the package's surface"
-WILL_BE_REMOVED = "will be removed"
 
 
 def surface_warnings(caught):
@@ -295,10 +293,8 @@ def surface_warnings(caught):
 
 
 class DidClientLayoutNameTests(unittest.TestCase):
-    """The layout names the did_client module held. No 51Did package makes
-    the offsets or the lengths public, and a patch release keeps every
-    public name, so each name still reads, with a DeprecationWarning, and
-    the client itself never reads one that way."""
+    """The names the did_client module held that no 51Did package makes
+    public. They are gone."""
 
     def setUp(self):
         schedule = KeySchedule()
@@ -308,38 +304,6 @@ class DidClientLayoutNameTests(unittest.TestCase):
         self.date = schedule.start(1) + timedelta(days=2)
         self.crypto = schedule.crypto(1)
 
-    def assert_layout_warning(self, caught, name):
-        """One warning was recorded for the name, a DeprecationWarning
-        saying the name is not part of the surface and will be removed,
-        and it points at the line in this file that read the name."""
-        found = surface_warnings(caught)
-        self.assertEqual(1, len(found), [str(w.message) for w in caught])
-        warning = found[0]
-        self.assertIs(DeprecationWarning, warning.category)
-        message = str(warning.message)
-        self.assertIn("fiftyone_pipeline_did.did_client." + name, message)
-        self.assertIn(WILL_BE_REMOVED, message)
-        self.assertEqual(
-            os.path.normcase(os.path.realpath(__file__)),
-            os.path.normcase(os.path.realpath(warning.filename)))
-
-    def test_each_name_warns_and_keeps_its_value(self):
-        for name in DID_CLIENT_LAYOUT_NAMES:
-            with self.subTest(name=name):
-                with warnings.catch_warnings(record=True) as caught:
-                    warnings.simplefilter("always")
-                    value = getattr(did_client, name)
-                self.assertEqual(getattr(_layout, name), value)
-                self.assert_layout_warning(caught, name)
-
-    def test_a_from_import_warns_and_keeps_its_value(self):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            from fiftyone_pipeline_did.did_client import (
-                HEADER_LENGTH as header_length)
-        self.assertEqual(_layout.HEADER_LENGTH, header_length)
-        self.assert_layout_warning(caught, "HEADER_LENGTH")
-
     def test_the_module_holds_none_of_them(self):
         # Only the private _layout module holds them, so dir(), vars() and
         # the tools that list a module's names do not offer them.
@@ -347,6 +311,12 @@ class DidClientLayoutNameTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertNotIn(name, vars(did_client))
                 self.assertNotIn(name, dir(did_client))
+
+    def test_reading_one_fails_as_any_missing_name_does(self):
+        for name in DID_CLIENT_LAYOUT_NAMES:
+            with self.subTest(name=name):
+                with self.assertRaises(AttributeError):
+                    getattr(did_client, name)
 
     def star_import(self):
         """The names a star import of the did_client module gives, and the

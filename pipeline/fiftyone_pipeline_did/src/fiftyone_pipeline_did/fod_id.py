@@ -23,7 +23,6 @@
 from __future__ import annotations
 
 import re
-import warnings
 from datetime import datetime, timezone
 from enum import Enum
 from typing import NamedTuple, Optional, Tuple
@@ -41,49 +40,8 @@ from ._owid import (
 )
 
 from .id_type import IdType
-from ._terms import Terms
+from . import _terms
 from .usage import Usage
-
-#: The layout names :func:`__getattr__` still gives, with a warning,
-#: until they are removed.
-_DEPRECATED_LAYOUT_NAMES = frozenset((
-    "FLAGS_OFFSET",
-    "GUID_LENGTH",
-    "HEADER_LENGTH",
-    "LICENSE_ID_LENGTH",
-    "LICENSE_ID_OFFSET",
-    "MATCH_KEY_LENGTH",
-    "MATCH_KEY_OFFSET",
-    "SUPPORTED_PAYLOAD_VERSION",
-    "TERMS_LENGTH",
-))
-
-
-def _deprecated_layout_name(module: str, names: frozenset[str],
-                            name: str) -> int:
-    """The value of a deprecated layout name, for its module's
-    ``__getattr__``, with a :class:`DeprecationWarning` because the
-    offsets, the lengths and the payload version are not part of the
-    package's surface. A name not in ``names`` is missing as usual."""
-    if name not in names:
-        raise AttributeError(
-            "module {0!r} has no attribute {1!r}".format(module, name))
-    # The third frame is the code that read the name, past this function
-    # and the module's __getattr__.
-    warnings.warn(
-        "{0}.{1} is not part of the package's surface and will be "
-        "removed. Every field of a 51Did has an accessor on FodId, and a "
-        "payload version FodId cannot read is refused with "
-        "FodIdParseStatus.UNSUPPORTED_PAYLOAD_VERSION.".format(
-            module, name),
-        DeprecationWarning, stacklevel=3)
-    return getattr(_layout, name)
-
-
-def __getattr__(name: str) -> int:
-    """Gives the deprecated layout names, with a warning."""
-    return _deprecated_layout_name(__name__, _DEPRECATED_LAYOUT_NAMES, name)
-
 
 #: The moment the envelope's date field counts minutes from, being the OWID
 #: epoch of 2020-01-01T00:00:00Z. The envelope carries an unsigned 32-bit
@@ -547,7 +505,7 @@ class FodId:
         identifier may go is a separate question :attr:`usage` answers,
         which still bars a non-marketing identifier from a demand source.
         """
-        return Terms.from_index(self._terms_index).url
+        return _terms.Terms.from_index(self._terms_index).url
 
     @property
     def version(self) -> Version:
@@ -748,7 +706,7 @@ def _read_terms_index(payload: bytes, offset: int) -> int:
     if len(payload) < offset + _layout.TERMS_LENGTH:
         # Read off the table rather than written here a second time, so the
         # index that says the terms are not stated is recorded once.
-        return Terms.NOT_STATED.index
+        return _terms.Terms.NOT_STATED.index
     return payload[offset]
 
 
