@@ -132,10 +132,10 @@ class DataFile():
         class that overrides get_date_published alone has the date that
         gives.
         @returns date: Date the data was published, or None when no data is
-        loaded or its date isn't known, which is the default. The data file
-        update service then uses the date in the header of the file in
-        place, where the FlowElement has a get_date_published_from_file
-        method
+        loaded or its date isn't known, which is the default. At the update
+        on start-up the data file update service then uses the date in the
+        header of the file in place, where the FlowElement has a
+        get_date_published_from_file method
         """
         older = self.get_date_published
         if getattr(older, "__func__", None) is DataFile.get_date_published:

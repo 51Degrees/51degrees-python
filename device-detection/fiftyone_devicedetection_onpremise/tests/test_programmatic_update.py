@@ -42,6 +42,7 @@ from unittest import mock
 
 import requests
 
+from fiftyone_devicedetection_onpremise.devicedetection_datafile import DeviceDetectionDataFile
 from fiftyone_pipeline_engines.datafile_update_service import     DataFileUpdateService, UpdateStatus
 from fiftyone_devicedetection_onpremise.DeviceDetectionHashEngineModule import EngineHashSwig
 from fiftyone_devicedetection_onpremise.devicedetection_onpremise_pipelinebuilder import     DeviceDetectionOnPremisePipelineBuilder
@@ -206,17 +207,20 @@ class UpdateNowTests(unittest.TestCase):
             self.element.data_file.get_update_url())
 
     def test_which_urls_need_a_license_key(self):
-        self.build()
-        needs = self.element.data_file._needs_license_key
+        needs = functools.partial(DeviceDetectionDataFile._needs_license_key, None)
         url = "https://distributor.51degrees.com/api/v2/download"
         for given in (url, url + "?Type=a", url + "?LicenseKeys=",
                       url.replace("https", "HTTPS"), url.upper(),
-                      url.replace(".com", ".com:443")):
+                      url.replace(".com", ".com:443"),
+                      url.replace("//", "//user@")):
             self.assertTrue(needs(given), given)
         for given in (url + "?licenseKeys=KEY", url + "?a=b&LICENSEKEYS=KEY",
                       url + "/", url.replace("https", "http"),
                       url.replace(".com", ".com:8443"),
                       url.replace(".com", ".com:port"),
+                      url.replace(".com", ".com:0"),
+                      url.replace(".com", ".com."),
+                      "https://[bad/api/v2/download",
                       url.replace(".com", ".com.example.com"),
                       "https://example.com/?from=" + url):
             self.assertFalse(needs(given), given)

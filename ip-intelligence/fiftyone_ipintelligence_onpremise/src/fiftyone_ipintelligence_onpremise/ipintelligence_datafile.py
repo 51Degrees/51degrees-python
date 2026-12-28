@@ -51,9 +51,9 @@ class IpIntelligenceDataFile(DataFile):
         @returns bool
         """
 
-        parts = urlsplit(url)
         try:
-            port = parts.port or 443
+            parts = urlsplit(url)
+            port = 443 if parts.port is None else parts.port
         except ValueError:
             return False
         if (parts.scheme, parts.hostname, port, parts.path.lower()) != (

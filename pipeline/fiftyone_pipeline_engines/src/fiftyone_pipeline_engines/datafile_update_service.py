@@ -259,14 +259,15 @@ class DataFileUpdateService():
     def _end_check(self, data_file, status, to_caller=False):
         # Report how a check ended, then schedule the next check even when a
         # callback raised, so that a failure never stops later checks. A
-        # check that applied no new data is followed by the next scheduled
-        # check, never by an immediate repeat of a check on start-up.
+        # check that applied no new data, or that ran for a caller, is
+        # followed by the next scheduled check, never by a check on start-up.
         try:
             self.__emit(status, data_file, to_caller)
         finally:
             self.check_next_update(
                 data_file,
-                run_after_error=status != UpdateStatus.AUTO_UPDATE_SUCCESS)
+                run_after_error=(
+                    to_caller or status != UpdateStatus.AUTO_UPDATE_SUCCESS))
 
     def _update_data_file(self, data_file, to_caller):
         # Download new data and refresh the engine with it, returning

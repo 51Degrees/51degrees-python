@@ -457,6 +457,15 @@ class FileInPlaceTests(PublishedDateTestCase):
         self.assertEqual([UpdateStatus.AUTO_UPDATE_NOT_NEEDED], self.statuses)
         self.assertEqual([], self.requested)
 
+    def testAFileLoadedForACallerDoesNotStartTheUpdateOnStartUp(self):
+        # The request on start-up failed, and the update URL then went.
+        self.data_file.update_on_start = True
+        self.data_file.updated_on_start = False
+        self.put(content(IN_USE + ONE_DAY))
+        self.assertTrue(self.service.update_data_file(self.data_file))
+        self.assertEqual([], self.requested)
+        self.assertEqual([UpdateStatus.AUTO_UPDATE_SUCCESS], self.statuses)
+
     def testUpdatePollingDoesNotLookAtTheFile(self):
         self.put(content(IN_USE + ONE_DAY))
         self.poll()
@@ -513,6 +522,7 @@ class DataFileDefaultsTests(PublishedDateTestCase):
         # The data in use has no date, and the file in place is another.
         data_file = DataFile(
             self.engine, "dated", path=self.path, update_on_start=True,
+            auto_update=False, file_system_watcher=False,
             update_url_params=mock.Mock(url="https://example.com/update"))
         self.get(response(304))
         self.service.register_data_file(data_file)
