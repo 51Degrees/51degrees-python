@@ -26,7 +26,7 @@ import re
 import warnings
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, NamedTuple, Optional, Tuple
+from typing import NamedTuple, Optional, Tuple
 
 # The layout is read through the private module rather than imported by
 # name, so that this module's namespace offers none of it.
@@ -80,7 +80,7 @@ def _deprecated_layout_name(module: str, names: frozenset[str],
     return getattr(_layout, name)
 
 
-def __getattr__(name: str) -> Any:
+def __getattr__(name: str) -> object:
     """Gives the deprecated layout names, and ``Terms``, with a
     warning."""
     if name == "Terms":
