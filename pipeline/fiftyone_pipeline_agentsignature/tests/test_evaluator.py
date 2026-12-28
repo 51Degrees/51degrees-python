@@ -98,6 +98,8 @@ def test_defaults_are_the_reference_defaults():
     assert configuration.allow_inline_directory is False
     assert configuration.trust_forwarded_evidence is False
     assert configuration.max_response_bytes == 256 * 1024
+    assert c.DEFAULT_CONCURRENCY == 64
+    assert configuration.concurrency == 64
 
 
 @pytest.mark.parametrize("name", [
@@ -405,6 +407,24 @@ def test_a_component_key_written_as_a_token_cannot_be_rebuilt(key, rebuilt):
         lambda name: {"header.signature-agent":
                       'agent1="https://agent.test"'}.get(name), "header")
     assert resolver.resolve("signature-agent", component) == rebuilt
+
+
+def test_several_directories_are_fetched_at_the_same_time():
+    origins = ["https://agent-%d.test" % number for number in range(10)]
+    routes = [Route(directory_json(ED25519_TEST_KEY), held=True)
+              for _ in origins]
+    http = StubHttpClient()
+    for origin, route in zip(origins, routes):
+        http.add(origin + "/.well-known/http-message-signatures-directory",
+                 route)
+    evaluator = _evaluator(http, wait_budget_seconds=0)
+    try:
+        for origin in origins:
+            evaluator.evaluate(sign(agent=origin).evidence())
+        assert wait_until(lambda: http.running == len(origins))
+    finally:
+        for route in routes:
+            route.release()
 
 
 def test_a_fetch_that_finds_the_queue_full_reads_directory_unavailable(
