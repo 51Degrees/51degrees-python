@@ -47,6 +47,12 @@ class Constants:
     RESPONSE_DATA_KEY = "cloud-response"
     OLD_DATA_KEY = "cloud"
 
+    # The name the raw JSON is read under within that data, as the
+    # specification gives it, and the name it was read under before, which
+    # is deprecated.
+    JSON_RESPONSE = "json-response"
+    OLD_JSON_RESPONSE = "cloud"
+
     # No Data in response message to be set in exception when cloud neither
     # return any data nor any error messages
     MESSAGE_NO_DATA_IN_RESPONSE = "No data in response from cloud service at {}"
