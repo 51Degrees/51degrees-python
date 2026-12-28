@@ -124,8 +124,9 @@ class AgentSignatureConfiguration:
     evidence and a query string typed by a visitor look the same.
     @param max_response_bytes: The most bytes read from a directory or card
     @param clock: Gives the time in seconds since the epoch
-    @param timer: What waits and stops fetches by the time, a SystemTimer
-    unless another is given
+    @param timer: What waits, stops fetches by the time, and measures how
+    long a directory or a failed fetch is kept, a SystemTimer unless another
+    is given
     @raise ValueError: when a period is not a number, is negative, or is
     longer than a year, or a size or the concurrency is below one
     """
@@ -288,9 +289,9 @@ class AgentSignatureEvaluator:
         http_client = configuration.http_client or UrllibHttpClient(timer)
         self._cache = DirectoryCache(
             DirectoryFetcher(
-                http_client, configuration.clock,
+                http_client, timer.monotonic,
                 configuration.max_response_bytes, logger, timer),
-            configuration.clock,
+            timer.monotonic,
             configuration.cache_size,
             configuration.cache_lifetime_seconds,
             configuration.negative_cache_lifetime_seconds,

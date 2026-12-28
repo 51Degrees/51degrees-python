@@ -41,6 +41,7 @@ from types import MappingProxyType
 from flask import has_request_context, make_response, request, session
 
 from .evidence import HTTP_REQUEST_KEY
+from .messages import Messages
 
 # The parts of the request line, which are on the web request alone.
 _REQUEST_LINE_KEYS = (
@@ -268,6 +269,10 @@ def javascript_response(
     recorded errors. Both carry a Vary header naming the headers the
     pipeline's elements accept, whether or not the request carried them.
 
+    A request is processed whatever its If-None-Match when the evidence an
+    element accepts can't be read. A warning is logged, and the response is
+    given the headers of one after errors.
+
     @type pipeline: Pipeline
     @param pipeline: A pipeline holding the JavaScriptBuilder
     @type request: Request
@@ -315,15 +320,25 @@ def _client_side_response(
         evidence = webevidence(request)
         flowdata.evidence.add_from_dict(evidence)
 
-        # From the request's own evidence, because processing adds to it.
-        # The sequence element gives a request with no session id a new one.
-        opaque_tag = _opaque_tag(pipeline, evidence)
-        # Weak, because the response can change while the evidence does not,
-        # for example when the data file is updated (RFC 9110 section 8.8.3).
-        etag = 'W/"' + opaque_tag + '"'
-        vary = _vary(pipeline, request)
+        elements, not_read = _readable_elements(pipeline, evidence)
+        vary = _vary(elements, request)
+        if not_read:
+            # The ETag stands for the evidence the elements accept, so there
+            # is none to match or to send.
+            etag = None
+            pipeline.log("warning", Messages.CLIENT_SIDE_FILTER_NOT_READ
+                         .format(", ".join(not_read)))
+        else:
+            # From the request's own evidence, because processing adds to it.
+            # The sequence element gives a request with no session id a new
+            # one.
+            opaque_tag = _opaque_tag(pipeline, evidence)
+            # Weak, because the response can change while the evidence does
+            # not, for example when the data file is updated (RFC 9110
+            # section 8.8.3).
+            etag = 'W/"' + opaque_tag + '"'
 
-        if _if_none_match_matches(
+        if etag is not None and _if_none_match_matches(
                 request.headers.get("If-None-Match"), opaque_tag):
             if request.method not in ("GET", "HEAD"):
                 # RFC 9110 section 13.1.2 allows a 304 for GET and HEAD only.
@@ -340,7 +355,10 @@ def _client_side_response(
             flowdata.process()
             response = make_response(content(flowdata))
             response.headers["Content-Type"] = content_type
-            if flowdata.errors:
+            # The elements are asked again, as one can stop answering while
+            # the response is made.
+            if flowdata.errors or etag is None or \
+                    _readable_elements(pipeline, evidence)[1]:
                 response.headers["Cache-Control"] = _CACHE_CONTROL_AFTER_ERRORS
             else:
                 response.headers["Cache-Control"] = cache_control
@@ -352,12 +370,31 @@ def _client_side_response(
     finally:
         flowdata.close()
 
+def _readable_elements(pipeline, evidence):
+
+    # The pipeline's elements that say whether they accept each key of the
+    # evidence and each key they list, and the data keys of the others. A
+    # Cloud Request Engine's filter raises while its list of keys can't be
+    # fetched.
+    elements = []
+    not_read = []
+    for element in pipeline.flow_elements:
+        try:
+            accepted = element.get_evidence_key_filter()
+            for key in [*evidence, *(getattr(accepted, "list", None) or ())]:
+                accepted.filter_evidence_key(key)
+            elements.append(element)
+        except Exception:
+            not_read.append(str(element.datakey))
+    return elements, not_read
+
 def _uses(pipeline, key):
 
     # Whether the key is evidence one of the pipeline's elements accepts,
-    # which the pipeline's own evidence key filter says. The web request
-    # itself is not evidence, whatever the filters accept, so it is never
-    # hashed as one value. _opaque_tag takes the request line from it.
+    # which the pipeline's own evidence key filter says. An element in place
+    # of the pipeline is asked about its own evidence. The web request itself
+    # is not evidence, whatever the filters accept, so it is never hashed as
+    # one value. _opaque_tag takes the request line from it.
     if key.lower() == HTTP_REQUEST_KEY:
         return False
     if key.startswith("header.") and \
@@ -424,22 +461,22 @@ def _entity_tags(value):
                 return None
         position += 1
 
-def _vary(pipeline, request):
+def _vary(elements, request):
 
-    # The headers in the pipeline's evidence key filter, whether or not this
+    # The headers in the elements' evidence key filters, whether or not this
     # request carried them, so a cache re-fetches when one that was absent
     # appears. An element whose filter is a list names every header in it. A
     # filter that cannot list its keys is asked about the request's own
     # headers one by one instead.
     carried = [name.lower() for name, _ in request.headers]
     names = set()
-    for element in pipeline.flow_elements:
+    for element in elements:
         listed = getattr(element.get_evidence_key_filter(), "list", None)
         keys = listed if listed is not None else \
             ["header." + name for name in carried]
         for key in keys:
             key = str(key).lower()
-            if key.startswith("header.") and _uses(pipeline, key) and \
+            if key.startswith("header.") and _uses(element, key) and \
                     _FIELD_NAME.match(key[len("header."):]):
                 names.add(key[len("header."):])
     return ", ".join(

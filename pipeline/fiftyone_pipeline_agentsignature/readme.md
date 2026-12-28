@@ -110,7 +110,7 @@ underscores.
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| http_client | the default client | What fetches key directories. The default client follows no redirects, uses no proxy, whether the environment or the system names one, and connects only to an address that is globally reachable, checking every address a name resolves to. A client given here gets only the check of an address written in the URL, so it must check the addresses it resolves itself. The element cannot tell such a client's refusal of an address from another failure, so it logs a name that resolves to an address that may not be fetched as a warning, where the default client's is logged at debug level. |
+| http_client | the default client | What fetches key directories. The default client follows no redirects, uses no proxy, whether the environment or the system names one, and connects only to an address that is globally reachable, checking every address a name resolves to. A client given here gets only the check of an address written in the URL, so it must check the addresses it resolves itself. It also has to end each fetch at the `timeout_seconds` it is given. The element cannot tell such a client's refusal of an address from another failure, so it logs a name that resolves to an address that may not be fetched as a warning, where the default client's is logged at debug level. |
 | cache_size | 1000 | The most key directories held. |
 | cache_lifetime_seconds | 86400 | How long a fetched directory is used. Past that, the keys held answer while a fresh copy is fetched, for at most one further lifetime, so for two in all. |
 | negative_cache_lifetime_seconds | 300 | How long a failed fetch is remembered. |
@@ -122,9 +122,9 @@ underscores.
 | allow_inline_directory | False | Whether a key set carried in a `data:` URI is used. |
 | trust_forwarded_evidence | False | Whether the `query.` forms of the evidence are read. Turn it on only in a service that receives evidence forwarded by a caller's own pipeline and that no browser can reach, because the query string of a page's address becomes `query.` evidence too. |
 | max_response_bytes | 262144 | The most bytes read from a directory or agent card. |
-| concurrency | the number of processors | The most fetches run at once. A fetch that finds them all running waits for one to finish. At most four fetches for each one run at once wait, and no more than `cache_size`. A fetch past that is not sent, reads as Unverified with the reason DirectoryUnavailable, and is not remembered as a failure. |
+| concurrency | 64 | The most fetches run at once. A fetch that finds them all running waits for one to finish. At most four fetches for each one run at once wait, and no more than `cache_size`. A fetch past that is not sent, reads as Unverified with the reason DirectoryUnavailable, and is not remembered as a failure. Each fetch holds a thread and a connection while it runs, so a small site can set a lower number. |
 | clock | the system clock | What gives the time in seconds since the epoch. |
-| timer | a timer in real time | What a request waits by and what stops a fetch at its time limit. |
+| timer | a timer in real time | What a request waits by, what stops a fetch at its time limit, and what measures how long a directory or a failed fetch is kept. |
 
 A period that is negative or longer than a year is refused when the element
 is built. Every setting but the HTTP client, the clock and the timer can be
@@ -173,11 +173,11 @@ The element writes to the Python loggers under
 | --- | --- |
 | A key directory, a JWKS, or an agent card was asked for and could not be read | A warning once an hour for each address and kind of document, for the first 1,000 in the hour, then debug |
 | A request was signed with a shared secret, which the protocol forbids | A warning once an hour for each key id, for the first 1,000 in the hour, then debug |
-| An address was not asked for, because it may not be fetched or too many fetches wait | Debug |
+| An address was not asked for, because it may not be fetched, too many fetches wait, or no thread or timer could be started for the fetch | Debug |
 | A key set carried in a `data:` URI could not be read | Debug |
 | A request read Timeout | Debug |
 | Stopping a fetch at its time limit raised an `Exception`, such as where your own HTTP client raises in its abort | Error, with the trace |
-| Something around a fetch raised an `Exception`, such as where your own `clock` raises | Error, with the trace |
+| Something around a fetch raised an `Exception`, such as where your own `timer` raises | Error, with the trace |
 
 Each hour starts with the first warning in it. An address or a key id is cut
 to 200 characters, with `...` after them. A quote mark or a character that

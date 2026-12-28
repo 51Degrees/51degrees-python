@@ -460,6 +460,27 @@ def test_base_is_built_up_to_the_limit(over, built):
         assert len(text.encode("utf-8")) == MAX_SIGNATURE_BASE_BYTES
 
 
+def _params_line_of(length):
+    return "a" * (length - len('"@signature-params": '))
+
+
+@pytest.mark.parametrize("over,built", [(0, True), (1, False)])
+def test_the_parameters_alone_are_built_up_to_the_limit(over, built):
+    text, too_large = build_signature_base(
+        [], _params_line_of(MAX_SIGNATURE_BASE_BYTES + over),
+        lambda name, item: None)
+    assert (text is not None) is built
+    assert too_large is not built
+    if built:
+        assert len(text) == MAX_SIGNATURE_BASE_BYTES
+
+
+def test_a_first_component_not_resolved_decides_before_the_parameters():
+    assert build_signature_base(
+        [_item('"a"')], _params_line_of(MAX_SIGNATURE_BASE_BYTES + 1),
+        lambda name, item: None) == (None, False)
+
+
 @pytest.mark.parametrize("value", [
     "\u00e9", "\u00a0", "a\u2003", "\udce9",
     "\u00e9" * MAX_SIGNATURE_BASE_BYTES])

@@ -47,6 +47,12 @@ class Constants:
     RESPONSE_DATA_KEY = "cloud-response"
     OLD_DATA_KEY = "cloud"
 
+    # The name the raw JSON is read under within that data, as the
+    # specification gives it, and the name it was read under before, which
+    # is deprecated.
+    JSON_RESPONSE = "json-response"
+    OLD_JSON_RESPONSE = "cloud"
+
     # No Data in response message to be set in exception when cloud neither
     # return any data nor any error messages
     MESSAGE_NO_DATA_IN_RESPONSE = "No data in response from cloud service at {}"
@@ -144,6 +150,22 @@ class Constants:
     RESERVED_EVIDENCE_SUFFIXES = (
         RESOURCE_PARAMETER, LICENSE_PARAMETER, LICENCE_SPELLING,
         VALUES_PARAMETER)
+
+    # Evidence the request leaves out, in lower case, matched as the whole
+    # key or after a dot. The specification lists it. See is_sent in
+    # cloudrequestengine.py.
+    NEVER_SENT_EVIDENCE = ("header.cookie", "request-query", "request-path")
+
+    # Evidence the request leaves out unless a FlowElement in the pipeline
+    # accepts that exact key, matched in the same way. The service needs it
+    # to create a 51Did from a hashed email.
+    SENT_IF_ACCEPTED_EVIDENCE = ("id.email", "id.salt")
+
+    # The parameters the JavaScript Builder's specification lists as its
+    # accepted Evidence. Its filter also passes every other parameter, only
+    # so that it can send them back to the callback.
+    JAVASCRIPT_BUILDER_PARAMETERS = (
+        "query.fod-js-object-name", "query.fod-js-enable-cookies")
 
     # Evidence names, under any prefix, that make a request one made for a
     # single visitor, being the session id and the sequence of a page

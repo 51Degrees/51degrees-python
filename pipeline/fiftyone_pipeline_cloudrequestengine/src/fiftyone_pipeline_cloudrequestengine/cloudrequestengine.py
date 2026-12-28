@@ -37,6 +37,7 @@ from json import JSONDecodeError
 import requests
 from fiftyone_pipeline_core.basiclist_evidence_keyfilter import BasicListEvidenceKeyFilter
 from fiftyone_pipeline_core.evidence import HTTP_REQUEST_KEY
+from fiftyone_pipeline_core.javascriptbuilder import JavascriptBuilderElement
 from fiftyone_pipeline_core.keymask import mask_licence_keys_in_text
 from fiftyone_pipeline_engines.engine import Engine
 from fiftyone_pipeline_engines.aspectdata_dictionary import AspectDataDictionary
@@ -212,6 +213,80 @@ def is_answer_key(key):
             and prefix.lower() in Constants.ANSWER_PREFIXES
             and start.isascii()
             and start.lower() == Constants.ANSWER_NAME_START)
+
+
+def _is_named(key, names):
+
+    """!
+    Whether an evidence key in lower case is one of the names given, as the
+    whole key or after a dot.
+    """
+
+    return any(key == name or key.endswith(Constants.EVIDENCE_SEPERATOR + name)
+               for name in names)
+
+
+def is_accepted(key, pipeline):
+
+    """!
+    Whether a FlowElement of the pipeline accepts the key as evidence, the
+    Cloud Request Engine included. The JavaScript Builder is asked only
+    about the parameters its specification says it accepts, as usage sharing
+    asks it.
+
+    @type key: string
+    @param key: an evidence key
+    @type pipeline: Pipeline
+    @param pipeline: the pipeline processing the request
+    @rtype: bool
+    @return: True if an element accepts the key
+    """
+
+    for element in pipeline.flow_elements:
+        if isinstance(element, JavascriptBuilderElement):
+            if key.lower() in Constants.JAVASCRIPT_BUILDER_PARAMETERS:
+                return True
+        elif element.get_evidence_key_filter().filter_evidence_key(key):
+            return True
+    return False
+
+
+def is_sent(key, pipeline):
+
+    """!
+    Whether the request to the cloud service carries an evidence key, by the
+    rules the specification gives for the request, compared without regard to
+    letter case. They leave out the web request view, the keys in
+    Constants.NEVER_SENT_EVIDENCE, the keys in
+    Constants.SENT_IF_ACCEPTED_EVIDENCE that no element accepts, the cookies
+    whose names do not start 51D_, and the parameters whose names do not
+    start 51D_ and that no element accepts. Every other key is sent, whether
+    or not the service lists it. They are the rules usage sharing applies
+    whatever its configuration, apart from the keys sent where accepted. See
+    https://github.com/51Degrees/specifications/blob/3e83bc71b118402bc37299dd5de10366f23b1d05/pipeline-specification/pipeline-elements/cloud-request-engine.md#processing
+
+    @type key: string
+    @param key: an evidence key
+    @type pipeline: Pipeline
+    @param pipeline: the pipeline processing the request
+    @rtype: bool
+    @return: True if the request carries the key
+    """
+
+    key = str(key)
+    lower = key.lower()
+    if lower == HTTP_REQUEST_KEY or \
+            _is_named(lower, Constants.NEVER_SENT_EVIDENCE):
+        return False
+    if _is_named(lower, Constants.SENT_IF_ACCEPTED_EVIDENCE) and \
+            not is_accepted(key, pipeline):
+        return False
+    prefix, separator, _ = lower.partition(Constants.EVIDENCE_SEPERATOR)
+    if separator and prefix == Constants.EVIDENCE_COOKIE_PREFIX:
+        return is_answer_key(key)
+    if separator and prefix == Constants.EVIDENCE_QUERY_PREFIX:
+        return is_answer_key(key) or is_accepted(key, pipeline)
+    return True
 
 
 class CloudEvidenceKeyFilter(BasicListEvidenceKeyFilter):
@@ -1002,7 +1077,9 @@ class CloudRequestEngine(Engine):
         # A request that carries a sealed result redeems it through this
         # call, with the transaction kept for its page, and only with a
         # licence key. Otherwise the sealed result is not sent, and
-        # DerivedCloud gives Medium with the reason kept here. See
+        # DerivedCloud gives Medium with the reason kept here. Where no
+        # element accepts the sealed result the request does not carry it,
+        # so nothing redeems it and the transaction stays kept. See
         # https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#redeeming-through-the-json-call
         sealed = humanconfidence.sealed_result_of(flowdata.evidence)
         transaction = None
@@ -1010,12 +1087,17 @@ class CloudRequestEngine(Engine):
         left_out = {
             humanconfidence.evidence_name(humanconfidence.PAGE_EVIDENCE)}
         if sealed is not None:
-            # Taken whether or not it is used, so it is used once.
-            transaction = self.human_confidence_transactions._take(
-                humanconfidence.evidence_value(
-                    flowdata.evidence, humanconfidence.PAGE_EVIDENCE))
+            accepted = is_accepted(
+                humanconfidence.SEALED_RESULT_EVIDENCE, flowdata.pipeline)
+            if accepted:
+                # Taken whether or not it is used, so it is used once.
+                transaction = self.human_confidence_transactions._take(
+                    humanconfidence.evidence_value(
+                        flowdata.evidence, humanconfidence.PAGE_EVIDENCE))
             left_out |= humanconfidence.TRANSACTION_SUFFIXES
-            if self.license_key == "":
+            if not accepted:
+                not_sent = humanconfidence.NOT_REDEEMED_NOTHING_REDEEMS
+            elif self.license_key == "":
                 not_sent = humanconfidence.NOT_REDEEMED_NO_LICENSE_KEY
             elif transaction is None:
                 not_sent = humanconfidence.NOT_REDEEMED_NO_TRANSACTION
@@ -1029,8 +1111,8 @@ class CloudRequestEngine(Engine):
         elif any(humanconfidence.evidence_name(key)
                  == humanconfidence.SEALED_RESULT_NAME
                  and not humanconfidence.is_blank(value)
-                 for key, value in self.sendable_evidence(
-                     flowdata.evidence).items()):
+                 for source in self._evidence_sources(flowdata.evidence)
+                 for key, value in source.items()):
             # Only a query.humanconfidence that is not blank is the sealed
             # result. A value under a header, a cookie or any other key is
             # not sent, nor is a transaction or challenge from the request,
@@ -1072,7 +1154,9 @@ class CloudRequestEngine(Engine):
         if len(self.requested_properties) > 0:
             self.report_properties_not_covered(result)
 
-        data = AspectDataDictionary(self, {"cloud" : result})
+        data = AspectDataDictionary(self, {
+            Constants.JSON_RESPONSE: result,
+            Constants.OLD_JSON_RESPONSE: result})
         # Why the sealed result was not sent, or None. Read by DerivedCloud.
         # Never the sealed result itself.
         data._human_confidence_not_sent = not_sent
@@ -1140,8 +1224,8 @@ class CloudRequestEngine(Engine):
         JA4 and HTTP/2 settings, so a request carrying any of them is made
         for one visitor. The cache key is made from the evidence the engine
         accepts, being the keys the service lists and the page scripts'
-        answers, but the engine sends every evidence value, and the service
-        lists neither the session id nor the sequence. Two iterations of one
+        answers, but the engine sends evidence it does not accept, and the
+        service lists neither the session id nor the sequence. Two iterations of one
         page that differ only in those would share a key, and the later one
         would be answered from the cache and never reach the service. So a
         request carrying any of Constants.UNCACHED_EVIDENCE_NAMES, under any
@@ -1155,8 +1239,7 @@ class CloudRequestEngine(Engine):
         @return: True if the request bypasses the cache
         """
 
-        unaccepted = getattr(evidence, "get_unaccepted", dict)()
-        for source in (unaccepted, evidence.get_all()):
+        for source in CloudRequestEngine._evidence_sources(evidence):
             for key in source:
                 name = str(key).partition(Constants.EVIDENCE_SEPERATOR)
                 name = (name[2] if name[1] else name[0]).lower()
@@ -1276,11 +1359,11 @@ class CloudRequestEngine(Engine):
         an earlier one, and a replacement by a key other than a query key
         is logged as a warning.
 
-        The engine sends every evidence value in the flow data, including
-        the values no element in the pipeline accepts, because what the
-        cloud service uses changes over time and knowing about the other
-        evidence is important to continued optimization. The reserved names
-        and the web request view are left out.
+        The engine sends the evidence in the flow data that is_sent lets
+        through, including values no element in the pipeline accepts, because
+        what the cloud service uses changes over time and knowing about the
+        other evidence is important to continued optimization. The reserved
+        names are left out.
 
         @param: flowData: FlowData
         @param left_out: names, in lower case, whose evidence is left out
@@ -1305,25 +1388,36 @@ class CloudRequestEngine(Engine):
         self.add_query_data(queryData, evidence, self.get_selected_evidence(evidence, Constants.EVIDENCE_QUERY_PREFIX))
         return queryData
 
+    @staticmethod
+    def _evidence_sources(evidence):
+
+        """!
+        The evidence Evidence.filter() set aside, then the evidence an
+        element accepted, each as a dictionary.
+        """
+
+        # An older fiftyone_pipeline_core sets nothing aside.
+        return (getattr(evidence, "get_unaccepted", dict)(),
+                evidence.get_all())
+
     def sendable_evidence(self, evidence):
 
         """!
-        The evidence the engine sends, being every value in the flow data,
-        whether an element accepted it or not, apart from the web request
-        view. The reserved names are left out by add_query_data, which
-        warns as it does so. An accepted value wins over a set aside one of
-        the same key.
+        The evidence the engine sends, being every value in the flow data
+        that is_sent lets through, whether an element accepted it or not.
+        The reserved names are left out by add_query_data, which warns as it
+        does so. An accepted value wins over a set aside one of the same
+        key.
 
         @param evidence: The flow data's Evidence
         @return: The evidence keys and values to send
         """
 
         sendable = {}
-        # An older fiftyone_pipeline_core sets nothing aside.
-        unaccepted = getattr(evidence, "get_unaccepted", dict)()
-        for source in (unaccepted, evidence.get_all()):
+        pipeline = evidence.flowdata.pipeline
+        for source in self._evidence_sources(evidence):
             for key, value in source.items():
-                if str(key).lower() != HTTP_REQUEST_KEY:
+                if is_sent(key, pipeline):
                     sendable[key] = value
         return sendable
 

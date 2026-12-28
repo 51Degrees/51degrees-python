@@ -131,7 +131,8 @@ class StubCloud:
 
         if path == "evidencekeys":
             return StubResponse([
-                "header.user-agent", "header.sec-ch-ua", "query.client-ip"])
+                "header.user-agent", "header.sec-ch-ua", "query.client-ip",
+                "query.humanconfidence"])
 
         if path.split("?")[0] == RESOURCE_KEY + ".json":
             # A JSON call that carries a sealed result is answered with

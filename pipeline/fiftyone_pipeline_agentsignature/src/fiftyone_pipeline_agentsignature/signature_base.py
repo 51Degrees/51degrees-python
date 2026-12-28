@@ -108,6 +108,9 @@ def build_signature_base(components, signature_params, resolve):
         if length > MAX_SIGNATURE_BASE_BYTES:
             return None, True
         lines.append(identifier + ": " + value + "\n")
+    # With no component, the '@signature-params' line is the whole base.
+    if length > MAX_SIGNATURE_BASE_BYTES:
+        return None, True
     lines.append(SIGNATURE_PARAMS_PREFIX + signature_params)
     return "".join(lines), False
 

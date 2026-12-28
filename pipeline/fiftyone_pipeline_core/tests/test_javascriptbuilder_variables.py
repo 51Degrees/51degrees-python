@@ -29,6 +29,7 @@ from parameterized import parameterized
 from fiftyone_pipeline_core import javascriptbuilder
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 
+from .classes.acceptseverykeyelement import AcceptsEveryKeyElement
 from .classes.memorylogger import MemoryLogger
 
 
@@ -78,8 +79,10 @@ class _Captured:
 def _render_variables(evidence, settings=None):
     js_settings = {"minify": False, "endpoint": "/json"}
     js_settings.update(settings or {})
+    # The parameters carry only the query values an element accepts.
     pipeline = PipelineBuilder(
-        {"javascript_builder_settings": js_settings}).build()
+        {"javascript_builder_settings": js_settings}) \
+        .add(AcceptsEveryKeyElement()).build()
     flowdata = pipeline.create_flowdata()
     for key, value in evidence.items():
         flowdata.evidence.add(key, value)
