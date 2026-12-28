@@ -563,7 +563,8 @@ redeemed.human_confidence         # HumanConfidenceValue on SUCCESS for
                                   #   ABSENT. None otherwise
 redeemed.human_confidence_raw     # the humanConfidence word as sent,
                                   #   or None
-redeemed.human_confidence_null_reason  # the cloud's reason, or None
+redeemed.human_confidence_null_reason  # the cloud's reason, with what the
+                                  #   call sent hidden, or None
 redeemed.context                  # ContextResult: VERIFIED, MISMATCH,
                                   #   NO_CONTEXT, MISCONFIGURED or
                                   #   INVALID_DATE on SUCCESS, and the
@@ -590,7 +591,9 @@ redeemed.status_code              # 200, or 503 for UNCONFIRMED, which may
                                   #   be retried. A 503 is UNCONFIRMED
                                   #   whatever its body says, and
                                   #   nothing else is read from it
-redeemed.raw                      # the body as received
+redeemed.raw                      # the body as received, with the License
+                                  #   Key hidden, and with what the call
+                                  #   sent hidden in the null reason
 redeemed.to_dict()                # the cloud's own response shape, for
                                   #   relaying to a page, without the
                                   #   status or the Value
@@ -630,7 +633,13 @@ with HTTP 400, a host
 that does not offer the creator context raises `DidNotSupportedError`
 (HTTP 404), and any other status raises `DidClientError` carrying
 `status_code` and `body`. A transport failure raises the `OSError` the
-transport raised, which is `urllib.error.URLError` by default. No call
+transport raised, which is `urllib.error.URLError` by default. The client
+writes `(hidden)` for the License Key, the sealed result, and the transaction
+in its message, its notes, the members of an exception group, and the message
+of an exception in its arguments, where Python lets them be changed. It changes
+nothing else in it. The same goes for any `Exception` your transport raises.
+One that isn't an `Exception`, such as a cancelled call, is raised as it came.
+No call
 follows a redirect, whatever it carries: a 301, 302, 303, 307 or 308
 raises `DidClientError` naming the endpoint and the status code, with no
 key, sealed result or transaction in it. Each of these is raised when the
@@ -664,8 +673,9 @@ JSON object or holds no `status` is `UNREADABLE`. So is a `success` whose
 `humanConfidence` isn't High, Medium or Low, or whose
 `humanConfidenceSource` isn't Passive or Active. Any other status, and a
 request that doesn't complete, raises as `DidClient.redeem` does. No call
-follows a redirect, and no error holds the sealed result, the License Key
-or the transaction.
+follows a redirect. The client writes `(hidden)` for the sealed result, the
+License Key, and the transaction in its errors, and in an `Exception` your own
+transport raises, in the same way as `DidClient`.
 
 ## Examples
 

@@ -34,7 +34,7 @@ import os
 import threading
 import time
 
-from .log import LOG_GUARD
+from .log import LOG_GUARD, trace_of
 
 LOGGER = logging.getLogger(__name__)
 
@@ -176,9 +176,10 @@ class SystemTimer:
     def _run_one(handle):
         try:
             handle.run()
-        except Exception:  # noqa: B902
+        except Exception as exception:  # noqa: B902
             with LOG_GUARD:
-                LOGGER.exception("A timed callback failed.")
+                LOGGER.error("A timed callback failed.\n%s",
+                             trace_of(exception))
 
 
 SYSTEM_TIMER = SystemTimer()

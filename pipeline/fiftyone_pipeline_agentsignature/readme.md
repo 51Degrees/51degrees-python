@@ -168,8 +168,8 @@ The element writes to the Python loggers under
 | An address was not asked for, because it may not be fetched, too many fetches wait, or no thread or timer could be started for the fetch | Debug |
 | A key set carried in a `data:` URI could not be read | Debug |
 | A request read Timeout | Debug |
-| Stopping a fetch at its time limit raised an `Exception`, such as where your own HTTP client raises in its abort | Error, with the trace |
-| Something around a fetch raised an `Exception`, such as where your own `timer` raises | Error, with the trace |
+| Stopping a fetch at its time limit raised an `Exception`, such as where your own HTTP client raises in its abort | Error, with where it was raised and its type |
+| Something around a fetch raised an `Exception`, such as where your own `timer` raises | Error, with where it was raised and its type |
 
 Each hour starts with the first warning in it. An address or a key id is cut
 to 200 characters, with `...` after them. A quote mark or a character that
@@ -178,6 +178,13 @@ Detection comes after the element, the warning about it goes to the
 pipeline's logger. `AgentSignatureEvaluator` writes the lines about requests
 and fetches to the logger given as `logger`, where there is one, but for the
 two at the error level, which always go to the package's own loggers.
+
+In a pipeline, an address or a key id is first given to the `error_log_text`
+method of each element, as the text of an error is, so a Cloud Request Engine
+leaves out the License Key, the sealed result, and the transaction before the
+text is cut. Where the address that failed is one an agent card names, the line
+gives the card's address and says so. Where the media type is wrong, or the
+fetch raised an exception, it says that and gives the exception's type.
 
 An `Exception` that a logger or one of its handlers raises is dropped, so a
 line that cannot be written changes no request's answer. Anything else it

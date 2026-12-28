@@ -117,6 +117,14 @@ class Constants:
         "Cloud service at '{}' returned status code '{}', a redirect, "
         "which is not followed.")
 
+    # A transaction store that takes for itself and can't be read.
+    MESSAGE_STORE_WITH_NO_READ = (
+        "The store in human_confidence_transactions has a _take method of its "
+        "own and no _read method of its own. Give it a _read method that "
+        "takes the page's id and gives its transaction without using it up, "
+        "or one that calls the package's where _take does, for the "
+        "transaction to be left out of a text before it is taken.")
+
     # The HTTP statuses from which the cloud service refused a request
     # (400 to 499) and failed to answer it (500 and above). A refusal of a
     # discovery request fails the build, as no retry can change it.

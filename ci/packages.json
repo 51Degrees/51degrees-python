@@ -28,7 +28,7 @@
     "Product": "pipeline",
     "Path": "pipeline/fiftyone_pipeline_cloudrequestengine",
     "Ignore": ["**/tox.ini"],
-    "DependsOn": ["fiftyone_pipeline_engines"],
+    "DependsOn": ["fiftyone_pipeline_core", "fiftyone_pipeline_engines"],
     "Publish": true
   },
   {

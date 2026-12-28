@@ -76,6 +76,7 @@ from ._owid import Version
 # The layout is read through the private module rather than imported by
 # name, so that this module's namespace offers none of it.
 from . import _layout
+from ._hidden_text import HiddenValues, license_keys as _license_keys
 from .fod_id import (
     DATE_EPOCH,
     FodId,
@@ -477,50 +478,25 @@ def _try_parse_json(text: str) -> Any:
         return None
 
 
-#: What a value the client never shows reads as in an error.
-_HIDDEN = "(hidden)"
+def _hide_in_answer(body: str, license_keys: Tuple[str, ...],
+                    hidden: HiddenValues) -> str:
+    """The answer to a redemption with the License Keys left out of it, and
+    each of ``hidden`` left out of its ``humanConfidenceNullReason``."""
+    return hidden.hide_in_null_reasons(
+        HiddenValues(license_keys).hide_in_json(body),
+        "humanconfidencenullreason")
 
 
-def _hidden(text: str, values: Tuple[Optional[str], ...]) -> str:
-    """The text with each of the values left out whole, as the Cloud
-    Request Engine does for its own messages. Used for every message and
-    body the client puts into an error, so no licence key, sealed result or
-    transaction reaches one, as the specification asks:
-    https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
-
-    The longest value goes first, so a short one that is part of a longer
-    one can't break it up before it's found. A JSON body can hold a value
-    escaped, so a body that changes once decoded is written again from the
-    decoded form. A value is also found in its URL encoded forms."""
-    hidden = sorted({value for value in values if value}, key=len,
-                    reverse=True)
-    if not hidden:
-        return text
-    parsed = _try_parse_json(text)
-    if isinstance(parsed, (dict, list, str)):
-        cleaned = _hidden_in(parsed, hidden)
-        if cleaned != parsed:
-            text = json.dumps(cleaned, ensure_ascii=False)
-    for value in hidden:
-        for form in (value, urllib.parse.quote(value, safe=""),
-                     urllib.parse.quote_plus(value)):
-            text = text.replace(form, _HIDDEN)
-    return text
-
-
-def _hidden_in(parsed: Any, hidden: List[str]) -> Any:
-    """Decoded JSON with each value left out of every string in it, names
-    included."""
-    if isinstance(parsed, str):
-        for value in hidden:
-            parsed = parsed.replace(value, _HIDDEN)
-        return parsed
-    if isinstance(parsed, list):
-        return [_hidden_in(item, hidden) for item in parsed]
-    if isinstance(parsed, dict):
-        return {_hidden_in(name, hidden): _hidden_in(item, hidden)
-                for name, item in parsed.items()}
-    return parsed
+def _form_body(form: List[Tuple[str, str]], hidden: HiddenValues) -> bytes:
+    """The body of a form request. A value that can't be encoded raises an
+    error, and each of ``hidden`` is left out of that error."""
+    try:
+        return urllib.parse.urlencode(form).encode("ascii")
+    except UnicodeEncodeError as error:
+        failure = UnicodeEncodeError(
+            error.encoding, hidden.hide(error.object), error.start, error.end,
+            error.reason)
+    raise failure
 
 
 class RedeemResult:
@@ -533,7 +509,9 @@ class RedeemResult:
         read a response, as it applies what the HTTP status means."""
         #: The HTTP status the cloud answered with, 200 or 503.
         self.status_code = status_code
-        #: The response body exactly as received.
+        #: The response body as received, with ``(hidden)`` for the License
+        #: Key, and for the sealed result and the transaction in its
+        #: ``humanConfidenceNullReason``.
         self.raw = raw
         context = parsed.get("context")
         context = context if isinstance(context, str) else ""
@@ -997,8 +975,8 @@ class DidClient:
             headers[_LICENCE_HEADER] = self._license_key
         status, body = await self._send(urllib.request.Request(
             url, headers=headers, method="GET"))
-        parsed = _try_parse_json(body)
-        hidden = (self._license_key,)
+        hidden = HiddenValues(_license_keys(self._license_key))
+        parsed = _try_parse_json(hidden.hide_in_json(body))
         # Only a 200 can verify, and only a 200 carries the Human
         # Confidence fields. A 400 is invalid whatever its body says.
         # Every other status is an error, whatever its body says.
@@ -1009,12 +987,14 @@ class DidClient:
                 return CloudVerification(valid, value, reason, word)
             if status == 400 and isinstance(valid, bool):
                 return CloudVerification(False)
-            errors = parsed.get("errors")
+            answered = _try_parse_json(body)
+            errors = (answered if isinstance(answered, dict)
+                      else parsed).get("errors")
             if status == 400 and isinstance(errors, list):
                 raise DidArgumentError(
-                    _hidden(" ".join(str(e) for e in errors), hidden),
-                    status, _hidden(body, hidden))
-        body = _hidden(body, hidden)
+                    hidden.hide(" ".join(str(e) for e in errors)),
+                    status, hidden.hide(body))
+        body = hidden.hide(body)
         raise DidClientError(
             "Verify answered HTTP {0}: {1}".format(status, body), status,
             body)
@@ -1112,29 +1092,35 @@ class DidClient:
         if self._license_key is not None:
             form.append(("license", self._license_key))
         url = self._endpoint + "id/redeem"
+        license_keys = _license_keys(self._license_key)
+        hidden = HiddenValues(license_keys, (sealed_text, transaction_text))
         status, body = await self._send(urllib.request.Request(
             url,
-            data=urllib.parse.urlencode(form).encode("ascii"),
+            data=_form_body(form, hidden),
             headers={
                 "User-Agent": USER_AGENT,
                 "Content-Type": "application/x-www-form-urlencoded",
             },
-            method="POST"))
+            method="POST"), (sealed_text, transaction_text))
         if status in (200, 503):
-            return RedeemResult.from_response(status, body)
+            return RedeemResult.from_response(
+                status, _hide_in_answer(body, license_keys, hidden))
         raise _redeem_error(
-            status, body, url,
-            (self._license_key, sealed_text, transaction_text),
-            "the creator context")
+            status, body, url, hidden, "the creator context")
 
     # ----- Internals -----
 
-    async def _send(self, request: urllib.request.Request) \
+    async def _send(self, request: urllib.request.Request,
+                    hidden: Tuple[Optional[str], ...] = ()) \
             -> Tuple[int, str]:
-        """Sends the request as :func:`_send` does, with the resource key
-        and licence key left out of any error."""
-        return await _send(self._transport, self._timeout, request,
-                           (self._resource_key, self._license_key))
+        """Sends the request as :func:`_send` does, with the License Key and
+        each of ``hidden`` left out of any error, and the resource key, which
+        is public, out of a redirect's error only."""
+        license_keys = _license_keys(self._license_key)
+        return await _send(
+            self._transport, self._timeout, request,
+            HiddenValues(license_keys, hidden),
+            HiddenValues(license_keys, (self._resource_key,) + hidden))
 
     def _loop_lock(self) -> asyncio.Lock:
         """The lock guarding the key cache, for the running event loop.
@@ -1280,7 +1266,7 @@ class DidClient:
 
 
 def _redeem_error(status: int, body: str, url: str,
-                  hidden: Tuple[Optional[str], ...],
+                  hidden: HiddenValues,
                   offering: str) -> DidClientError:
     """The error for a redeem answer whose status is neither 200 nor 503,
     with each of ``hidden`` left out of its message and body. A 400 is an
@@ -1288,16 +1274,16 @@ def _redeem_error(status: int, body: str, url: str,
     remote server at the URL does not offer ``offering``, and any other
     status is named with the body. Shared by every redeem call."""
     parsed = _try_parse_json(body)
-    body = _hidden(body, hidden)
+    body = hidden.hide(body)
     if status == 400:
         errors = parsed.get("errors") if isinstance(parsed, dict) \
             else None
-        message = _hidden(" ".join(str(e) for e in errors), hidden) \
+        message = hidden.hide(" ".join(str(e) for e in errors)) \
             if isinstance(errors, list) else body
         return DidArgumentError(message, status, body)
     if status == 404:
         return DidNotSupportedError(
-            "The remote server at " + url + " does not offer " + offering
+            "The remote server at " + hidden.hide(url) + " does not offer " + offering
             + ": " + body, status, body)
     return DidClientError(
         "Redeem answered HTTP {0}: {1}".format(status, body), status, body)
@@ -1308,16 +1294,18 @@ _REDIRECT_STATUS_CODES = frozenset((301, 302, 303, 307, 308))
 
 
 async def _send(transport: Optional[Any], timeout: float,
-                request: urllib.request.Request,
-                hidden: Tuple[Optional[str], ...]) -> Tuple[int, str]:
+                request: urllib.request.Request, hidden: HiddenValues,
+                hidden_in_redirect: Optional[HiddenValues] = None) \
+        -> Tuple[int, str]:
     """Sends the request through the transport and answers the status and
     the body as text, whatever the status. A non-2xx answer is an answer,
     not an exception, so each caller can read what the cloud said. Only a
-    failure to reach the cloud raises, as the :class:`OSError` the
-    transport raised, and a redirect, which is never followed, whatever
-    credential the call carries. A redirect raises
+    failure to reach the cloud raises, as the exception the transport raised,
+    with each of ``hidden`` left out of its message, and a redirect, which is
+    never followed. A redirect raises
     :class:`DidClientError` naming the endpoint and the status code, with
-    each of ``hidden`` left out. See
+    each of ``hidden_in_redirect``, or of ``hidden`` where it isn't given,
+    left out. See
     https://github.com/51Degrees/specifications/blob/main/did-specification/package-surface.md#calls-to-the-remote-server
 
     The default transport and an opener both block, so they run on a
@@ -1325,31 +1313,34 @@ async def _send(transport: Optional[Any], timeout: float,
     stays free while the cloud answers. An injected callable must be an
     async one, and a plain callable is refused by name rather than left to
     fail on the await, so the mistake reads as what it is."""
-    if transport is None:
-        status, body = await asyncio.to_thread(
-            _urlopen,
-            lambda: _NO_REDIRECT_OPENER.open(request, timeout=timeout))
-    elif hasattr(transport, "open"):
-        status, body = await asyncio.to_thread(
-            _urlopen,
-            lambda: transport.open(request, timeout=timeout))
-    else:
-        answer = transport(request)
-        if not inspect.isawaitable(answer):
-            raise TypeError(
-                "transport must be an async callable answering "
-                "(status, body), or an object with an open method")
-        status, body = await answer
-    status = int(status)
+    try:
+        if transport is None or hasattr(transport, "open"):
+            opener = _NO_REDIRECT_OPENER if transport is None else transport
+            status, body = await asyncio.to_thread(
+                _urlopen, lambda: opener.open(request, timeout=timeout))
+        else:
+            answer = transport(request)
+            if not inspect.isawaitable(answer):
+                raise TypeError(
+                    "transport must be an async callable answering "
+                    "(status, body), or an object with an open method")
+            status, body = await answer
+        status = int(status)
+        if isinstance(body, bytes):
+            body = body.decode("utf-8", errors="replace")
+    except Exception as error:
+        # A cancelled call or an interrupt is no failure of the request, so a
+        # BaseException that isn't an Exception goes on as it came.
+        hidden.hide_in_error(error)
+        raise
     if status in _REDIRECT_STATUS_CODES:
         # The body and the Location header are left out, as either can
         # repeat what the call sent.
-        endpoint = _hidden(request.full_url.split("?", 1)[0], hidden)
+        endpoint = (hidden_in_redirect or hidden).hide(
+            request.full_url.split("?", 1)[0])
         raise DidClientError(
             "The remote server at {0} answered HTTP {1}, a redirect, "
             "which is not followed.".format(endpoint, status), status)
-    if isinstance(body, bytes):
-        body = body.decode("utf-8", errors="replace")
     return status, body
 
 
