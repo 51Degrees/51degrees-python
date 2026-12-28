@@ -180,7 +180,8 @@ class DeviceDetectionOnPremise(Engine):
         # watcher needs none.
         auto_update = bool(auto_update)
         update_on_start = bool(update_on_start)
-        if data_update_url == DISTRIBUTOR_URL and not licence_keys:
+        no_key = data_update_url == DISTRIBUTOR_URL and not licence_keys
+        if no_key:
             need_key = [name for name, on in (
                 ("auto_update", auto_update),
                 ("update_on_start", update_on_start)) if on]
@@ -304,7 +305,11 @@ class DeviceDetectionOnPremise(Engine):
 
         # The data file is kept whatever the update settings are, because
         # an application that asks for every update itself hands this data
-        # file to the data update service with no automatic update on.
+        # file to the data update service with no automatic update on. The
+        # Distributor serves nothing without a license key, so its URL then
+        # counts as none and such an update checks the file in place.
+        if no_key:
+            data_update_url = None
         update_url_params = {
             "base_url": data_update_url
         }

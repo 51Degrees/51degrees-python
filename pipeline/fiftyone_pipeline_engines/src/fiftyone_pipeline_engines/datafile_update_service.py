@@ -191,7 +191,13 @@ class DataFileUpdateService():
     def update_data_file(self, data_file):
 
         """!
-        Check for new data now, download it and refresh the engine with it.
+        Check for new data now, and refresh the engine with it. Where the
+        data file gives an update URL, the new data is downloaded from it,
+        whether or not automatic updates are on, and the file in place isn't
+        looked at. Where it gives none, the file in place is checked, and
+        loaded when it was published later than the data in use. That holds
+        whether or not the file system watcher is on. The Distributor's own
+        URL with no license key counts as none.
         How the check ended is reported to the update complete callbacks,
         and a failure is then raised to the caller rather than logged.
         @type data_file: DataFile
@@ -234,7 +240,7 @@ class DataFileUpdateService():
 
     def _check_and_report(self, data_file, to_caller):
         try:
-            status = self._update_data_file(data_file)
+            status = self._update_data_file(data_file, to_caller)
         except DataUpdateException as e:
             if not to_caller:
                 self._log_failed_check(data_file, e)
@@ -262,18 +268,23 @@ class DataFileUpdateService():
                 data_file,
                 run_after_error=status != UpdateStatus.AUTO_UPDATE_SUCCESS)
 
-    def _update_data_file(self, data_file):
+    def _update_data_file(self, data_file, to_caller):
         # Download new data and refresh the engine with it, returning
         # AUTO_UPDATE_SUCCESS, or AUTO_UPDATE_NOT_NEEDED when there was no
-        # new data. A failure raises a DataUpdateException with the message
-        # and status of its row of the errors table. Nothing is reported, as
-        # _check_and_report reports how the check ended.
+        # new data. A check run for a caller looks at the file in place
+        # when there is no URL to download from. A failure raises a
+        # DataUpdateException with the message and status of its row of the
+        # errors table. Nothing is reported, as _check_and_report reports
+        # how the check ended.
 
         self._log("info", "Checking for update")
 
         # Get the update url
 
         url = data_file.get_update_url()
+        if to_caller and not url:
+            return self._check_file_in_place(data_file)
+
         # The URL carries the licence key, so only a masked copy is logged.
         shown_url = mask_licence_keys_in_text(url)
         engine = self._engine_type(data_file)
@@ -436,6 +447,32 @@ class DataFileUpdateService():
 
         self._refresh(data_file)
         return UpdateStatus.AUTO_UPDATE_SUCCESS
+
+    def _check_file_in_place(self, data_file):
+        # Refresh the engine from the file at the data file's path when it
+        # is newer than the data in use, returning the status as
+        # _update_data_file does. Data held in memory has no file.
+        path = getattr(data_file, "path", None)
+        if not path:
+            return UpdateStatus.AUTO_UPDATE_NOT_NEEDED
+        changed_time = self._try_to_apply(
+            data_file, lambda: self._changed_time_once_open(path))
+        if not self._is_newer(data_file, path):
+            status = UpdateStatus.AUTO_UPDATE_NOT_NEEDED
+        else:
+            self._refresh_from_file(data_file)
+            status = UpdateStatus.AUTO_UPDATE_SUCCESS
+        # This file has been looked at, so the file system watcher takes its
+        # time as seen rather than as a change to report again.
+        data_file.last_changed_time = changed_time
+        return status
+
+    @staticmethod
+    def _changed_time_once_open(path):
+        # The time the file was last changed, read with the file open. A
+        # file that can't be opened raises the error from the system.
+        with open(path, "rb") as file:
+            return os.fstat(file.fileno()).st_mtime
 
     def _request(self, url, headers, shown_url, engine):
         # One request to the data update service. A request that failed, or
@@ -738,11 +775,18 @@ class DataFileUpdateService():
             in_use = None
         if in_use is not None:
             return in_use
-        local = getattr(data_file, "path", None)
-        if not local or local == path or not os.path.isfile(local):
+        if getattr(data_file, "path", None) == path:
+            return None
+        return self._published_day_in_place(data_file, read)
+
+    def _published_day_in_place(self, data_file, read):
+        # The day the file at the data file's path was published, or None
+        # when there is no file there or its header cannot be read.
+        path = getattr(data_file, "path", None)
+        if read is None or not path or not os.path.isfile(path):
             return None
         try:
-            return self._published_day(read(local))
+            return self._published_day(read(path))
         except Exception:
             return None
 
@@ -786,12 +830,41 @@ class DataFileUpdateService():
         self._log(
             "info",
             "Attempting to refresh Engine '" + engine + "' with new data")
+        self._try_to_apply(data_file, data_file.refresh)
+
+    def _refresh_from_file(self, data_file):
+        # Refresh the engine from the file at the data file's path. A data
+        # file whose downloads are kept in memory refreshes its engine from
+        # the data it holds, so the file is read into it first, and it has
+        # its own data back when the refresh fails.
+        if getattr(data_file, "download", True):
+            self._refresh(data_file)
+            return
+        previous = getattr(data_file, "data", None)
+        data_file.data = self._try_to_apply(
+            data_file, lambda: self._read_file(data_file.path))
+        try:
+            self._refresh(data_file)
+        except DataUpdateException:
+            data_file.data = previous
+            raise
+
+    @staticmethod
+    def _read_file(path):
+        with open(path, "rb") as file:
+            return file.read()
+
+    def _try_to_apply(self, data_file, action):
+        # Run one step of applying a data file, trying again after a pause
+        # while the tries last, and give what it returns. A failure of the
+        # last try raises a DataUpdateException with the errors table's
+        # message for a refresh from the data file.
+        engine = self._engine_type(data_file)
         tries = 0
         while True:
             tries += 1
             try:
-                data_file.refresh()
-                return
+                return action()
             except Exception as e:
                 if tries >= self.REFRESH_TRIES:
                     raise DataUpdateException(
@@ -942,21 +1015,18 @@ class DataFileUpdateService():
         return formatdate(calendar.timegm(fields), usegmt=True)
 
     def _if_modified_since(self, data_file):
-        # The publication date of the data file, or the time the file was
-        # last modified when it has no publication date. None when neither
-        # is known.
+        # The date the data in use was published. Before the engine has
+        # loaded data, as at the update on start-up, it is the date in the
+        # header of the file in place. None when no such date is known, and
+        # the request then has no If-Modified-Since header.
         try:
             published = data_file.get_date_published()
         except Exception:
             published = None
         if published is None:
-            path = getattr(data_file, "path", None)
-            try:
-                published = datetime.datetime.fromtimestamp(
-                    os.path.getmtime(path), datetime.timezone.utc)
-            except (OSError, TypeError):
-                return None
-        return self._http_date(published)
+            published = self._published_day_in_place(
+                data_file, self._published_date_reader(data_file))
+        return None if published is None else self._http_date(published)
 
     @staticmethod
     def _seconds_until_update_expected(data_file):
@@ -1152,7 +1222,7 @@ class DataFileUpdateService():
                         # could not be opened is not logged.
                         status = UpdateStatus.AUTO_UPDATE_TIMEOUT
                     elif self._is_newer(data_file, data_file.path):
-                        self._refresh(data_file)
+                        self._refresh_from_file(data_file)
                         status = UpdateStatus.AUTO_UPDATE_SUCCESS
                     else:
                         status = UpdateStatus.AUTO_UPDATE_NOT_NEEDED

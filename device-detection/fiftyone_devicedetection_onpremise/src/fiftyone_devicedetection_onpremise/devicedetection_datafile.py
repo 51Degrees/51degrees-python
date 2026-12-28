@@ -52,11 +52,12 @@ class DeviceDetectionDataFile(DataFile):
         Generate a url for the data file update service to call
         These parameters are passed in to the constructor of the
         Device Detection On Premise engine
-        @returns string : URL
+        @returns string : URL, or None when there is none to download from
         """
 
-        if not self._data_update_use_url_formatter:
-            return self.update_url_params["base_url"]
+        base_url = self.update_url_params.get("base_url")
+        if not base_url or not self._data_update_use_url_formatter:
+            return base_url or None
 
         # A product is named only when one is configured, and then every
         # request carries it. With none configured the URL has no Product
@@ -71,7 +72,7 @@ class DeviceDetectionDataFile(DataFile):
         # Remove keys with None values
         query_params = {k: v for k, v in query_params.items() if v is not None}
 
-        return self.update_url_params["base_url"] + '?' + urlencode(query_params)
+        return base_url + '?' + urlencode(query_params)
 
     def swig_date_to_date(self, swig_date):
 
@@ -87,14 +88,14 @@ class DeviceDetectionDataFile(DataFile):
     def get_date_published(self):
 
         """!
-        Get the date the datafile was published
-        @returns date
+        Get the date the data in use was published
+        @returns date, or None when the engine has loaded no data
         """
 
-        if self.flow_element.engine:
-            return self.swig_date_to_date(self.flow_element.engine.getPublishedTime())
-        else:
-            return datetime.datetime.now()
+        engine = getattr(self.flow_element, "engine", None)
+        if engine is None:
+            return None
+        return self.swig_date_to_date(engine.getPublishedTime())
 
     def get_next_update(self):
 

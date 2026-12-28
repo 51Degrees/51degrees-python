@@ -77,10 +77,7 @@ class DataFile():
 
         self.flow_element = flow_element
         self.identifier = identifier
-        if update_url_params is None:
-            update_url_params = {}
-        else:
-            self.update_url_params = update_url_params
+        self.update_url_params = update_url_params
         self.temp_directory = temp_directory
         self.create_temp_copy = create_temp_copy
         self.auto_update = auto_update
@@ -112,10 +109,14 @@ class DataFile():
 
     def get_date_published(self):
         """!
-        Function called to get the date the datafile was published
-        @returns date: Date the datafile was published
+        Function called to get the date the data in use was published
+        @returns date: Date the data was published, or None when no data is
+        loaded or its date isn't known, which is the default. The data file
+        update service then uses the date in the header of the file in
+        place, where the FlowElement has a get_date_published_from_file
+        method
         """
-        return datetime.date.today()
+        return None
 
     def get_next_update(self):
         """!
@@ -152,11 +153,15 @@ class DataFile():
     def get_update_url(self):
         """!
         Internal function that constructs the url for the datafile update service to use from the result of get_url_formatter
+        @returns string: URL, or None when there is none to download from
         """
         return self.get_url_formatter()
     
     def get_url_formatter(self):
         """!
         Function that constructs the url for the datafile update service to use
+        @returns string: URL, or None when there is none to download from
         """
+        if not self.update_url_params:
+            return None
         return self.update_url_params.url
