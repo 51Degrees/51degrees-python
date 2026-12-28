@@ -168,6 +168,28 @@ class CloudEngine(Engine):
                 pass
         return True
 
+    def _set_failed_request_data(self, flowdata):
+
+        """!
+        Where the request to the cloud service failed, give data with no
+        values, each property of which says so. An engine with a
+        process_internal of its own calls this first.
+
+        @type flowdata: FlowData
+        @param flowdata: the FlowData being processed
+        @rtype: bool
+        @return: whether the request failed, so there is nothing to process
+        """
+
+        if not self._cloud_request_failed(flowdata):
+            return False
+        self._log("info", "The engine with key " + self.datakey + " did "
+                  "not process, because the cloud request failed.")
+        data = CloudData(self, {})
+        data.missing_property_service = CloudRequestFailedService()
+        flowdata.set_element_data(data)
+        return True
+
     def on_registration(self, pipeline):
  
         """!
@@ -352,12 +374,7 @@ class CloudEngine(Engine):
 
         """
 
-        if self._cloud_request_failed(flowdata):
-            self._log("info", "The engine with key " + self.datakey + " did "
-                      "not process, because the cloud request failed.")
-            data = CloudData(self, {})
-            data.missing_property_service = CloudRequestFailedService()
-            flowdata.set_element_data(data)
+        if self._set_failed_request_data(flowdata):
             return
 
         # The CloudRequestEngine has processed first, so its discovery may

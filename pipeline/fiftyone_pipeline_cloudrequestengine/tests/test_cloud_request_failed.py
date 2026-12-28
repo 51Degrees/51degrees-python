@@ -53,13 +53,16 @@ REASON = (
 
 
 class StandIn(object):
-    """Answers each request with the status and text given."""
+    """Answers each request with the status and text given, or refuses the
+    connection where the status is None."""
 
     def __init__(self, status, text):
         self.status = status
         self.text = text
 
     def request(self, method, url, *_):
+        if self.status is None:
+            raise requests.ConnectionError("Refused")
         response = requests.Response()
         response.status_code = self.status
         response._content = self.text.encode("utf-8")
@@ -90,14 +93,17 @@ class CloudRequestFailedTests(unittest.TestCase):
         for status, text in (
                 (500, "The server failed."),
                 (400, json.dumps({"errors": ["Not a key."]})),
-                (200, "")):
+                (200, ""),
+                (None, "")):
             with self.subTest(status=status):
                 data = self.process(status, text)
                 # One error, being the request's own.
                 self.assertEqual(["cloud"], list(data.errors))
+                # A refused connection keeps the client's own error.
                 self.assertIsInstance(
                     data.errors["cloud"].exception_instance,
-                    CloudRequestException)
+                    requests.ConnectionError if status is None
+                    else CloudRequestException)
                 for name in ("ismobile", "other"):
                     with self.assertRaises(Exception) as raised:
                         getattr(data.device, name)
