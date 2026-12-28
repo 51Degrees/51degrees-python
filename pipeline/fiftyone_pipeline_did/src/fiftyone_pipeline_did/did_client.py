@@ -80,24 +80,9 @@ from .fod_id import (
     DATE_EPOCH,
     FodId,
     _date_minutes,
-    _deprecated_layout_name,
     _trim_white_space,
 )
 from .id_type import IdType
-
-#: The layout names :func:`__getattr__` still gives, with a warning,
-#: until they are removed.
-_DEPRECATED_LAYOUT_NAMES = frozenset((
-    "GUID_LENGTH",
-    "HEADER_LENGTH",
-    "MATCH_KEY_LENGTH",
-))
-
-
-def __getattr__(name: str) -> int:
-    """Gives the deprecated layout names, with a warning."""
-    return _deprecated_layout_name(__name__, _DEPRECATED_LAYOUT_NAMES, name)
-
 
 #: The public cloud API base, used when neither the ``endpoint`` argument
 #: nor the ``_51DEGREES_CLOUD_ENDPOINT`` environment variable is set.
