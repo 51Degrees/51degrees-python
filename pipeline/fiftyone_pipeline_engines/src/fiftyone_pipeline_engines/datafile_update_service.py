@@ -730,6 +730,13 @@ class DataFileUpdateService():
             "get_date_published_from_file", None)
 
     @staticmethod
+    def _published_date(data_file):
+        # The date the data in use was published, as the data file gives it.
+        # An object that isn't a DataFile may have the older method alone.
+        read = getattr(data_file, "get_published_date", None)
+        return data_file.get_date_published() if read is None else read()
+
+    @staticmethod
     def _published_day(moment):
         # The day of a published date, in UTC for a time with a zone. A data
         # file's header holds a date with no time or zone, so dates are
@@ -770,7 +777,7 @@ class DataFileUpdateService():
         # otherwise. None when neither is known, as when there is no file
         # there or its header cannot be read.
         try:
-            in_use = self._published_day(data_file.get_date_published())
+            in_use = self._published_day(self._published_date(data_file))
         except Exception:
             in_use = None
         if in_use is not None:
@@ -1020,7 +1027,7 @@ class DataFileUpdateService():
         # header of the file in place. None when no such date is known, and
         # the request then has no If-Modified-Since header.
         try:
-            published = data_file.get_date_published()
+            published = self._published_date(data_file)
         except Exception:
             published = None
         if published is None:

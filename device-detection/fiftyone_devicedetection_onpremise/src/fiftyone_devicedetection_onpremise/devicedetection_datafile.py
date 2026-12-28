@@ -88,6 +88,21 @@ class DeviceDetectionDataFile(DataFile):
     def get_date_published(self):
 
         """!
+        Get the date the datafile was published
+        @deprecated: Use get_published_date, which gives None when the
+        engine has loaded no data. This one gives the time now, and will be
+        removed in version 5.
+        @returns date
+        """
+
+        if self.flow_element.engine:
+            return self.get_published_date()
+        else:
+            return datetime.datetime.now()
+
+    def get_published_date(self):
+
+        """!
         Get the date the data in use was published
         @returns date, or None when the engine has loaded no data
         """

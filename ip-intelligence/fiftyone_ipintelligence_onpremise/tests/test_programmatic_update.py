@@ -210,6 +210,15 @@ class UpdateNowTests(unittest.TestCase):
         self.build(download=False)
         self.assertFileInPlaceIsChecked()
 
+    def test_the_date_published_is_none_when_no_data_is_loaded(self):
+        self.build()
+        kept = self.element.data_file
+        self.assertEqual(self.older, kept.get_published_date().timetuple()[:3])
+        self.assertEqual(kept.get_published_date(), kept.get_date_published())
+        self.element.close()
+        self.assertIsNone(kept.get_published_date())
+        self.assertIsNotNone(kept.get_date_published())
+
     def test_the_applications_own_url_needs_no_key(self):
         self.build(data_update_url=self.serve())
         self.put_newer_file()

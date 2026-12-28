@@ -22,6 +22,13 @@
 
 import tempfile
 import datetime
+import warnings
+
+# The warning get_date_published gives.
+GET_DATE_PUBLISHED_DEPRECATED = (
+    "get_date_published is deprecated and will be removed in version 5. Use "
+    "get_published_date, which gives None where the date isn't known.")
+
 
 class DataFile():
      
@@ -54,7 +61,7 @@ class DataFile():
         @type auto_update: bool
         @param: auto_update: whether to automatically update the datafile when required
         @type file_system_watcher: bool
-        @param file_system_watcher: whether to check the datafile's path for changes and update the connected FlowElement's data automatically when the file is changed in the operating system. When the FlowElement has a get_date_published_from_file method, a changed or downloaded file is loaded only when the date it gives for the file is later than get_date_published gives for the data in use
+        @param file_system_watcher: whether to check the datafile's path for changes and update the connected FlowElement's data automatically when the file is changed in the operating system. When the FlowElement has a get_date_published_from_file method, a changed or downloaded file is loaded only when the date it gives for the file is later than get_published_date gives for the data in use
         @type polling_interval: int
         @param polling_interval: How often to poll for updates to the datafile (minutes)
         @type update_time_maximum_randomisation : int
@@ -109,14 +116,30 @@ class DataFile():
 
     def get_date_published(self):
         """!
-        Function called to get the date the data in use was published
+        Function called to get the date the datafile was published
+        @deprecated: Use get_published_date, which gives None where the date
+        isn't known. This one gives today's date unless a class overrides
+        it, and will be removed in version 5.
+        @returns date: Date the datafile was published
+        """
+        warnings.warn(GET_DATE_PUBLISHED_DEPRECATED, DeprecationWarning,
+                      stacklevel=2)
+        return datetime.date.today()
+
+    def get_published_date(self):
+        """!
+        Function called to get the date the data in use was published. A
+        class that overrides get_date_published alone has the date that
+        gives.
         @returns date: Date the data was published, or None when no data is
         loaded or its date isn't known, which is the default. The data file
         update service then uses the date in the header of the file in
         place, where the FlowElement has a get_date_published_from_file
         method
         """
-        return None
+        if type(self).get_date_published is DataFile.get_date_published:
+            return None
+        return self.get_date_published()
 
     def get_next_update(self):
         """!

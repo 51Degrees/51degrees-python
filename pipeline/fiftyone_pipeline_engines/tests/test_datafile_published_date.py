@@ -31,6 +31,7 @@ import os
 import shutil
 import tempfile
 import time
+from unittest import mock
 
 from fiftyone_pipeline_engines.datafile import DataFile
 from fiftyone_pipeline_engines.datafile_update_service import DataUpdateException
@@ -474,4 +475,32 @@ class DataFileDefaultsTests(PublishedDateTestCase):
     def testWithNoParametersThereIsNoUrlAndNoDate(self):
         data_file = DataFile(self.engine, "dated", path=self.path)
         self.assertIsNone(data_file.get_update_url())
-        self.assertIsNone(data_file.get_date_published())
+        self.assertIsNone(data_file.get_published_date())
+
+    def testTheOlderMethodStillGivesToday(self):
+        data_file = DataFile(self.engine, "dated", path=self.path)
+        with self.assertWarns(DeprecationWarning):
+            published = data_file.get_date_published()
+        self.assertEqual(datetime.date.today(), published)
+
+    def testAClassWithTheOlderMethodAloneIsAskedForItsDate(self):
+        class Older(DataFile):
+            def get_date_published(self):
+                return IN_USE
+        data_file = Older(
+            self.engine, "dated", path=self.path,
+            update_url_params=mock.Mock(url="https://example.com/update"))
+        self.assertEqual(IN_USE, data_file.get_published_date())
+        self.get(response(304))
+        self.service.update_data_file(data_file)
+        self.assertEqual(
+            [{"If-Modified-Since": "Tue, 03 Nov 2026 00:00:00 GMT"}],
+            self.sent)
+
+    def testTheServiceDoesNotSendToday(self):
+        data_file = DataFile(
+            object(), "undated", path=self.path,
+            update_url_params=mock.Mock(url="https://example.com/update"))
+        self.get(response(304))
+        self.service.update_data_file(data_file)
+        self.assertEqual([{}], self.sent)
