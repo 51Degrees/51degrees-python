@@ -228,6 +228,9 @@ class HardwareProfileCloud(CloudEngine):
 
     def process_internal(self, flowdata):
 
+        if self._set_failed_request_data(flowdata):
+            return
+
         cloud_data = json.loads(_cloud_response(flowdata))
 
         hardware = cloud_data.get("hardware") or {}
