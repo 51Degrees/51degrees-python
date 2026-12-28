@@ -446,6 +446,10 @@ class FileInPlaceTests(PublishedDateTestCase):
         with self.assertRaises(DataUpdateException):
             self.service.update_data_file(self.data_file)
         self.assertEqual(self.old, self.data_file.data)
+        del self.data_file.data
+        with self.assertRaises(DataUpdateException):
+            self.service.update_data_file(self.data_file)
+        self.assertFalse(hasattr(self.data_file, "data"))
 
     def testDataHeldInMemoryHasNoFileToCheck(self):
         del self.data_file.path
@@ -456,8 +460,22 @@ class FileInPlaceTests(PublishedDateTestCase):
     def testUpdatePollingDoesNotLookAtTheFile(self):
         self.put(content(IN_USE + ONE_DAY))
         self.poll()
+        self.assertEqual([None], self.requested)
+        self.assertEqual([UpdateStatus.AUTO_UPDATE_NOT_NEEDED], self.statuses)
+        self.assertEqual([], self.errors())
         self.assertEqual([], self.engine.read)
         self.assertEqual([], self.data_file.refreshed)
+
+    def testAUrlThatNeedsALicenseKeyCountsAsNoneForTheCallerOnly(self):
+        self.data_file.url = "https://example.com/update"
+        self.data_file._needs_license_key = lambda url: True
+        self.assertFalse(self.service.update_data_file(self.data_file))
+        self.assertEqual([], self.requested)
+        self.assertEqual([self.path], self.engine.read)
+        self.poll()
+        self.assertEqual(["https://example.com/update"], self.requested)
+        self.assertEqual("https://example.com/update",
+                         self.data_file.get_update_url())
 
     def testWithAnUpdateUrlTheRequestIsMadeInstead(self):
         self.data_file.url = "https://example.com/update"
@@ -479,9 +497,29 @@ class DataFileDefaultsTests(PublishedDateTestCase):
 
     def testTheOlderMethodStillGivesToday(self):
         data_file = DataFile(self.engine, "dated", path=self.path)
-        with self.assertWarns(DeprecationWarning):
+        before = datetime.date.today()
+        with self.assertWarnsRegex(
+                DeprecationWarning, "Use get_published_date") as warned:
             published = data_file.get_date_published()
-        self.assertEqual(datetime.date.today(), published)
+        self.assertIn(published, (before, datetime.date.today()))
+        self.assertEqual(__file__, warned.filename)
+
+    def testTheOlderMethodSetOnOneDataFileIsAskedForItsDate(self):
+        data_file = DataFile(self.engine, "dated", path=self.path)
+        data_file.get_date_published = lambda: IN_USE
+        self.assertEqual(IN_USE, data_file.get_published_date())
+
+    def testPollingDoesNotSendTheDateOfAFileThatIsNotLoaded(self):
+        # The data in use has no date, and the file in place is another.
+        data_file = DataFile(
+            self.engine, "dated", path=self.path, update_on_start=True,
+            update_url_params=mock.Mock(url="https://example.com/update"))
+        self.get(response(304))
+        self.service.register_data_file(data_file)
+        self.service.update_data_file(data_file)
+        self.assertEqual(
+            [{"If-Modified-Since": "Tue, 03 Nov 2026 00:00:00 GMT"}, {}],
+            self.sent)
 
     def testAClassWithTheOlderMethodAloneIsAskedForItsDate(self):
         class Older(DataFile):

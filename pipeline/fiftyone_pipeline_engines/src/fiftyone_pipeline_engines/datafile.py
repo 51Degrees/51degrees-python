@@ -25,7 +25,7 @@ import datetime
 import warnings
 
 # The warning get_date_published gives.
-GET_DATE_PUBLISHED_DEPRECATED = (
+_GET_DATE_PUBLISHED_DEPRECATED = (
     "get_date_published is deprecated and will be removed in version 5. Use "
     "get_published_date, which gives None where the date isn't known.")
 
@@ -122,7 +122,7 @@ class DataFile():
         it, and will be removed in version 5.
         @returns date: Date the datafile was published
         """
-        warnings.warn(GET_DATE_PUBLISHED_DEPRECATED, DeprecationWarning,
+        warnings.warn(_GET_DATE_PUBLISHED_DEPRECATED, DeprecationWarning,
                       stacklevel=2)
         return datetime.date.today()
 
@@ -137,9 +137,10 @@ class DataFile():
         place, where the FlowElement has a get_date_published_from_file
         method
         """
-        if type(self).get_date_published is DataFile.get_date_published:
+        older = self.get_date_published
+        if getattr(older, "__func__", None) is DataFile.get_date_published:
             return None
-        return self.get_date_published()
+        return older()
 
     def get_next_update(self):
         """!
@@ -180,6 +181,16 @@ class DataFile():
         """
         return self.get_url_formatter()
     
+    def _needs_license_key(self, url):
+        """!
+        Internal function that tells the data file update service whether
+        the update URL can't be used without a License Key it doesn't have
+        @type url: string
+        @param url: URL that get_update_url gave
+        @returns bool: False, unless a class knows of such a URL
+        """
+        return False
+
     def get_url_formatter(self):
         """!
         Function that constructs the url for the datafile update service to use

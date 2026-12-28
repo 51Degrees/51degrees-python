@@ -24,13 +24,15 @@ from __future__ import absolute_import
 from fiftyone_pipeline_engines.datafile import DataFile
 
 import datetime
+import warnings
 
 try:
     # python2
     from urllib import urlencode
+    from urlparse import parse_qsl, urlsplit
 except ImportError:
     # python3
-    from urllib.parse import urlencode
+    from urllib.parse import parse_qsl, urlencode, urlsplit
 
 
 class DeviceDetectionDataFile(DataFile):
@@ -45,6 +47,28 @@ class DeviceDetectionDataFile(DataFile):
     def __init__(self, *args, **kwargs):
         self._data_update_use_url_formatter = kwargs.pop("data_update_use_url_formatter", None)
         super(DeviceDetectionDataFile, self).__init__(*args, **kwargs)
+
+    def _needs_license_key(self, url):
+
+        """!
+        Whether the URL is the Distributor's and has no License Key in it.
+        The Distributor serves nothing without one, so an update that an
+        application asks for then checks the file in place.
+        @returns bool
+        """
+
+        parts = urlsplit(url)
+        try:
+            port = parts.port or 443
+        except ValueError:
+            return False
+        if (parts.scheme, parts.hostname, port, parts.path.lower()) != (
+                "https", "distributor.51degrees.com", 443,
+                "/api/v2/download"):
+            return False
+        return not any(
+            name.lower() == "licensekeys" and value.strip()
+            for name, value in parse_qsl(parts.query))
 
     def get_url_formatter(self):
 
@@ -95,16 +119,30 @@ class DeviceDetectionDataFile(DataFile):
         @returns date
         """
 
-        if self.flow_element.engine:
-            return self.get_published_date()
-        else:
-            return datetime.datetime.now()
+        warnings.warn(
+            "get_date_published is deprecated and will be removed in version "
+            "5. Use get_published_date, which gives None when the engine has "
+            "loaded no data.", DeprecationWarning, stacklevel=2)
+        published = self._published_time()
+        return datetime.datetime.now() if published is None else published
 
     def get_published_date(self):
 
         """!
         Get the date the data in use was published
         @returns date, or None when the engine has loaded no data
+        """
+
+        older = self.get_date_published
+        if getattr(older, "__func__", None) is not \
+                DeviceDetectionDataFile.get_date_published:
+            return older()
+        return self._published_time()
+
+    def _published_time(self):
+
+        """!
+        The date in the data the engine has loaded, or None when it has none
         """
 
         engine = getattr(self.flow_element, "engine", None)

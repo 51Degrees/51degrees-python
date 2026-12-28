@@ -305,11 +305,7 @@ class DeviceDetectionOnPremise(Engine):
 
         # The data file is kept whatever the update settings are, because
         # an application that asks for every update itself hands this data
-        # file to the data update service with no automatic update on. The
-        # Distributor serves nothing without a license key, so its URL then
-        # counts as none and such an update checks the file in place.
-        if no_key:
-            data_update_url = None
+        # file to the data update service with no automatic update on.
         update_url_params = {
             "base_url": data_update_url
         }

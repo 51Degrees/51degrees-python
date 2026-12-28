@@ -197,7 +197,7 @@ class DataFileUpdateService():
         looked at. Where it gives none, the file in place is checked, and
         loaded when it was published later than the data in use. That holds
         whether or not the file system watcher is on. The Distributor's own
-        URL with no license key counts as none.
+        URL with no License Key counts as none.
         How the check ended is reported to the update complete callbacks,
         and a failure is then raised to the caller rather than logged.
         @type data_file: DataFile
@@ -282,7 +282,7 @@ class DataFileUpdateService():
         # Get the update url
 
         url = data_file.get_update_url()
-        if to_caller and not url:
+        if to_caller and (not url or self._needs_license_key(data_file, url)):
             return self._check_file_in_place(data_file)
 
         # The URL carries the licence key, so only a masked copy is logged.
@@ -730,6 +730,13 @@ class DataFileUpdateService():
             "get_date_published_from_file", None)
 
     @staticmethod
+    def _needs_license_key(data_file, url):
+        # Whether the data file says its URL can't be used without a License
+        # Key. An object that isn't a DataFile may not say.
+        needs = getattr(data_file, "_needs_license_key", None)
+        return needs is not None and needs(url)
+
+    @staticmethod
     def _published_date(data_file):
         # The date the data in use was published, as the data file gives it.
         # An object that isn't a DataFile may have the older method alone.
@@ -847,13 +854,17 @@ class DataFileUpdateService():
         if getattr(data_file, "download", True):
             self._refresh(data_file)
             return
+        had_data = hasattr(data_file, "data")
         previous = getattr(data_file, "data", None)
         data_file.data = self._try_to_apply(
             data_file, lambda: self._read_file(data_file.path))
         try:
             self._refresh(data_file)
         except DataUpdateException:
-            data_file.data = previous
+            if had_data:
+                data_file.data = previous
+            else:
+                del data_file.data
             raise
 
     @staticmethod
@@ -1022,15 +1033,15 @@ class DataFileUpdateService():
         return formatdate(calendar.timegm(fields), usegmt=True)
 
     def _if_modified_since(self, data_file):
-        # The date the data in use was published. Before the engine has
-        # loaded data, as at the update on start-up, it is the date in the
-        # header of the file in place. None when no such date is known, and
-        # the request then has no If-Modified-Since header.
+        # The date the data in use was published. At the update on start-up,
+        # before the engine has loaded data, it is the date in the header of
+        # the file in place. None when no such date is known, and the request
+        # then has no If-Modified-Since header.
         try:
             published = self._published_date(data_file)
         except Exception:
             published = None
-        if published is None:
+        if published is None and getattr(data_file, "_starting", False):
             published = self._published_day_in_place(
                 data_file, self._published_date_reader(data_file))
         return None if published is None else self._http_date(published)
@@ -1103,12 +1114,15 @@ class DataFileUpdateService():
             # ends, then raised to the caller that registered the data file
             # without being logged. Reporting schedules the next check, so
             # one error never stops later checks.
+            data_file._starting = True
             try:
                 self._check(data_file, to_caller=False)
             except Exception:
                 self._end_check(
                     data_file, UpdateStatus.AUTO_UPDATE_UNKNOWN_ERROR, True)
                 raise
+            finally:
+                data_file._starting = False
 
         elif data_file.auto_update:
 

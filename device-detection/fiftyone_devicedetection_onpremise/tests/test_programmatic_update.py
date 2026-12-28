@@ -28,6 +28,7 @@ or not automatic updates, the update on start-up, or the file system watcher
 are on."""
 
 import calendar
+import datetime
 import functools
 import http.server
 import os
@@ -109,6 +110,9 @@ class StandIn(http.server.BaseHTTPRequestHandler):
         self.end_headers()
 
 
+ONE_DAY = datetime.timedelta(days=1)
+
+
 def date_in(path):
     """The place of the published date in the header of the data file, and
     the date. The header holds the year in two bytes, the month, and the
@@ -167,6 +171,9 @@ class UpdateNowTests(unittest.TestCase):
         self.addCleanup(server.shutdown)
         return "http://127.0.0.1:%d/data" % server.server_address[1]
 
+    def sent_for(self, date):
+        return formatdate(calendar.timegm(date + (0, 0, 0)), usegmt=True)
+
     def date_loaded(self):
         published = self.element.engine.getPublishedTime()
         return (published.getYear(), published.getMonth(),
@@ -194,6 +201,25 @@ class UpdateNowTests(unittest.TestCase):
     def test_with_no_key_the_file_in_place_is_checked(self):
         self.build()
         self.assertFileInPlaceIsChecked()
+        self.assertEqual(
+            "https://distributor.51degrees.com/api/v2/download?Type=HashV41",
+            self.element.data_file.get_update_url())
+
+    def test_which_urls_need_a_license_key(self):
+        self.build()
+        needs = self.element.data_file._needs_license_key
+        url = "https://distributor.51degrees.com/api/v2/download"
+        for given in (url, url + "?Type=a", url + "?LicenseKeys=",
+                      url.replace("https", "HTTPS"), url.upper(),
+                      url.replace(".com", ".com:443")):
+            self.assertTrue(needs(given), given)
+        for given in (url + "?licenseKeys=KEY", url + "?a=b&LICENSEKEYS=KEY",
+                      url + "/", url.replace("https", "http"),
+                      url.replace(".com", ".com:8443"),
+                      url.replace(".com", ".com:port"),
+                      url.replace(".com", ".com.example.com"),
+                      "https://example.com/?from=" + url):
+            self.assertFalse(needs(given), given)
 
     def test_with_no_url_the_file_in_place_is_checked(self):
         for formatter in (True, False):
@@ -211,24 +237,41 @@ class UpdateNowTests(unittest.TestCase):
         self.build()
         kept = self.element.data_file
         self.assertEqual(self.older, kept.get_published_date().timetuple()[:3])
-        self.assertEqual(kept.get_published_date(), kept.get_date_published())
+        with self.assertWarnsRegex(
+                DeprecationWarning, "Use get_published_date") as warned:
+            self.assertEqual(
+                kept.get_published_date(), kept.get_date_published())
+        self.assertEqual(__file__, warned.filename)
         self.element.close()
         self.assertIsNone(kept.get_published_date())
-        self.assertIsNotNone(kept.get_date_published())
+        with self.assertWarns(DeprecationWarning):
+            self.assertIsNotNone(kept.get_date_published())
+
+    def test_an_override_of_the_older_method_is_asked(self):
+        self.build()
+        kept = self.element.data_file
+        kind = type(kept)
+
+        class Older(kind):
+            def get_date_published(self):
+                return super(Older, self).get_date_published() - ONE_DAY
+
+        loaded = kept.get_published_date()
+        kept.__class__ = Older
+        with self.assertWarns(DeprecationWarning):
+            self.assertEqual(loaded - ONE_DAY, kept.get_published_date())
 
     def test_the_applications_own_url_needs_no_key(self):
         self.build(data_update_url=self.serve())
         self.put_newer_file()
         self.assertFalse(self.update())
-        self.assertEqual(1, len(self.sent))
+        self.assertEqual([self.sent_for(self.older)], self.sent)
         self.assertEqual(self.older, self.date_loaded())
         self.assertEqual([UpdateStatus.AUTO_UPDATE_NOT_NEEDED], self.statuses)
 
     def test_the_update_on_start_up_sends_the_date_of_the_file(self):
         self.build(data_update_url=self.serve(), update_on_start=True)
-        expected = formatdate(
-            calendar.timegm(self.older + (0, 0, 0)), usegmt=True)
-        self.assertEqual([expected], self.sent)
+        self.assertEqual([self.sent_for(self.older)], self.sent)
 
 
 if __name__ == "__main__":
