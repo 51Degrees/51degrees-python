@@ -529,10 +529,13 @@ def _replaced(text: str, forms: List[str]) -> str:
     within = text.translate(_LOWER_CASE)
     spans: List[Tuple[int, int]] = []
     for sought in {form.translate(_LOWER_CASE) for form in forms}:
+        # A short value can share characters with another copy of itself. A
+        # long one is a sealed result, where a look at each place is slow.
+        step = 1 if len(sought) < 256 else len(sought)
         at = within.find(sought)
         while at != -1:
             spans.append((at, at + len(sought)))
-            at = within.find(sought, at + len(sought))
+            at = within.find(sought, at + step)
     kept: List[str] = []
     end = 0
     for start, stop in sorted(spans):
@@ -557,7 +560,8 @@ def _hidden_in(parsed: Any, hidden: List[str]) -> Any:
 
 class RedeemResult:
     """The typed answer to a redemption. Built from the cloud's JSON body,
-    with the raw status and body kept for logging."""
+    with the raw status and body kept for logging. :meth:`DidClient.redeem`
+    leaves its License Key out of the body before this is built."""
 
     def __init__(self, status_code: int, raw: str,
                  parsed: Dict[str, Any]) -> None:
@@ -1029,8 +1033,10 @@ class DidClient:
             headers[_LICENCE_HEADER] = self._license_key
         status, body = await self._send(urllib.request.Request(
             url, headers=headers, method="GET"))
+        # Before anything is read from it, as the caller is given the reason
+        # and the word the answer holds.
+        body = _hidden(body, _license_keys(self._license_key))
         parsed = _try_parse_json(body)
-        hidden = _license_keys(self._license_key)
         # Only a 200 can verify, and only a 200 carries the Human
         # Confidence fields. A 400 is invalid whatever its body says.
         # Every other status is an error, whatever its body says.
@@ -1044,9 +1050,7 @@ class DidClient:
             errors = parsed.get("errors")
             if status == 400 and isinstance(errors, list):
                 raise DidArgumentError(
-                    _hidden(" ".join(str(e) for e in errors), hidden),
-                    status, _hidden(body, hidden))
-        body = _hidden(body, hidden)
+                    " ".join(str(e) for e in errors), status, body)
         raise DidClientError(
             "Verify answered HTTP {0}: {1}".format(status, body), status,
             body)
@@ -1101,6 +1105,8 @@ class DidClient:
             message.
         :raises ValueError: before transport when the text is far longer
             than any identifier.
+        :raises ValueError: when the request can't be sent, as with a line
+            break in the License Key or the endpoint.
         :raises DidNotSupportedError: when the remote server does not offer
             the creator context (HTTP 404), with a message naming the redeem
             URL.
@@ -1153,7 +1159,8 @@ class DidClient:
             },
             method="POST"))
         if status in (200, 503):
-            return RedeemResult.from_response(status, body)
+            return RedeemResult.from_response(
+                status, _hidden(body, _license_keys(self._license_key)))
         raise _redeem_error(
             status, body, url,
             _license_keys(self._license_key)
@@ -1368,9 +1375,8 @@ async def _send(transport: Optional[Any], timeout: float,
         except ValueError:
             pass
         if answered is None:
-            # Python's own message can quote a header, and one is the key.
-            # Raised here and not above, so that message isn't kept as the
-            # context of this one.
+            # Raised here and not above, so that this message is the only one
+            # the caller is given.
             raise ValueError(
                 "The request can't be sent. Check that the License Key and "
                 "the endpoint have no line break or other character that "

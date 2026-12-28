@@ -200,10 +200,13 @@ def _hide(text, values):
     within = text.translate(_LOWER_CASE)
     spans = []
     for sought in {form.translate(_LOWER_CASE) for form in forms}:
+        # A short value can share characters with another copy of itself. A
+        # long one is a sealed result, where a look at each place is slow.
+        step = 1 if len(sought) < 256 else len(sought)
         at = within.find(sought)
         while at != -1:
             spans.append((at, at + len(sought)))
-            at = within.find(sought, at + len(sought))
+            at = within.find(sought, at + step)
     kept = []
     end = 0
     for start, stop in sorted(spans):
@@ -912,9 +915,10 @@ class CloudRequestEngine(Engine):
         keys = _license_keys(self.license_key)
         runs = {max(re.findall("[a-z0-9]+", key.lower()), key=len,
                     default="") for key in keys} - {""}
+        if not runs:
+            return text
         lower = text.lower()
-        if not runs or not ("\\u" in lower
-                            or any(run in lower for run in runs)):
+        if "\\u" not in lower and not any(run in lower for run in runs):
             return text
         try:
             answer = json.loads(text)
@@ -923,7 +927,7 @@ class CloudRequestEngine(Engine):
 
         def hidden(value):
             if isinstance(value, dict):
-                return {name: hidden(member)
+                return {_hide(name, keys): hidden(member)
                         for name, member in value.items()}
             if isinstance(value, list):
                 return [hidden(item) for item in value]

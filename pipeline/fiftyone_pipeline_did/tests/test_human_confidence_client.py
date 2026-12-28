@@ -242,6 +242,18 @@ class HumanConfidenceClientTests(unittest.TestCase):
                         run(client.redeem(SEALED, TRANSACTION))
                 self.assertIn("Refused (hidden)", str(raised.exception))
 
+    def test_an_answer_that_is_not_an_error_holds_no_key(self):
+        says = "Not with " + LICENCE.lower()
+        for status in (200, 503):
+            with self.subTest(status=status):
+                with StandIn(status, answer(
+                        says, humanConfidence=says)) as server:
+                    client = HumanConfidenceClient(LICENCE, server.endpoint)
+                    given = run(client.redeem(SEALED, TRANSACTION))
+                self.assertIn("Not with (hidden)", given.raw)
+                for value in vars(given).values():
+                    self.assertNotIn(LICENCE.lower(), str(value).lower())
+
     def test_a_request_that_does_not_complete_raises(self):
         with StandIn() as server:
             endpoint = server.endpoint

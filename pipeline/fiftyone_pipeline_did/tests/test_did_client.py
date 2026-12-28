@@ -2696,6 +2696,44 @@ class ErrorsHoldNoKeyTests(unittest.TestCase):
             run(self.client.redeem(self.fod_id, sealed))
         self.assertEqual("Key (hidden).", str(raised.exception))
 
+    def test_copies_of_a_key_that_overlap_are_hidden_as_one(self):
+        self.assertEqual("x(hidden)x",
+                         did_client._hidden("xABABAx", ("ABA",)))
+
+    def test_an_answer_that_is_not_an_error_holds_no_key(self):
+        for sent in (self.LICENCE_KEY, self.LICENCE_KEY.lower(),
+                     urllib.parse.quote(self.LICENCE_KEY, safe="")):
+            says = "Not with " + sent
+            for status in (200, 503):
+                body = json.dumps({
+                    "valid": True, "status": says, "context": says,
+                    "humanConfidence": says,
+                    "humanConfidenceNullReason": says, "other": [says]})
+                self.transport.answers["id/redeem"] = (status, body)
+                self.transport.answers["id/verify/"] = (status, body)
+                given = [run(self.client.redeem(
+                    self.fod_id, self.SEALED, self.TRANSACTION))]
+                if status == 200:
+                    given.append(run(
+                        self.client.verify_detailed(self.fod_id)))
+                    self.assertEqual("Not with (hidden)",
+                                     given[1].human_confidence_null_reason)
+                for answer in given:
+                    with self.subTest(sent=sent, status=status,
+                                      answer=type(answer).__name__):
+                        texts = [repr(answer), str(answer)] + [
+                            str(value) for value in vars(answer).values()]
+                        self.assertTrue(any(
+                            "(hidden)" in text for text in texts))
+                        for text in texts:
+                            self.assertNotIn(sent, text)
+
+    def test_an_answer_without_the_key_is_kept_as_it_came(self):
+        body = '{ "status": "success",  "context": "caf\\u00e9" }'
+        self.transport.answers["id/redeem"] = (200, body)
+        self.assertEqual(body, run(self.client.redeem(
+            self.fod_id, self.SEALED, self.TRANSACTION)).raw)
+
     def test_a_message_without_the_values_is_kept(self):
         self.transport.answers["id/redeem"] = (
             400, '{"errors":["\'zzz\' is not a valid Base64-encoded 51Did."]}')

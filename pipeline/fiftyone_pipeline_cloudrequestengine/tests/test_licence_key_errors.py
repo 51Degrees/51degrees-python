@@ -185,6 +185,21 @@ class LicenceKeyReasonTests(CloudRequestEngineTestsBase):
         self.assertEqual("Key " + HIDDEN + ".",
                          engine.masked("Key " + KEY + " is not valid here."))
 
+    def test_copies_of_a_key_that_overlap_are_hidden_as_one(self):
+        engine = LicenceKeyErrorTests.engine(self)
+        engine._hidden.values = ["ABA"]
+        self.assertEqual("x" + HIDDEN + "x", engine.masked("xABABAx"))
+
+    def test_an_escape_without_the_key_is_kept_as_it_came(self):
+        text = '{"device": {"price": 51.50, "name": "Caf\\u00e9"}}'
+        self.assertEqual(text, self.process(
+            KEY, text).get("cloud-response").get("cloud"))
+
+    def test_a_key_in_the_name_of_a_member_is_hidden(self):
+        data = self.process(KEY, json.dumps({"device": {"Is " + KEY: 1}}))
+        self.assertEqual({"device": {"Is " + HIDDEN: 1}}, json.loads(
+            data.get("cloud-response").get("cloud")))
+
     def test_a_key_with_one_escaped_letter_is_hidden(self):
         for at in range(len(KEY)):
             with self.subTest(at=at):

@@ -50,6 +50,7 @@ from .did_client import (
     HumanConfidenceValue,
     RedeemStatus,
     _endpoint_from_environment,
+    _hidden,
     _license_keys,
     _redeem_error,
     _send,
@@ -77,7 +78,8 @@ _REDEEMED_VALUES = (HumanConfidenceValue.HIGH, HumanConfidenceValue.MEDIUM,
 
 class HumanConfidenceRedeemResult:
     """The typed answer to a redemption at ``hc/redeem``, with the raw
-    status and body kept for logging."""
+    status and body kept for logging. :meth:`HumanConfidenceClient.redeem`
+    leaves its License Key out of the body before this is built."""
 
     def __init__(self, status_code: int, raw: str,
                  parsed: Dict[str, Any]) -> None:
@@ -220,6 +222,8 @@ class HumanConfidenceClient:
             offer the redemption (HTTP 404).
         :raises DidClientError: on any other status, a redirect included.
         :raises OSError: where the request did not complete.
+        :raises ValueError: where the request can't be sent, as with a line
+            break in the endpoint.
 
         No error holds the sealed result, the License Key or the
         transaction."""
@@ -246,6 +250,7 @@ class HumanConfidenceClient:
                 method="POST"),
             hidden)
         if status in (200, 503):
-            return HumanConfidenceRedeemResult.from_response(status, body)
+            return HumanConfidenceRedeemResult.from_response(
+                status, _hidden(body, _license_keys(self._license_key)))
         raise _redeem_error(status, body, url, hidden,
                             "Human Confidence redemption")
