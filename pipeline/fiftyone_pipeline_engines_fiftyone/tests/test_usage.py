@@ -637,7 +637,9 @@ class UsageTests(unittest.TestCase):
         self.assertIn("<Language>Python</Language>", app.received[0])
         self.assertIn(f"<LanguageVersion>{platform.python_version()}</LanguageVersion>", app.received[0])
         self.assertIn(f"<Platform>{platform.system()} {platform.release()}</Platform>", app.received[0])
-        self.assertIn("<FlowElement>ShareUsage</FlowElement>", app.received[0])
+        self.assertIn(
+            "<FlowElement>fiftyone_pipeline_engines_fiftyone.share_usage.ShareUsage"
+            "</FlowElement>", app.received[0])
 
     def test_includes_header(self):
         """!

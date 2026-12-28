@@ -149,7 +149,8 @@ class PackageTests(unittest.TestCase):
         record = records_of(ShareUsage(**QUEUE_ONLY), [
             {"header.user-agent": "agent value"}], StarSign())[0]
 
-        self.assertIn("<FlowElement>StarSign</FlowElement>", record)
+        self.assertIn(
+            f"<FlowElement>{StarSign.__module__}.StarSign</FlowElement>", record)
         self.assertEqual(
             sorted(USAGE_SHARING_PACKAGES),
             sorted(canonical(name) for name, _ in packages_in(record)))
