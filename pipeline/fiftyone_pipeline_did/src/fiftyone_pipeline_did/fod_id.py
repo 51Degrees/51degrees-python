@@ -26,7 +26,7 @@ import re
 import warnings
 from datetime import datetime, timezone
 from enum import Enum
-from typing import NamedTuple, Optional, Tuple
+from typing import Any, NamedTuple, Optional, Tuple
 
 # The layout is read through the private module rather than imported by
 # name, so that this module's namespace offers none of it.
@@ -41,7 +41,7 @@ from ._owid import (
 )
 
 from .id_type import IdType
-from ._terms import Terms
+from . import _terms
 from .usage import Usage
 
 #: The layout names :func:`__getattr__` still gives, with a warning,
@@ -80,8 +80,16 @@ def _deprecated_layout_name(module: str, names: frozenset[str],
     return getattr(_layout, name)
 
 
-def __getattr__(name: str) -> int:
-    """Gives the deprecated layout names, with a warning."""
+def __getattr__(name: str) -> Any:
+    """Gives the deprecated layout names, and ``Terms``, with a
+    warning."""
+    if name == "Terms":
+        warnings.warn(
+            "{0}.Terms is not part of the package's surface and will be "
+            "removed. FodId.terms gives the address of the terms.".format(
+                __name__),
+            DeprecationWarning, stacklevel=2)
+        return _terms.Terms
     return _deprecated_layout_name(__name__, _DEPRECATED_LAYOUT_NAMES, name)
 
 
@@ -547,7 +555,7 @@ class FodId:
         identifier may go is a separate question :attr:`usage` answers,
         which still bars a non-marketing identifier from a demand source.
         """
-        return Terms.from_index(self._terms_index).url
+        return _terms.Terms.from_index(self._terms_index).url
 
     @property
     def version(self) -> Version:
@@ -748,7 +756,7 @@ def _read_terms_index(payload: bytes, offset: int) -> int:
     if len(payload) < offset + _layout.TERMS_LENGTH:
         # Read off the table rather than written here a second time, so the
         # index that says the terms are not stated is recorded once.
-        return Terms.NOT_STATED.index
+        return _terms.Terms.NOT_STATED.index
     return payload[offset]
 
 
