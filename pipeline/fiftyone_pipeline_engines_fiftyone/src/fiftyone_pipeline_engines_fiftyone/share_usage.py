@@ -576,7 +576,7 @@ class ShareUsage(Engine):
         xml += "<Product>Pipeline</Product>"
         # The flow elements in the Pipeline
         for flow_element in flow_element_names:
-            xml += f"<FlowElement>{flow_element}</FlowElement>"
+            xml += plain_element("FlowElement", flow_element)
         # The release of each 51Degrees package in use
         for name, package_version in fiftyone_packages(flow_elements):
             xml += record_element("Package", package_version, name)

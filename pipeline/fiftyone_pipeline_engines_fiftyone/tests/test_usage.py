@@ -629,8 +629,7 @@ class UsageTests(unittest.TestCase):
         flowdata = pipeline.create_flowdata()
         flowdata.process()
 
-        self.waitForUsageThreads()
-        self.assertIsNotNone(app.received[0])
+        self.wait_for(lambda: app.received, lambda: "No usage was received")
         self.assertGreater(len(app.received[0]), 0)
         self.assertRegex(app.received[0], f"^<Devices version=\"{shareUsageVersion}\"><Device>.*")
         self.assertRegex(app.received[0], ".*</Device></Devices>$")
