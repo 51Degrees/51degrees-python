@@ -99,13 +99,16 @@ app.delay_release = threading.Event()
 
 @app.route('/', methods=['POST'])
 def server():
+    # Read before the request is counted, because a test that has seen the
+    # request can change the status before the answer is made.
+    status = app.status
     app.attempts.append(time.monotonic())
     if app.delay:
         app.delay_release.wait(app.delay)
     data = gzip.decompress(request.data).decode("utf8")
-    if app.status == 200:
+    if status == 200:
         app.received.append(data)
-    return app.body, app.status
+    return app.body, status
 
 
 def client_ips(received):
@@ -996,6 +999,90 @@ class UsageTests(unittest.TestCase):
         self.assertNotIn("salt value", app.received[0])
         self.assertNotIn("query string value", app.received[0])
         self.assertNotIn("path value", app.received[0])
+
+    def test_a_sealed_result_and_its_page_are_not_sent(self):
+        """!
+        Check that neither is sent, though an element before usage sharing
+        accepts both, from the evidence and from the web request, and that
+        another parameter it accepts is.
+        """
+
+        parameters = {
+            "query.humanconfidence": "sealed value",
+            "query.humanconfidencepage": "page value",
+            "query.campaign": "campaign value"}
+        for share_all in (False, True):
+            for in_request in (False, True):
+                with self.subTest(share_all=share_all, in_request=in_request):
+                    app.received = []
+                    pipeline = (PipelineBuilder())\
+                        .add(UsingElement(list(parameters)))\
+                        .add(ShareUsage(
+                            requested_package_size=1,
+                            endpoint=testEndpoint,
+                            share_all=share_all))\
+                        .build()
+                    flowdata = pipeline.create_flowdata()
+                    if in_request:
+                        flowdata.evidence.add(
+                            "server.http-request", dict(parameters))
+                    else:
+                        for key, value in parameters.items():
+                            flowdata.evidence.add(key, value)
+                    flowdata.process()
+
+                    self.wait_for(
+                        lambda: app.received, lambda: "nothing was sent")
+                    self.assertEqual(len(app.received), 1)
+                    self.assertIn(
+                        '<query Name="campaign">campaign value</query>',
+                        app.received[0])
+                    self.assertNotIn("sealed value", app.received[0])
+                    self.assertNotIn("page value", app.received[0])
+                    # The elements that read them still have them.
+                    # The web request is with the evidence no element accepts.
+                    source = flowdata.evidence.get_unaccepted()[
+                        "server.http-request"] \
+                        if in_request else flowdata.evidence.get_all()
+                    for key, value in parameters.items():
+                        self.assertEqual(value, source[key])
+
+    def test_a_request_that_differs_only_in_a_sealed_result_is_a_repeat(self):
+        """!
+        Check that two requests that differ only in the sealed result and its
+        page are one to usage sharing, and that one that differs in another
+        parameter the Pipeline accepts is not.
+        """
+
+        keys = ["query.humanconfidence", "query.humanconfidencepage",
+                "query.campaign"]
+        for share_all in (False, True):
+            with self.subTest(share_all=share_all):
+                app.received = []
+                pipeline = (PipelineBuilder())\
+                    .add(UsingElement(keys))\
+                    .add(ShareUsage(
+                        requested_package_size=1,
+                        endpoint=testEndpoint,
+                        share_all=share_all))\
+                    .build()
+                for values in (
+                        ("result 1", "page 1", "campaign one"),
+                        ("result 2", "page 2", "campaign one"),
+                        ("result 2", "page 2", "campaign two")):
+                    flowdata = pipeline.create_flowdata()
+                    for key, value in zip(keys, values):
+                        flowdata.evidence.add(key, value)
+                    flowdata.process()
+
+                # Entries are sent in order, so nothing more of the first two
+                # comes after the third.
+                self.wait_for(
+                    lambda: "campaign two" in "".join(app.received),
+                    lambda: "the third was not sent")
+                everything = "".join(app.received)
+                self.assertEqual(1, everything.count("campaign one"))
+                self.assertEqual(1, everything.count("campaign two"))
 
     def test_share_all(self):
         """!
