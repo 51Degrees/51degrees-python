@@ -2409,17 +2409,98 @@ def _reading_stub_bodies():
 
 class _TimerThatCannotStart(ManualTimer):
 
+    def __init__(self, raised):
+        super(_TimerThatCannotStart, self).__init__()
+        self._raised = raised
+
     def call_later(self, seconds, callback):
-        raise RuntimeError("can't start new thread")
+        raise self._raised
 
 
-def test_a_timer_that_cannot_start_gives_a_failure_not_an_exception():
+def _not_read(caplog, count=None):
+    # The level of each line that says a directory could not be read, and why
+    # it could not, once there are as many as count.
+    start = "The key directory at '%s' could not be read because " \
+        % AGENT_DIRECTORY_URL
+
+    def found():
+        return [(record.levelname,
+                 record.getMessage()[len(start):].split(". The request")[0])
+                for record in caplog.records
+                if record.getMessage().startswith(start)]
+
+    if count is not None:
+        assert wait_until(lambda: len(found()) >= count)
+    return found()
+
+
+# What an exception gives as the reason, and how a log line carries it.
+NOT_STARTED = [
+    (RuntimeError("no new thread"), "no new thread"),
+    (MemoryError(), "MemoryError"),
+]
+
+
+@pytest.mark.parametrize("raised,reason", NOT_STARTED)
+def test_a_timer_that_cannot_start_gives_a_failure_and_one_debug_line(
+        caplog, raised, reason):
     http = _directory_http()
-    cache = _cache(http, Clock(NOW_SECONDS), timer=_TimerThatCannotStart())
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    cache = _cache(http, Clock(NOW_SECONDS),
+                   timer=_TimerThatCannotStart(raised))
     pending, entry = cache.lookup(AGENT)
     assert not pending
-    assert entry.failure_reason == "can't start new thread"
+    assert entry.failure_reason == reason
     assert http.call_count == 0
+    assert wait_until(lambda: cache._runner._running == 0)
+    assert _not_read(caplog, 1) == [("DEBUG", reason)]
+    # The address still has its warning.
+    assert cache._fetcher._warned == set()
+
+
+@pytest.mark.parametrize("raised,reason", NOT_STARTED)
+def test_a_fetch_with_no_thread_gives_a_failure_and_one_debug_line(
+        caplog, monkeypatch, raised, reason):
+    http = _directory_http()
+    clock = Clock(NOW_SECONDS)
+    cache = _cache(http, clock)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+
+    def refuse(thread):
+        raise raised
+
+    with monkeypatch.context() as patch:
+        patch.setattr(directory.threading.Thread, "start", refuse)
+        # The second lookup is given the failure of the first.
+        for _ in range(2):
+            pending, entry = cache.lookup(AGENT)
+            assert not pending
+            assert entry.failure_reason == reason
+    assert cache.fetch_count == 1
+    assert http.call_count == 0
+    assert _not_read(caplog) == [("DEBUG", reason)]
+    assert cache._fetcher._warned == set()
+    clock.now += NEGATIVE_LIFETIME_SECONDS + 1
+    assert cache.lookup(AGENT)[1].success
+
+
+def test_a_fetch_that_ends_before_its_start_raises_keeps_its_result(
+        caplog, monkeypatch):
+    http = _directory_http()
+    cache = _cache(http, Clock(NOW_SECONDS))
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    start = threading.Thread.start
+
+    def start_and_raise(thread):
+        start(thread)
+        thread.join(HOLD_LIMIT_SECONDS)
+        raise RuntimeError("raised once the thread had run")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(directory.threading.Thread, "start", start_and_raise)
+        assert cache.lookup(AGENT)[1].success
+    assert http.call_count == 1
+    assert _not_read(caplog) == []
 
 
 # The default client's limit covers finding the host's addresses and every
