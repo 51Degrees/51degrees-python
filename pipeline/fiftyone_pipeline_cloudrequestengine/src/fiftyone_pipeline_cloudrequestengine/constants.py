@@ -151,6 +151,22 @@ class Constants:
         RESOURCE_PARAMETER, LICENSE_PARAMETER, LICENCE_SPELLING,
         VALUES_PARAMETER)
 
+    # Evidence the request leaves out, in lower case, matched as the whole
+    # key or after a dot. The specification lists it. See is_sent in
+    # cloudrequestengine.py.
+    NEVER_SENT_EVIDENCE = ("header.cookie", "request-query", "request-path")
+
+    # Evidence the request leaves out unless a FlowElement in the pipeline
+    # accepts that exact key, matched in the same way. The service needs it
+    # to create a 51Did from a hashed email.
+    SENT_IF_ACCEPTED_EVIDENCE = ("id.email", "id.salt")
+
+    # The parameters the JavaScript Builder's specification lists as its
+    # accepted Evidence. Its filter also passes every other parameter, only
+    # so that it can send them back to the callback.
+    JAVASCRIPT_BUILDER_PARAMETERS = (
+        "query.fod-js-object-name", "query.fod-js-enable-cookies")
+
     # Evidence names, under any prefix, that make a request one made for a
     # single visitor, being the session id and the sequence of a page
     # iteration and the visitor's JA4 and HTTP/2 settings. A request
