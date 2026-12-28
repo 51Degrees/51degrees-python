@@ -1154,7 +1154,9 @@ class CloudRequestEngine(Engine):
         if len(self.requested_properties) > 0:
             self.report_properties_not_covered(result)
 
-        data = AspectDataDictionary(self, {"cloud" : result})
+        data = AspectDataDictionary(self, {
+            Constants.JSON_RESPONSE: result,
+            Constants.OLD_JSON_RESPONSE: result})
         # Why the sealed result was not sent, or None. Read by DerivedCloud.
         # Never the sealed result itself.
         data._human_confidence_not_sent = not_sent

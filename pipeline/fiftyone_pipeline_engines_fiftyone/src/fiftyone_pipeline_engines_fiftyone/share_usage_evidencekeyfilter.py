@@ -34,8 +34,9 @@ FIFTYONE_PREFIX = "51d_"
 # make each page a visitor opens look like a new session to the tracker.
 # 'header.cookie' is the Cookie header, which carries every cookie, and the
 # cookies that are shared are shared as their own 'cookie.' evidence.
-# 'humanconfidence' is a sealed result, which is redeemed once, and
-# 'humanconfidencepage' names the page it came from.
+# 'humanconfidence' is a sealed Human Confidence result and
+# 'humanconfidencepage' the page id it is sent back with, which only the server
+# that served the page may use.
 NEVER_SHARED_KEYS = (
     "id.email", "id.salt", "request-query", "request-path", "header.cookie",
     "humanconfidence", "humanconfidencepage")
@@ -85,7 +86,8 @@ class ShareUsageEvidenceKeyFilter(BasicListEvidenceKeyFilter):
     names start with 51D_ or the Pipeline uses them as evidence, whatever
     the other settings. Headers are shared unless they are blocked, and
     session values only when their names start with 51D_. Any other
-    evidence is shared.
+    evidence is shared. The evidence that is never shared, which
+    NEVER_SHARED_KEYS names, is left out of all of these.
     """
 
     def __init__(
@@ -103,7 +105,8 @@ class ShareUsageEvidenceKeyFilter(BasicListEvidenceKeyFilter):
         @type query_whitelist: list or str
         @param query_whitelist: deprecated, and has no effect. A query
         string or form parameter is shared only when its name starts with
-        51D_ or the Pipeline uses it as evidence.
+        51D_ or the Pipeline uses it as evidence, and never when it is
+        evidence that is never shared.
         @type header_blacklist: list or str
         @param header_blacklist: headers not to share. A string is read as
         names separated by commas.
@@ -215,7 +218,9 @@ class ShareUsageTrackerEvidenceKeyFilter(ShareUsageEvidenceKeyFilter):
     """
     The evidence the ShareUsageTracker compares to decide whether a request
     repeats one already shared. The session id and sequence number are left
-    out, because they make every request different.
+    out, because they make every request different. The evidence that is never
+    shared is left out too, so two requests that differ only in it are the
+    same.
     """
 
     def filter_evidence_key(self, key, pipeline=None):

@@ -40,6 +40,7 @@ from fiftyone_pipeline_core.elementdata_dictionary import \
     ElementDataDictionary
 from fiftyone_pipeline_core.evidence_keyfilter import EvidenceKeyFilter
 from fiftyone_pipeline_core.flowelement import FlowElement
+from fiftyone_pipeline_core.logger import Logger
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_pipeline_core.web import javascript_response, json_response
 
@@ -110,6 +111,68 @@ class Unlisted(FlowElement):
 
     def get_evidence_key_filter(self):
         return OnlyUserAgent()
+
+
+class Unread(FlowElement):
+    """An element whose filter raises while it is down, as the Cloud Request
+    Engine's does while its list of keys can't be fetched."""
+
+    def __init__(self):
+        super(Unread, self).__init__()
+        self.datakey = "unread"
+        self.down = True
+
+    def process_internal(self, flowdata):
+        self.get_evidence_key_filter()
+        flowdata.set_element_data(ElementDataDictionary(self, {}))
+
+    def get_evidence_key_filter(self):
+        if self.down:
+            raise ConnectionError("a-made-up-message")
+        return BasicListEvidenceKeyFilter(["header.user-agent"])
+
+
+class UnreadKey(Unread):
+    """An element whose filter is given at any time, and raises when it is
+    asked about a key while the element is down."""
+
+    def get_evidence_key_filter(self):
+        return AsksItsElement(self)
+
+
+class AsksItsElement(BasicListEvidenceKeyFilter):
+
+    def __init__(self, element):
+        super(AsksItsElement, self).__init__(["header.user-agent"])
+        self.element = element
+
+    def filter_evidence_key(self, key):
+        if self.element.down:
+            raise ConnectionError("a-made-up-message")
+        return super(AsksItsElement, self).filter_evidence_key(key)
+
+
+class StopsAnswering(Unread):
+    """An element whose filter raises from when it has processed."""
+
+    def __init__(self):
+        super(StopsAnswering, self).__init__()
+        self.down = False
+
+    def process_internal(self, flowdata):
+        super(StopsAnswering, self).process_internal(flowdata)
+        self.down = True
+
+
+class Recording(Logger):
+    """Keeps the warnings and the errors logged."""
+
+    def __init__(self):
+        super(Recording, self).__init__("warning")
+        self.logged = []
+
+    def log_internal(self, level, log):
+        self.logged.append((level, log["message"]))
 
 
 class OnlyUserAgent(EvidenceKeyFilter):
@@ -368,7 +431,7 @@ class ClientSideCacheTests(unittest.TestCase):
         """The web integration may add the request itself as
         server.http-request, for the usage sharing element. It holds the
         request's every header, If-None-Match included, so it must not be
-        hashed, even though the JavaScript builder accepts every key."""
+        hashed, whatever the elements accept."""
 
         def with_web_request(request):
             evidence = webevidence(request)
@@ -497,6 +560,88 @@ class ClientSideCacheTests(unittest.TestCase):
         response = self.client.get("/51Degrees.core.js", headers=headers)
         self.assertEqual(200, response.status_code)
         self.assertEqual(CACHEABLE, response.headers.get("Cache-Control"))
+
+    def unread(self, suppress, element):
+        """The logger, and a client of the two endpoints, whose Pipeline
+        holds the element and one that lists header.x-field."""
+
+        logger = Recording()
+        pipeline = PipelineBuilder({
+            "javascript_builder_settings": {"endpoint": "/json"},
+            "suppress_process_exceptions": suppress,
+        }).add(element).add(Listed(["header.x-field"])) \
+            .add_logger(logger).build()
+        self.addCleanup(pipeline.close)
+        app = Flask(__name__)
+        app.testing = True
+
+        @app.route("/51Degrees.core.js")
+        def javascript():
+            return javascript_response(pipeline, request)
+
+        @app.route("/json", methods=["POST"])
+        def results():
+            return json_response(pipeline, request)
+
+        return logger, app.test_client()
+
+    def test_a_request_is_processed_while_a_filter_cannot_be_read(self):
+        """There is no ETag to match, so "*" gets no 304 or 412 either. The
+        warning is logged once for each request and holds no evidence."""
+
+        for element in (Unread(), UnreadKey()):
+            with self.subTest(type(element).__name__):
+                self.processed_while_down(element)
+
+    def processed_while_down(self, element):
+        logger, browser = self.unread(True, element)
+        headers = {"User-Agent": CHROME, "If-None-Match": "*"}
+        address = "/51Degrees.core.js?field=a-value"
+        for send in (
+                lambda: browser.get(address, headers=headers),
+                lambda: browser.post(
+                    "/json", data={"field": "a-value"}, headers=headers)):
+            del logger.logged[:]
+            response = send()
+            self.assertEqual(200, response.status_code)
+            self.assertTrue(response.get_data())
+            self.assertEqual(
+                NOT_CACHEABLE, response.headers.get("Cache-Control"))
+            self.assertNotIn("ETag", response.headers)
+            self.assertIn("X-Field", response.headers["Vary"])
+            warnings = [message for level, message in logger.logged
+                        if level == "warning"]
+            self.assertEqual([
+                "The evidence accepted by unread could not be read, so the "
+                "client-side response has no ETag and is not cached."],
+                warnings)
+
+        element.down = False
+        del logger.logged[:]
+        response = browser.get(address, headers={"User-Agent": CHROME})
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(CACHEABLE, response.headers.get("Cache-Control"))
+        self.assertRegex(response.headers["ETag"], WEAK_ETAG)
+        self.assertIn("User-Agent", response.headers["Vary"])
+        self.assertEqual([], logger.logged)
+
+    def test_a_filter_is_asked_again_when_the_headers_are_set(self):
+        element = StopsAnswering()
+        browser = self.unread(True, element)[1]
+        response = browser.get(
+            "/51Degrees.core.js", headers={"User-Agent": CHROME})
+        self.assertTrue(element.down)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(
+            NOT_CACHEABLE, response.headers.get("Cache-Control"))
+        self.assertNotIn("ETag", response.headers)
+
+    def test_the_applications_setting_decides_whether_the_error_is_raised(
+            self):
+        logger, browser = self.unread(False, Unread())
+        with self.assertRaisesRegex(ConnectionError, "a-made-up-message"):
+            browser.get("/51Degrees.core.js", headers={"User-Agent": CHROME})
+        self.assertEqual("warning", logger.logged[0][0])
 
     def test_the_max_age_can_be_set(self):
         pipeline = PipelineBuilder({

@@ -59,6 +59,7 @@ from .signing import (
     merge,
     public_part,
     sign,
+    sign_bytes,
 )
 from .parity import PARITY_CASES, PARITY_WAIT_SECONDS, parity_http_client
 from .stub_http import Clock, ManualTimer, Route, StubHttpClient, wait_until
@@ -97,6 +98,8 @@ def test_defaults_are_the_reference_defaults():
     assert configuration.allow_inline_directory is False
     assert configuration.trust_forwarded_evidence is False
     assert configuration.max_response_bytes == 256 * 1024
+    assert c.DEFAULT_CONCURRENCY == 64
+    assert configuration.concurrency == 64
 
 
 @pytest.mark.parametrize("name", [
@@ -406,6 +409,24 @@ def test_a_component_key_written_as_a_token_cannot_be_rebuilt(key, rebuilt):
     assert resolver.resolve("signature-agent", component) == rebuilt
 
 
+def test_several_directories_are_fetched_at_the_same_time():
+    origins = ["https://agent-%d.test" % number for number in range(10)]
+    routes = [Route(directory_json(ED25519_TEST_KEY), held=True)
+              for _ in origins]
+    http = StubHttpClient()
+    for origin, route in zip(origins, routes):
+        http.add(origin + "/.well-known/http-message-signatures-directory",
+                 route)
+    evaluator = _evaluator(http, wait_budget_seconds=0)
+    try:
+        for origin in origins:
+            evaluator.evaluate(sign(agent=origin).evidence())
+        assert wait_until(lambda: http.running == len(origins))
+    finally:
+        for route in routes:
+            route.release()
+
+
 def test_a_fetch_that_finds_the_queue_full_reads_directory_unavailable(
         caplog):
     # One thread and a cache of one, so one fetch runs, one waits, and the
@@ -701,6 +722,27 @@ def test_directory_that_cannot_be_had_is_directory_unavailable(status):
     result = _evaluator(http).evaluate(GOOD.evidence())
     assert _outcome(result) == (
         c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)
+
+
+@pytest.mark.parametrize("length,outcome", [
+    (1024, (c.STATUS_VERIFIED, c.REASON_VERIFIED)),
+    (c.MAX_SIGNATURE_BASE_BYTES + 1,
+     (c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)),
+])
+def test_a_directory_signed_over_no_component_is_used_within_the_limit(
+        length, outcome):
+    # The "@signature-params" line is the whole base, and has the length
+    # given.
+    start = ('"@signature-params": ();keyid="' + ED25519_THUMBPRINT +
+             '";tag="http-message-signatures-directory";nonce="')
+    base = start + "a" * (length - len(start) - 1) + '"'
+    signature = base64.b64encode(
+        sign_bytes(ED25519_TEST_KEY, base.encode("ascii"))).decode()
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY), headers={
+            "Signature-Input": "sig1=" + base.split(": ", 1)[1],
+            "Signature": "sig1=:" + signature + ":"})
+    assert _outcome(_evaluator(http).evaluate(GOOD.evidence())) == outcome
 
 
 def _shared_secret_lines(caplog, key_ids, algorithm=None):

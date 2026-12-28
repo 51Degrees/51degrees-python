@@ -116,11 +116,11 @@ either.
 ## Reading the answer
 
 The engine's data holds the raw JSON answer of the cloud service as its
-`cloud` property, and is read under `cloud-response`, the key the
+`json-response` property, and is read under `cloud-response`, the names the
 [Element Data section of the cloud request engine specification](https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-request-engine.md#element-data)
-gives, as in `flowdata.get("cloud-response").get("cloud")`. The old key,
-`cloud`, gives the same data and is deprecated, so read under
-`cloud-response` instead. The old key will be removed in a later release.
+gives, as in `flowdata.get("cloud-response").get("json-response")`. The old
+name for both, `cloud`, still works and is deprecated. It will be removed in
+a later release.
 The engine's own data key is still `cloud`, so
 `pipeline.get_element("cloud")` still finds the engine, and the JSON for the
 browser leaves the engine's data out as before.
