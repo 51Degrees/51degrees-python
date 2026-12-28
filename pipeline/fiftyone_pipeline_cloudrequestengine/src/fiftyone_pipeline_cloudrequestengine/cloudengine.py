@@ -26,7 +26,7 @@ from fiftyone_pipeline_engines.engine import Engine
 from fiftyone_pipeline_core.aspectproperty_value import AspectPropertyValue
 from fiftyone_pipeline_core.jsonbundler import WKT_TYPES
 
-from .clouddata import CloudData
+from .clouddata import CloudData, CloudRequestFailedService
 from .clouddata import \
     OnPremiseMissingPropertyService as CloudMissingPropertyService
 from .constants import Constants
@@ -149,6 +149,24 @@ class CloudEngine(Engine):
         """
 
         return self.process_internal(flowdata)
+
+    def _cloud_request_failed(self, flowdata):
+
+        """!
+        Whether the CloudRequestEngine raised an error for this FlowData
+        and left no response in it.
+        """
+
+        if (self._request_engine is None
+                or self._request_engine.datakey not in flowdata.errors):
+            return False
+        for key in (Constants.RESPONSE_DATA_KEY, Constants.OLD_DATA_KEY):
+            try:
+                if flowdata.get(key) is not None:
+                    return False
+            except Exception:  # pylint: disable=broad-exception-caught
+                pass
+        return True
 
     def on_registration(self, pipeline):
  
@@ -325,10 +343,22 @@ class CloudEngine(Engine):
         This organises and parses data returned from the Cloud Request Engine
         and adds it to the FlowData
 
+        Where the request to the cloud service failed there is nothing to
+        process. The CloudRequestEngine has given the error, so this engine
+        adds none, and each property of its data says the request failed.
+
         @type flowdata: FlowData
         @param flowdata: FlowData to process
 
         """
+
+        if self._cloud_request_failed(flowdata):
+            self._log("info", "The engine with key " + self.datakey + " did "
+                      "not process, because the cloud request failed.")
+            data = CloudData(self, {})
+            data.missing_property_service = CloudRequestFailedService()
+            flowdata.set_element_data(data)
+            return
 
         # The CloudRequestEngine has processed first, so its discovery may
         # have completed since this engine last looked.
