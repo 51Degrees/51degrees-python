@@ -46,8 +46,36 @@ The evidence keys are `header.signature`, `header.signature-input` and
 request line under `server.request-method`, `server.request-path` and
 `server.request-query`. In a pipeline, the request line comes from the web
 request that `webevidence` adds as `server.http-request` where the evidence
-does not have all three. Their `query.` forms are read only when the
-configuration trusts forwarded evidence.
+does not have all three. Their `query.` forms are checked as a signature only
+when the configuration trusts forwarded evidence. Otherwise only
+`query.signature` and `query.signature-input` are accepted, to say that a
+signature was passed on.
+
+A signature can cover the scheme of the request, on its own or as part of the
+address. The element takes the scheme from the first of these that applies:
+
+1. The `fixed_scheme` setting.
+2. The `Forwarded`, `X-Origin-Proto`, and `X-Forwarded-Proto` headers, if
+   `trust_forwarded_evidence` is on. If two of them disagree, or one can't be
+   read, the scheme isn't known.
+3. `server.request-scheme`, which `webevidence` sets to the scheme of the
+   connection. With `ProxyFix`, that's the scheme from before the one nearest
+   your application. If your server takes the scheme from a header itself, it's
+   the scheme the server set.
+4. `header.protocol`, if none of those three headers is there.
+
+If the scheme isn't known, a signature that needs it is Unverified with reason
+`ComponentUnavailable`.
+
+If your gateway takes HTTPS and calls your site over HTTP, set `fixed_scheme`
+to `https`. A signature an agent made for your `https` address then checks out.
+
+Sometimes a request has no signature headers, but its query string or form has
+a `signature` and a `signature-input` that says `web-bot-auth`. That's a
+signature another server passed on. The element doesn't check it and reports
+Unverified with reason `ForwardedNotTrusted`. The server that received the
+headers is the place to check it. The reason is there to help you set up your
+servers, so don't base a decision about the request on it.
 
 The request line has to be exactly as it was sent, so the WSGI server must
 give the request target as `RAW_URI` or `REQUEST_URI`. With a server that
@@ -120,7 +148,8 @@ underscores.
 | max_lifetime_seconds | 0 | The longest a signature may be valid for, or 0 for no limit. |
 | allow_legacy_signature_agent | True | Whether the bare quoted form of `Signature-Agent` is read. |
 | allow_inline_directory | False | Whether a key set carried in a `data:` URI is used. |
-| trust_forwarded_evidence | False | Whether the `query.` forms of the evidence are read. Turn it on only in a service that receives evidence forwarded by a caller's own pipeline and that no browser can reach, because the query string of a page's address becomes `query.` evidence too. |
+| trust_forwarded_evidence | False | Whether the `query.` forms of the evidence are read, and whether the scheme in `Forwarded`, `X-Origin-Proto`, or `X-Forwarded-Proto` counts. Turn it on only in a service of your own that only your own servers can call. |
+| fixed_scheme | None | The scheme of every request to your site, `http` or `https`. Any other value is refused when the element is built. |
 | max_response_bytes | 262144 | The most bytes read from a directory or agent card. |
 | concurrency | 64 | The most fetches run at once. A fetch that finds them all running waits for one to finish. At most four fetches for each one run at once wait, and no more than `cache_size`. A fetch past that is not sent, reads as Unverified with the reason DirectoryUnavailable, and is not remembered as a failure. Each fetch holds a thread and a connection while it runs, so a small site can set a lower number. |
 | clock | the system clock | What gives the time in seconds since the epoch. |

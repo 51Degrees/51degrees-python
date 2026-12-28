@@ -91,7 +91,7 @@ class SignatureAgentEntry:
         self.inline_directory = inline_directory
 
 
-def parse_signature_agent(header, allow_legacy_form):
+def parse_signature_agent(header, allow_legacy_form, read=None):
     """!
     Read the Signature-Agent header.
 
@@ -100,6 +100,9 @@ def parse_signature_agent(header, allow_legacy_form):
     @type allow_legacy_form: bool
     @param allow_legacy_form: Whether the bare quoted string form the earlier
     drafts used is read
+    @type read: callable
+    @param read: Reads the header as a dictionary, parse_dictionary unless
+    another is given
     @rtype: list
     @return: A SignatureAgentEntry for each member, or None when the header
     cannot be read
@@ -115,7 +118,7 @@ def parse_signature_agent(header, allow_legacy_form):
             return None
         entry = _create("", item)
         return None if entry is None else [entry]
-    dictionary = parse_dictionary(header)
+    dictionary = (read or parse_dictionary)(header)
     if dictionary is None:
         return None
     entries = []

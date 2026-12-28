@@ -42,6 +42,9 @@ class Messages:
     NO_VALUE_DETAIL_INLINE_DIRECTORY = \
         "The agent sent its key with the request rather than publishing " \
         "it, which this element does not accept."
+    NO_VALUE_DETAIL_FORWARDED = \
+        "The signature was not in the request headers, so this element did " \
+        "not check it."
     NO_VALUE_PURPOSE_NOT_READ = \
         "The signature was not verified so the directory was not read"
     NO_VALUE_PURPOSE_NOT_STATED = \

@@ -311,7 +311,8 @@ def test_a_forwarded_signature_counts_when_forwarded_evidence_is_trusted():
     assert _outcome(result) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
     assert result.web_bot_auth is True
     untrusted = _evaluator().evaluate(evidence)
-    assert _outcome(untrusted) == (c.STATUS_ABSENT, c.REASON_NO_SIGNATURE)
+    assert _outcome(untrusted) == (
+        c.STATUS_UNVERIFIED, c.REASON_FORWARDED_NOT_TRUSTED)
     assert untrusted.web_bot_auth is False
 
 
@@ -404,7 +405,8 @@ def test_a_component_key_written_as_a_token_cannot_be_rebuilt(key, rebuilt):
         'sig1=("signature-agent";key=' + key + ')')["sig1"].items[0]
     resolver = evaluator_module._ComponentResolver(
         lambda name: {"header.signature-agent":
-                      'agent1="https://agent.test"'}.get(name), "header")
+                      'agent1="https://agent.test"'}.get(name), "header",
+        None, False)
     assert resolver.resolve("signature-agent", component) == rebuilt
 
 

@@ -606,25 +606,25 @@
    "query.session-id": "parity-agent-signature-query-string"
   },
   "expected": {
-   "status": "Absent",
-   "reason": "NoSignature",
+   "status": "Unverified",
+   "reason": "ForwardedNotTrusted",
    "agent": {
-    "noValue": "No signature headers were present in the request"
+    "noValue": "The signature was not in the request headers, so this element did not check it."
    },
    "keyid": {
-    "noValue": "No signature headers were present in the request"
+    "noValue": "The signature was not in the request headers, so this element did not check it."
    },
    "algorithm": {
-    "noValue": "No signature headers were present in the request"
+    "noValue": "The signature was not in the request headers, so this element did not check it."
    },
    "created": {
-    "noValue": "No signature headers were present in the request"
+    "noValue": "The signature was not in the request headers, so this element did not check it."
    },
    "expires": {
-    "noValue": "No signature headers were present in the request"
+    "noValue": "The signature was not in the request headers, so this element did not check it."
    },
    "nonce": {
-    "noValue": "No signature headers were present in the request"
+    "noValue": "The signature was not in the request headers, so this element did not check it."
    },
    "purpose": {
     "noValue": "The signature was not verified so the directory was not read"
@@ -3195,25 +3195,25 @@
    "header.signature-agent": "agent1=\"https://agent.parity.test\""
   },
   "expected": {
-   "status": "Absent",
-   "reason": "NoSignature",
+   "status": "Unverified",
+   "reason": "ForwardedNotTrusted",
    "agent": {
-    "noValue": "No signature headers were present in the request"
+    "noValue": "The signature was not in the request headers, so this element did not check it."
    },
    "keyid": {
-    "noValue": "No signature headers were present in the request"
+    "noValue": "The signature was not in the request headers, so this element did not check it."
    },
    "algorithm": {
-    "noValue": "No signature headers were present in the request"
+    "noValue": "The signature was not in the request headers, so this element did not check it."
    },
    "created": {
-    "noValue": "No signature headers were present in the request"
+    "noValue": "The signature was not in the request headers, so this element did not check it."
    },
    "expires": {
-    "noValue": "No signature headers were present in the request"
+    "noValue": "The signature was not in the request headers, so this element did not check it."
    },
    "nonce": {
-    "noValue": "No signature headers were present in the request"
+    "noValue": "The signature was not in the request headers, so this element did not check it."
    },
    "purpose": {
     "noValue": "The signature was not verified so the directory was not read"

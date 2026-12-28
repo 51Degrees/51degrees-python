@@ -143,6 +143,25 @@ def request_line_query(request):
     target = target.split("#", 1)[0]
     return target.split("?", 1)[1] if "?" in target else ""
 
+def connection_scheme(request):
+    """!
+    The scheme of the connection as the server gives it to WSGI. Werkzeug's
+    ProxyFix keeps the value it finds, so that one is read where it is there.
+    Of several, the one nearest the application is the last to keep its own,
+    so what it found is read. A server or another middleware that takes the
+    scheme from a header itself leaves nothing to tell it by.
+
+    @type request: Request
+    @param request: A Request object
+    @rtype: str
+    @return: "http" or "https"
+    """
+    environ = request.environ
+    replaced = environ.get("werkzeug.proxy_fix.orig") or environ
+    return "https" if replaced.get("wsgi.url_scheme") in ("https", "wss") \
+        else "http"
+
+
 def webevidence(request):
 
     """!
@@ -200,10 +219,10 @@ def webevidence(request):
 
     webevidence["server.host-ip"] =  request.host
 
-    if (request.is_secure):
-        webevidence["header.protocol"] = "https"
-    else:
-        webevidence["header.protocol"] = "http"
+    # The scheme as the application has it, which a middleware in front of it,
+    # such as ProxyFix, can take from a header.
+    webevidence["header.protocol"] = "https" if request.is_secure else "http"
+    webevidence["server.request-scheme"] = connection_scheme(request)
 
     # The request itself, for the usage sharing element, which accepts no
     # evidence and shares what it finds. A read-only view of the parts above
@@ -465,16 +484,18 @@ def _vary(elements, request):
 
     # The headers in the elements' evidence key filters, whether or not this
     # request carried them, so a cache re-fetches when one that was absent
-    # appears. An element whose filter is a list names every header in it. A
+    # appears. An element whose filter is a list names every header in it, and
+    # those in the filter's unlisted_vary, which it accepts without listing. A
     # filter that cannot list its keys is asked about the request's own
     # headers one by one instead.
     carried = [name.lower() for name, _ in request.headers]
     names = set()
     for element in elements:
-        listed = getattr(element.get_evidence_key_filter(), "list", None)
+        accepted = element.get_evidence_key_filter()
+        listed = getattr(accepted, "list", None)
         keys = listed if listed is not None else \
             ["header." + name for name in carried]
-        for key in keys:
+        for key in [*keys, *getattr(accepted, "unlisted_vary", ())]:
             key = str(key).lower()
             if key.startswith("header.") and _uses(element, key) and \
                     _FIELD_NAME.match(key[len("header."):]):
