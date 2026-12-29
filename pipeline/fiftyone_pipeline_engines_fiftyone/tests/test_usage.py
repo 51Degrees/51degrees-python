@@ -170,6 +170,15 @@ def client_ips(received):
     return ips
 
 
+def entry_count(received):
+    """!
+    How many entries the usage data received holds. An entry that is queued
+    before the sending thread takes the one ahead of it goes in the same
+    message, so the number of messages can differ from one run to the next.
+    """
+    return sum(data.count("<Device>") for data in received)
+
+
 ######################################
 # The Tests
 
@@ -283,28 +292,29 @@ class UsageTests(unittest.TestCase):
         service answers, with no more requests processed.
         """
 
+        clock = self.manual_clock()
         usage, pipeline = self.back_off_pipeline()
         self.fail_sends(pipeline, 10)
-        paused_at = time.monotonic()
+        self.wait_for(
+            lambda: clock.timers,
+            lambda: "Ten failed sends did not start a pause.")
 
+        clock.advance(2 - LAST_PART_OF_PAUSE_SECONDS)
         queued = [self.process_unique(pipeline) for i in range(5)]
-        sleep(0.7)
+        self.assertFalse(
+            usage._sending, "The pause ended before two seconds.")
         self.assertEqual(
             len(app.attempts), 10,
             "Sends were made during the pause that ten failed sends "
             "should have started.")
 
         app.status = 200
+        clock.advance(LAST_PART_OF_PAUSE_SECONDS)
         self.wait_for(
             lambda: all(ip in client_ips(app.received) for ip in queued),
             lambda: "The evidence processed during the pause was not all "
                 f"sent once the service answered. Sent: "
                 f"{client_ips(app.received)}")
-        waited = app.attempts[10] - paused_at
-        self.assertGreaterEqual(
-            waited, 1.5,
-            f"Sending resumed {waited:.2f} seconds after the pause started, "
-            "before the two second pause ended.")
 
     def test_back_off_close_while_paused(self):
         """!
@@ -312,18 +322,34 @@ class UsageTests(unittest.TestCase):
         pause to end, and sends nothing.
         """
 
+        clock = self.manual_clock()
         usage, pipeline = self.back_off_pipeline()
         self.fail_sends(pipeline, 10)
+        self.wait_for(
+            lambda: clock.timers,
+            lambda: "Ten failed sends did not start a pause.")
+        # Closing sleeps only while a send is still ending, so wait for that.
+        self.wait_until_sent(usage)
         self.process_unique(pipeline)
         self.process_unique(pipeline)
 
-        start = time.monotonic()
-        usage.close()
-        took = time.monotonic() - start
+        # The clock has stopped, so the pause can't end, and closing isn't
+        # ended by its own bound before the wait below fails the test.
+        usage.cleanup_timeout_seconds = 60
+        closed = []
+        slept = []
 
-        self.assertLess(
-            took, 1.5,
-            f"Closing took {took:.2f} seconds, as it waited for the pause.")
+        def close():
+            usage.close()
+            closed.append(True)
+
+        with mock.patch.object(
+                share_usage.time, "sleep", side_effect=slept.append):
+            threading.Thread(target=close, daemon=True).start()
+            self.wait_for(
+                lambda: closed,
+                lambda: "Closing waited for the pause, or failed.")
+        self.assertEqual([], slept, "Closing slept during the pause.")
         self.assertEqual(
             len(app.attempts), 10,
             "A send was made during the pause or when closing.")
@@ -468,6 +494,7 @@ class UsageTests(unittest.TestCase):
         in fewer messages.
         """
 
+        clock = self.manual_clock()
         usage = ShareUsage(
             requested_package_size=2,
             endpoint=testEndpoint,
@@ -480,12 +507,13 @@ class UsageTests(unittest.TestCase):
         self.process_unique(pipeline)
         self.process_unique(pipeline)
         self.wait_for(
-            lambda: len(app.attempts) == 1,
-            lambda: "The first send was not made.")
+            lambda: clock.timers,
+            lambda: "The first failed send did not start a pause.")
         for i in range(6):
             self.process_unique(pipeline)
 
         app.status = 200
+        clock.advance(1)
         self.wait_for(
             lambda: len(client_ips(app.received)) == 6,
             lambda: f"Not all entries were sent: {client_ips(app.received)}")
@@ -945,6 +973,10 @@ class UsageTests(unittest.TestCase):
         flowdata1 = pipeline.create_flowdata()
         flowdata1.evidence.add("header.user-agent", "ua 1")
         flowdata1.process()
+        # The first is sent before the second is queued, so they can't go in
+        # one message.
+        self.wait_until_sent(usage)
+        self.assertEqual(len(app.received), 1)
         flowdata2 = pipeline.create_flowdata()
         flowdata2.evidence.add("header.user-agent", "ua 2")
         flowdata2.process()
@@ -1309,7 +1341,7 @@ class UsageTests(unittest.TestCase):
             flowdata.process()
 
         self.wait_until_sent(usage)
-        self.assertEqual(len(app.received), 1)
+        self.assertEqual(entry_count(app.received), 1)
         self.assertNotIn("session value", app.received[0])
         self.assertFalse(usage.get_evidence_key_filter().filter_evidence_key("cookie.sessionid"))
         self.assertFalse(usage.track_session)
@@ -1337,7 +1369,7 @@ class UsageTests(unittest.TestCase):
             flowdata.process()
 
         self.wait_until_sent(usage)
-        self.assertEqual(len(app.received), 2)
+        self.assertEqual(entry_count(app.received), 2)
         received = "\n".join(app.received)
         self.assertEqual(received.count("repeated user agent"), 2)
         self.assertNotIn("session value", received)
@@ -1389,7 +1421,7 @@ class UsageTests(unittest.TestCase):
             flowdata.process()
 
         self.wait_until_sent(usage)
-        self.assertEqual(len(app.received), 1)
+        self.assertEqual(entry_count(app.received), 1)
         self.assertIn("<SessionId>session 1</SessionId>", app.received[0])
 
     def test_evidence_without_a_prefix(self):
