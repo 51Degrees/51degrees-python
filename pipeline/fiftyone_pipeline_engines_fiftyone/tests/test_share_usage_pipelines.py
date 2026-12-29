@@ -37,6 +37,7 @@ import requests
 
 from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+from fiftyone_pipeline_engines_fiftyone import share_usage
 from fiftyone_pipeline_engines_fiftyone.share_usage import ShareUsage
 
 NO_DEFAULT_ELEMENTS = {
@@ -123,11 +124,14 @@ def element_in_two_pipelines():
     """One usage sharing element added to two Pipelines, with a clock the
     test moves. It waits until the lookup of the server's address has
     ended, as a record written before then does not count as carrying the
-    invariant values."""
-    usage = ShareUsage(requested_package_size=1000,
-                       endpoint="http://127.0.0.1:9")
-    if not usage._server_ip_found.wait(60):
-        raise AssertionError("The lookup of the server's address did not end.")
+    invariant values. That lookup gives an address at once, because the
+    system's own can take long."""
+    with mock.patch.object(share_usage, "host_address", lambda: "192.0.2.10"):
+        usage = ShareUsage(requested_package_size=1000,
+                           endpoint="http://127.0.0.1:9")
+        if not usage._server_ip_found.wait(60):
+            raise AssertionError(
+                "The lookup of the server's address did not end.")
     clock = Clock()
     usage._clock = clock
     first = PipelineBuilder(NO_DEFAULT_ELEMENTS) \
