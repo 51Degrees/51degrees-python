@@ -122,7 +122,9 @@ class PackageTests(unittest.TestCase):
         usage = ShareUsage(**QUEUE_ONLY)
         # A record written before the lookup of the server's address ends
         # does not count as carrying them, so wait for it.
-        usage._server_ip_found.wait(10)
+        if not usage._server_ip_found.wait(60):
+            raise AssertionError(
+                "The lookup of the server's address did not end.")
         records = records_of(usage, [
             {"header.user-agent": "first"},
             {"header.user-agent": "second"},

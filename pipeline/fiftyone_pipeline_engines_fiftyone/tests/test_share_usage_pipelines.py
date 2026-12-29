@@ -120,7 +120,8 @@ def element_in_two_pipelines():
     invariant values."""
     usage = ShareUsage(requested_package_size=1000,
                        endpoint="http://127.0.0.1:9")
-    usage._server_ip_found.wait(10)
+    if not usage._server_ip_found.wait(60):
+        raise AssertionError("The lookup of the server's address did not end.")
     clock = Clock()
     usage._clock = clock
     first = PipelineBuilder(NO_DEFAULT_ELEMENTS) \
