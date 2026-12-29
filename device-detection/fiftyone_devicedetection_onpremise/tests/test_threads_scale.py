@@ -65,13 +65,15 @@ ROUNDS = 5
 
 # The most times the threads may stop to wait in 1,000 lookups. On Python
 # 3.14t it was at most 1.4, in 160 runs on 4 processors, alone and shared with
-# up to 32 busy processes. On 3.13t threads wait for the interpreter's own
+# up to 32 busy processes, and 0.6 on the ubuntu-latest runner, in GitHub
+# Actions run 52452977288. On 3.13t threads wait for the interpreter's own
 # locks, so it shows nothing about the lookups there.
 MAXIMUM_WAITS = 4
 
 # The most CPU time a lookup may take on a thread, as a multiple of the CPU
 # time it takes in a process. In the same runs it was at most 1.3 on 3.14t, and
-# at most 1.47 in 160 runs on 3.13t.
+# at most 1.47 in 160 runs on 3.13t. In the same GitHub Actions run it was 0.9
+# on 3.14t and 1.13 on 3.13t.
 MAXIMUM_CPU_TIME = 1.9
 
 FREE_THREADED = sysconfig.get_config_var("Py_GIL_DISABLED") == 1
