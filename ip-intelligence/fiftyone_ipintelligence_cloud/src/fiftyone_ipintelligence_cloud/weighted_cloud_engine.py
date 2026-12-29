@@ -25,6 +25,7 @@ The base of the cloud engines whose section of the cloud response holds
 weighted values.
 """
 
+from fiftyone_pipeline_cloudrequestengine.clouddata import CloudData
 from fiftyone_pipeline_cloudrequestengine.cloudengine import CloudEngine
 from fiftyone_pipeline_core.aspectproperty_value import AspectPropertyValue
 
@@ -41,11 +42,19 @@ class WeightedCloudEngine(CloudEngine):
     engines use.
     """
 
+    # The class of the engine's data, a CloudData.
+    _data_class = CloudData
+
     def process_internal(self, flowdata):
 
         super(WeightedCloudEngine, self).process_internal(flowdata)
 
         element_data = flowdata.get(self.datakey)
+        if type(element_data) is not self._data_class:
+            missing_property_service = element_data.missing_property_service
+            element_data = self._data_class(self, element_data.contents)
+            element_data.missing_property_service = missing_property_service
+            flowdata.set_element_data(element_data)
 
         weighted_keys = {
             name.lower()
