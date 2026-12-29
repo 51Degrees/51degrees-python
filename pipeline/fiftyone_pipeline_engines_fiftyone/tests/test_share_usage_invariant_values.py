@@ -133,7 +133,9 @@ def element_with_clock(wait_for_server_ip=True):
     count as carrying the invariant values."""
     usage = ShareUsage(**QUEUE_ONLY)
     if wait_for_server_ip:
-        usage._server_ip_found.wait(LOOKUP_WAIT_SECONDS)
+        if not usage._server_ip_found.wait(LOOKUP_WAIT_SECONDS):
+            raise AssertionError(
+                "The lookup of the server's address did not end.")
     clock = Clock()
     usage._clock = clock
     pipeline = PipelineBuilder(NO_DEFAULT_ELEMENTS).add(usage).build()

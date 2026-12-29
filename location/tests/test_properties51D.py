@@ -24,7 +24,6 @@ import os
 import unittest
 
 from fiftyone_location.location_pipelinebuilder import LocationPipelineBuilder
-from .test_helper import *
 from .live_cloud import find_resource_key, no_resource_key
 
 location_LAT = '51.4578261';
@@ -44,6 +43,18 @@ flowData.evidence.add('query.51D_Pos_latitude', location_LAT);
 flowData.evidence.add('query.51D_Pos_longitude', location_LON);
 flowData.process()
 
+# The Python types the value of a property can have, by the name of its type in
+# the cloud's metadata. A Double that is a whole number can be sent without a
+# decimal point, and is then an int.
+PYTHON_TYPES = {
+    "Array": (list,),
+    "Boolean": (bool,),
+    "Double": (float, int),
+    "Int32": (int,),
+    "JavaScript": (str,),
+    "String": (str,),
+}
+
 class PropertyTests(unittest.TestCase):
 
     def test_available_properties_fiftyonedegrees(self):
@@ -59,12 +70,11 @@ class PropertyTests(unittest.TestCase):
         for propertykey, propertymeta in properties_list.items():
             property = propertymeta["name"].lower()
             dd_property_value = location[property]
-            self.assertIsNotNone("Property: " + property +" is not present in the results.", dd_property_value)
+            self.assertIsNotNone(dd_property_value, "Property: " + property +" is not present in the results.")
             if(dd_property_value.has_value()):
-                self.assertNotEqual(property + ".value should not be null", dd_property_value.value(), "noValue")
-                self.assertIsNotNone(property + ".value should not be null", dd_property_value.value())
+                self.assertIsNotNone(dd_property_value.value(), property + ".value should not be null")
             else:
-                self.assertIsNotNone(property + ".noValueMessage should not be null", dd_property_value.no_value_message())
+                self.assertTrue(dd_property_value.no_value_message(), property + ".noValueMessage should not be empty")
 
     def test_value_types_fiftyonedegrees(self):
 
@@ -77,16 +87,17 @@ class PropertyTests(unittest.TestCase):
         # Get list of all the properties in the engine
         properties_list = location_engine.get_properties()
 
-        # Run test check valuetypes of properties
-        for propertykey, propertymeta in properties_list.items():
-            # Engine properties
-            property = propertymeta["name"].lower()
-            expected_type = propertymeta["type"]
-
-            # Flowdata properties
-            dd_property_value = location[property]
-            if dd_property_value.has_value():
-                self.assertIsNotNone("Property: " + property +" is not present in the results.", dd_property_value)
-                value = dd_property_value.value()
-                self.assertTrue("Expected type for " + property + " is " + expected_type +
-                " but actual type is " + get_value_type(value), is_same_type(value, expected_type))
+        # Every property whose value is not of the type its metadata names.
+        wrong = []
+        compared = 0
+        for propertymeta in properties_list.values():
+            property_value = location[propertymeta["name"].lower()]
+            if not property_value.has_value():
+                continue
+            compared += 1
+            value = property_value.value()
+            if type(value) not in PYTHON_TYPES.get(propertymeta["type"], ()):
+                wrong.append((propertymeta["name"], propertymeta["type"],
+                              type(value).__name__))
+        self.assertEqual([], wrong)
+        self.assertGreater(compared, 0)
