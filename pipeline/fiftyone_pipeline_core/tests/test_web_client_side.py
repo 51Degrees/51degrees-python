@@ -587,7 +587,8 @@ class ClientSideCacheTests(unittest.TestCase):
 
     def test_a_request_is_processed_while_a_filter_cannot_be_read(self):
         """There is no ETag to match, so "*" gets no 304 or 412 either. The
-        warning is logged once for each request and holds no evidence."""
+        web integration and the JavaScript Builder each log one warning for
+        a request, and neither holds any evidence."""
 
         for element in (Unread(), UnreadKey()):
             with self.subTest(type(element).__name__):
@@ -613,7 +614,9 @@ class ClientSideCacheTests(unittest.TestCase):
                         if level == "warning"]
             self.assertEqual([
                 "The evidence accepted by unread could not be read, so the "
-                "client-side response has no ETag and is not cached."],
+                "client-side response has no ETag and is not cached.",
+                "The evidence accepted by unread could not be read, so the "
+                "JavaScript has no parameters that only it accepts."],
                 warnings)
 
         element.down = False
