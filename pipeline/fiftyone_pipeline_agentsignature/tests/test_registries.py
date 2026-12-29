@@ -446,8 +446,8 @@ def _exits():
 
 @pytest.mark.parametrize("answer, reason", [
     (None, "the response status was 404"),
-    (OSError("the network is down"), "the network is down"),
-    (_exits, "1")])
+    (OSError("the network is down"), "it raised OSError"),
+    (_exits, "it raised SystemExit")])
 def test_a_registry_that_fails_costs_only_itself(answer, reason, caplog):
     reading = _Reading(caplog, {
         REGISTRY_URL: answer, NEXT_REGISTRY_URL: _listing("a"),
@@ -748,7 +748,7 @@ def test_the_closing_warning_counts_the_lines_that_name_a_card(caplog):
         _card_url("late"): _card("late")})
     assert reading.read_all() == ["read", "late"]
     assert reading.lines() == [
-        _unread("failed", "the network is down"),
+        _unread("failed", "it raised OSError"),
         _unread("refused", "the address may not be fetched", "DEBUG"),
         _closing(2, 4)]
 
@@ -785,8 +785,11 @@ def test_a_log_handler_or_a_client_that_raises_does_not_end_the_read(
         REGISTRY_URL: _listing("failed", "slow", "after"),
         _card_url("slow"): HELD, _card_url("after"): _card("after")})
 
+    # A trace quotes the line that raises, so the text is not in it.
+    text = "the handler failed"
+
     def raises(*arguments):
-        raise ValueError("the handler failed")
+        raise ValueError(text)
 
     monkeypatch.setattr(registries_module.LOGGER, "warning", raises)
     monkeypatch.setattr(registries_module.FetchAttempt, "stop", raises)
@@ -796,7 +799,52 @@ def test_a_log_handler_or_a_client_that_raises_does_not_end_the_read(
     assert wait_until(lambda: c.FETCH_END_SECONDS in reading.timer.waits)
     reading.client.end(_card_url("slow"), None)
     assert reading.read_all() == ["after"]
-    assert [level for level, _ in reading.lines()] == ["ERROR"]
+    (level, line), = reading.lines()
+    assert level == "ERROR"
+    assert line.startswith("Stopping a fetch at its time limit raised.\n")
+    assert "in raises\n" in line and line.endswith("ValueError")
+    assert text not in line
+
+
+def test_a_timer_that_raises_ends_the_read_with_where_and_its_type(
+        caplog, monkeypatch):
+    reading = _Reading(caplog, {
+        REGISTRY_URL: _listing("a"), _card_url("a"): _card("a")})
+
+    # A trace quotes the line that raises, so the text is not in it.
+    text = "the timer failed"
+
+    def raises(*arguments):
+        raise ValueError(text)
+
+    monkeypatch.setattr(reading.timer, "wait_for", raises)
+    assert reading.read_all() == []
+    (level, line), = reading.lines()
+    assert level == "ERROR"
+    assert line.startswith("Reading the agent card registries raised.\n")
+    assert "in raises\n" in line and line.endswith("ValueError")
+    assert text not in line
+
+
+def test_a_line_gives_an_address_without_its_query_and_fragment(caplog):
+    listed = [_card_url("a?part=1"), _card_url("a?part=2"),
+              _card_url("b?part=3"), _card_url("c?part=4")]
+    registry = REGISTRY_URL + "?list=5#top"
+    keys = _keys_url("shared")
+    reading = _Reading(caplog, {
+        registry: "\n".join(listed),
+        listed[2]: _card("b?part=3", keys), listed[3]: _card("c?part=4", keys)
+    }, (registry, NEXT_REGISTRY_URL + "?list=6"))
+    assert reading.read_all() == ["b?part=3"]
+    # The two that differ only in their query are warned of apart.
+    assert sorted(reading.lines()) == sorted([
+        _unread("a", "the response status was 404"),
+        _unread("a", "the response status was 404"),
+        ("DEBUG", "The agent card at '%s' is ignored, because the agent card "
+         "at '%s' names the same keys and was read first." % (
+             _card_url("c"), _card_url("b"))),
+        _closing(2, 4),
+        _registry_unread(NEXT_REGISTRY_URL, "the response status was 404")])
 
 
 # An hour later.
@@ -1125,7 +1173,7 @@ def test_a_fetch_that_cannot_be_started_is_no_warning(caplog, monkeypatch):
     monkeypatch.setattr(runner, "submit", refuse_second)
     assert reading.read_all() == ["b"]
     assert reading.lines() == [
-        _unread("a", "no thread is left", "DEBUG"), _closing(1, 2)]
+        _unread("a", "it raised RuntimeError", "DEBUG"), _closing(1, 2)]
 
 
 @pytest.mark.parametrize("error", [MemoryError, KeyboardInterrupt])

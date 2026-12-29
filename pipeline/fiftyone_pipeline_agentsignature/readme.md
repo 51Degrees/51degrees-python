@@ -270,7 +270,8 @@ raises, ends that read, and the registry is read again after its hour. Where
 stopping a fetch raises anything but an `Exception`, there is no error line.
 
 Once the element is closed, the lines about the registries are written at the
-debug level only.
+debug level only. They give the address of a registry, and of a card it lists,
+without its query and fragment.
 
 ## Example
 

@@ -29,7 +29,6 @@ IsCrawler in Device Detection's.
 
 import logging
 import os
-import re
 import threading
 import time
 import weakref
@@ -39,7 +38,8 @@ from functools import cached_property
 from . import constants as c
 from .directory import (
     DirectoryCache, DirectoryFetcher, UrllibHttpClient, WaitBudget,
-    WARNINGS_RESET_MINUTES, _after_fork, _log_text, _loggable, is_safe_url)
+    WARNINGS_RESET_MINUTES, _after_fork, _log_text, _loggable, _shown_address,
+    is_safe_url)
 from .keys import MAX_UNIX_SECONDS, MIN_UNIX_SECONDS
 from .log import LOG_GUARD
 from .messages import Messages
@@ -208,16 +208,6 @@ def _addresses(value):
     if value is not None and not isinstance(value, (list, tuple)):
         raise ValueError(Messages.REGISTRY_TYPE)
     return tuple(address for address in value or () if address)
-
-
-def _shown_address(address):
-    # A configured address as a log shows it, without any user information,
-    # query, or fragment.
-    shown = re.split("[?#]", str(address), maxsplit=1)[0]
-    scheme, separator, rest = shown.rpartition("://")
-    authority, slash, path = rest.partition("/")
-    return "".join((scheme, separator, authority.rpartition("@")[2],
-                    slash, path))
 
 
 def _period(value, name):

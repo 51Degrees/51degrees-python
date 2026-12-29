@@ -1182,6 +1182,16 @@ def parse_registry(text):
     return [line for line in lines if is_safe_url(line)]
 
 
+def _shown_address(address):
+    # A configured address as a log shows it, without any user information,
+    # query, or fragment.
+    shown = re.split("[?#]", str(address), maxsplit=1)[0]
+    scheme, separator, rest = shown.rpartition("://")
+    authority, slash, path = rest.partition("/")
+    return "".join((scheme, separator, authority.rpartition("@")[2],
+                    slash, path))
+
+
 def _loggable(text):
     # Text the sender of a request or a remote server chose, as a log entry
     # carries it. Each character that does not print is written as an

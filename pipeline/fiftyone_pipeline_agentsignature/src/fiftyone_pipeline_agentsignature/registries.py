@@ -33,8 +33,8 @@ from concurrent.futures import Future, InvalidStateError
 from . import constants as c
 from .directory import (
     ADDRESS_REFUSED, TIMED_OUT, AddressRefused, FetchAttempt, _FetchRunner,
-    _is_timeout, _loggable)
-from .log import LOG_GUARD
+    _is_timeout, _loggable, _raised, _shown_address)
+from .log import LOG_GUARD, trace_of
 from .messages import Messages
 
 LOGGER = logging.getLogger(__name__)
@@ -181,10 +181,11 @@ class RegistryCards:
     def _run(self, registry):
         try:
             self._read(registry)
-        except Exception:  # noqa: B902
+        except Exception as exception:  # noqa: B902
             # Such as from the caller's own timer.
             with LOG_GUARD:
-                LOGGER.exception("Reading the agent card registries raised.")
+                LOGGER.error("Reading the agent card registries raised.\n%s",
+                             trace_of(exception))
         finally:
             with self._lock:
                 registry.ended()
@@ -220,12 +221,12 @@ class RegistryCards:
                 self._add(registry, card)
         if registry.is_fetching():
             self._log(self._warning(),
-                      Messages.LOG_REGISTRY_READ_ENDED, _loggable(url),
+                      Messages.LOG_REGISTRY_READ_ENDED, _shown(url),
                       STILL_RUNNING)
         if unread > 0:
             self._log(self._warning(),
                       Messages.LOG_REGISTRY_CARDS_UNREAD, unread,
-                      len(addresses), _loggable(url))
+                      len(addresses), _shown(url))
 
     def _add(self, registry, card):
         # Where a card the registry lists before it names the same keys that
@@ -241,7 +242,7 @@ class RegistryCards:
             _settle(future, None)
         if first is not card:
             self._log(self._logger.debug, Messages.LOG_CARD_IGNORED,
-                      _loggable(card.client_id), _loggable(first.client_id))
+                      _shown(card.client_id), _shown(first.client_id))
 
     def _fetch(self, registry, url, fetch, failed):
         # One registry or card, or None once the reason has been logged. The
@@ -259,7 +260,7 @@ class RegistryCards:
             registry.runner.submit(run)
         except RuntimeError as exception:
             # No thread could be started, so nothing was asked for.
-            failed(url, str(exception), False)
+            failed(url, _raised(exception), False)
             return None
         registry.fetch = future
         ended = self._timer.wait_for(future, limit)
@@ -286,30 +287,33 @@ class RegistryCards:
             # The read waits for this result, so anything the client raises
             # is a failure of this fetch alone.
             return None, TIMED_OUT if _is_timeout(exception) else \
-                str(exception) or type(exception).__name__, True
+                _raised(exception), True
 
     @staticmethod
     def _abort(attempt):
         try:
             attempt.stop()
-        except Exception:  # noqa: B902
+        except Exception as exception:  # noqa: B902
             # A client can raise when it is asked to abort.
             with LOG_GUARD:
-                LOGGER.exception("Stopping a fetch at its time limit raised.")
+                LOGGER.error("Stopping a fetch at its time limit raised.\n%s",
+                             trace_of(exception))
 
     def _warning(self):
         return self._logger.debug if self._closed else self._logger.warning
 
     def _registry_failed(self, url, reason, _tried=True):
         self._log(self._warning(), Messages.LOG_REGISTRY_FETCH_FAILED,
-                  _loggable(url), _loggable(reason))
+                  _shown(url), _loggable(reason))
 
     def _card_failed(self, url, reason, tried=True):
-        address = _loggable(url)
+        # The whole address counts, so two that differ only in what the entry
+        # leaves out are warned of apart.
         warns = tried and not self._closed and self._fetcher.is_warned_of(
-            c.AGENT_TYPE_CIMD, address)
+            c.AGENT_TYPE_CIMD, _loggable(url))
         self._log(self._logger.warning if warns else self._logger.debug,
-                  Messages.LOG_CARD_FETCH_FAILED, address, _loggable(reason))
+                  Messages.LOG_CARD_FETCH_FAILED, _shown(url),
+                  _loggable(reason))
 
     @staticmethod
     def _log(log, message, *arguments):
@@ -377,6 +381,11 @@ class _Registry:
 
 def _in_its_hour(fetched, now):
     return now - fetched < c.REGISTRY_LIFETIME_SECONDS
+
+
+def _shown(address):
+    # A registry's or card's address as a log entry gives it.
+    return _loggable(_shown_address(address))
 
 
 def _settle(future, result):
