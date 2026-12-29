@@ -92,8 +92,9 @@ fails when the engine cannot read the format 51Degrees publishes.
 ## Weighted values
 
 A weighted property, such as `mcc`, is given as a list of `value` and
-`weighting`. With the on-premise engine, `get_weighted` gives any other
-property in the same form. A property with one value has a list of one:
+`weighting`. `get_weighted` gives any property of the on-premise engine in the
+same form. A property with one value has a list of one. The cloud engine's data
+doesn't have this method.
 
 ```python
 flowdata.ip.get_weighted("registeredname").value()[0]["weighting"]

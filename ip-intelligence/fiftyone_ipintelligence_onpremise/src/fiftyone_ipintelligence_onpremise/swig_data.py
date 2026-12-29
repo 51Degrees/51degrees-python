@@ -40,13 +40,17 @@ COORDINATE_QUANTUM = Decimal(1).scaleb(-COORDINATE_DECIMAL_PLACES)
 
 COORDINATE_PROPERTIES = ("latitude", "longitude")
 
-# The type each type of single value is read as for a list of weighted values.
-# Any other is read as weighted strings.
+# The type each type is read as for a list of weighted values. Any other is
+# read as weighted strings.
 WEIGHTED_TYPES = {
     "bool": "weightedbool",
+    "weightedbool": "weightedbool",
     "int": "weightedint",
+    "weightedint": "weightedint",
     "double": "weighteddouble",
-    "single": "weighteddouble"}
+    "weighteddouble": "weighteddouble",
+    "single": "weighteddouble",
+    "weightedsingle": "weighteddouble"}
 
 
 class OnPremiseMissingPropertyService(MissingPropertyService):
@@ -163,6 +167,9 @@ class SwigData(AspectData):
         property in, and a property with one value has a list of one, with
         the weighting the data file gives it. The ip and ipv6 properties,
         which are not in the data file, have a weighting of 1.
+
+        These are the engine's own values. A value another FlowElement has
+        set in place of one is only given by get.
         @type key: string
         @param key: The key of the property to retrieve, in any letter case
         @rtype: AspectPropertyValue
@@ -171,21 +178,30 @@ class SwigData(AspectData):
         results are closed
         """
 
-        value = self.get(key)
-        key = key.lower()
+        if self.swig_results is None:
+            raise Exception(RESULTS_CLOSED)
 
-        if not value.has_value():
+        self._check_readable(key)
+        name = key.lower()
+        included = getattr(self.flow_element, "restricted_property_keys", None)
+        if included is not None and name not in included:
+            raise Exception(
+                "Property " + key + " was excluded from " +
+                self.flow_element.datakey)
+
+        if name in ("ip", "ipv6"):
+            value = self.get_internal(name)
+            if value.has_value():
+                value = AspectPropertyValue(
+                    value=[{"value": value.value(), "weighting": 1.0}])
             return value
 
-        if key in ("ip", "ipv6"):
-            return AspectPropertyValue(
-                value=[{"value": value.value(), "weighting": 1.0}])
-
-        property_type = self.flow_element.properties[key]["type"].lower()
-        if not property_type.startswith("weighted"):
-            property_type = WEIGHTED_TYPES.get(property_type, "weightedstring")
-
-        return self._read(key, property_type)
+        try:
+            property_type = self.flow_element.properties[name]["type"].lower()
+            return self.__read(
+                name, WEIGHTED_TYPES.get(property_type, "weightedstring"))
+        except Exception:
+            return self.missing_property_service.check(key, self.flow_element)
 
     @staticmethod
     def utf8_string_to_str(utf8_string):
@@ -329,9 +345,9 @@ class SwigData(AspectData):
             if property_type == "string" and key == "mcc":
                 property_type = "weightedstring"
 
-            return self._read(key, property_type)
+            return self.__read(key, property_type)
 
-    def _read(self, key, property_type):
+    def __read(self, key, property_type):
 
         """!
         Read a property from the native results
