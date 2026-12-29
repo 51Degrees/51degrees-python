@@ -202,8 +202,7 @@ class PipelineBuilder(object):
         @rtype: Pipeline
         @return: Returns a Pipeline
         @raise ValueError: if a usage sharing element was added anywhere
-        but last, or a flowElement writes the data of an engine whose cache
-        gives one instance of its data to more than one request
+        but last
 
         """
 
@@ -289,9 +288,7 @@ class PipelineBuilder(object):
         
         If an element fails to build, the elements already built are closed
         and the error is raised. The same happens, with a ValueError, when
-        the configuration lists a usage sharing element anywhere but last,
-        or an element that writes the data of an engine whose cache gives
-        one instance of its data to more than one request.
+        the configuration lists a usage sharing element anywhere but last.
 
         """
 

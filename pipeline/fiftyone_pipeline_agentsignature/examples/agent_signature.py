@@ -29,24 +29,15 @@
 # an HTTP Message Signature (RFC 9421) and a key it publishes in a key
 # directory. The element checks the signature and reports what it proves.
 #
-# A request that carries a Web Bot Auth signature says it comes from an
-# automated agent, whether or not the signature checks out, so the element
-# also sets IsCrawler to true in Device Detection's data. Elements after it,
-# such as one working out Human Confidence, then read that value.
-#
 # You will learn:
 #
-# 1. How to add the element to a pipeline after Device Detection
+# 1. How to add the element to a pipeline
 # 2. What the element reports for a request with no signature, a signature
 #    that checks out, one that does not, and one made for another purpose
-# 3. When the element sets IsCrawler
 #
 # The example signs its own requests with a key it creates, and serves that
 # key's directory from memory in place of the agent's web site, so it needs
-# no data file, no key and no network. In place of Device Detection it uses
-# a small flow element that says each request is not a crawler's, as Device
-# Detection does for the desktop browser these requests claim to come from.
-# In your own pipeline, add the element after the Device Detection engine.
+# no data file, no key and no network.
 #
 # This example is available in full on [GitHub](https://github.com/51Degrees/51degrees-python/blob/main/pipeline/fiftyone_pipeline_agentsignature/examples/agent_signature.py).
 #
@@ -59,11 +50,11 @@
 #
 # Expected output, before the Find out more section:
 # ```
-# Request                     AgentSignature  Reason             IsCrawler
-# No signature                Absent          NoSignature        False
-# Signed by the agent         Verified        Verified           True
-# Signature changed on route  Invalid         SignatureMismatch  True
-# Signed for another purpose  Invalid         TagMismatch        False
+# Request                     AgentSignature  Reason
+# No signature                Absent          NoSignature
+# Signed by the agent         Verified        Verified
+# Signature changed on route  Invalid         SignatureMismatch
+# Signed for another purpose  Invalid         TagMismatch
 # ```
 
 import base64
@@ -74,10 +65,6 @@ import time
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from fiftyone_pipeline_core.aspectproperty_value import AspectPropertyValue
-from fiftyone_pipeline_core.elementdata_dictionary import \
-    ElementDataDictionary
-from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 
 from fiftyone_pipeline_agentsignature import (
@@ -171,20 +158,6 @@ class Directories:
             iter((self.body,)))
 
 
-class DeviceDetection(FlowElement):
-    """Stands in for Device Detection, saying each request is not a
-    crawler's, as Device Detection does for a desktop Chrome."""
-
-    def __init__(self):
-        super(DeviceDetection, self).__init__()
-        self.datakey = "device"
-        self.properties = {"iscrawler": {"name": "IsCrawler", "type": "bool"}}
-
-    def process_internal(self, flowdata):
-        flowdata.set_element_data(ElementDataDictionary(self, {
-            "IsCrawler": AspectPropertyValue(value=False)}))
-
-
 def changed_on_route(evidence):
     """The same request with its signature changed, as by something between
     the agent and the site."""
@@ -217,10 +190,9 @@ def print_find_out_more():
 def main():
     agent = Agent()
     pipeline = PipelineBuilder() \
-        .add(DeviceDetection()) \
         .add(AgentSignatureElement(http_client=Directories(agent))) \
         .build()
-    rows = [("Request", "AgentSignature", "Reason", "IsCrawler")]
+    rows = [("Request", "AgentSignature", "Reason")]
     with pipeline:
         for name, evidence in requests(agent):
             with pipeline.create_flowdata() as flowdata:
@@ -230,8 +202,7 @@ def main():
                 rows.append((
                     name,
                     signature.get("AgentSignature").value(),
-                    signature.get("AgentSignatureReason").value(),
-                    str(flowdata.device.get("IsCrawler").value())))
+                    signature.get("AgentSignatureReason").value()))
     widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
     for row in rows:
         print("  ".join(cell.ljust(width)

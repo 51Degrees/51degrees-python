@@ -23,8 +23,7 @@
 """
 Works out the agent signature of one request from its evidence. The agent
 signature flow element wraps this, writing the result into its own element
-data and, where the request carries a Web Bot Auth signature, setting
-IsCrawler in Device Detection's.
+data.
 """
 
 import logging

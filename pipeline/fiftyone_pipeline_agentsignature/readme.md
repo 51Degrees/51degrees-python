@@ -85,9 +85,9 @@ method, path, query, or target URI is Unverified with reason
 
 ## The flow element
 
-`AgentSignatureElement` is the flow element. Add it to a pipeline after the
-Device Detection engine. It adds its properties under the element data key
-`agent-signature`, and property names are matched without regard to case.
+`AgentSignatureElement` is the flow element. It adds its properties under the
+element data key `agent-signature`, and property names are matched without
+regard to case.
 
 | Property | Type | Description |
 | --- | --- | --- |
@@ -106,31 +106,9 @@ Device Detection engine. It adds its properties under the element data key
 
 A property with no value carries a message saying why.
 
-A request that carries a Web Bot Auth signature says it comes from an
-automated agent, whatever its `User-Agent` says and whether or not the
-signature checks out. So for such a request the element sets `IsCrawler` to
-true in the `device` element data, and changes nothing else there. Elements
-after it, such as the derived property element working out HumanConfidence,
-read that value. A request that carries no Web Bot Auth signature leaves the
-`device` data as Device Detection gave it. In a pipeline with no Device
-Detection the element sets nothing there and adds no error. Where Device
-Detection comes after the element, building the pipeline logs a warning,
-because Device Detection's value would then replace the element's.
-
-The engine that gives the `device` data must not give one instance of that
-data to more than one request, because the element writes it. The caching
-page of the pipeline specification says so of any engine whose data another
-element writes. So a pipeline with the element is not built while the
-`device` engine has a results cache, and that engine refuses a cache given
-to it once the pipeline is built. Each raises a `ValueError` that names the
-engine and the element. A cache that stores a copy of each result and gives
-each request a copy of its own, one whose `gives_copies` is `True`, is
-accepted. An engine that takes a cache with `set_cache` and cannot refuse
-one given later, as one from a `fiftyone_pipeline_engines` release before
-4.6.3, is refused at build too, and this package requires 4.6.3 or later.
-The on-premise Device Detection engine refuses a cache in `set_cache`, and
-the cloud Device Detection engine ignores one, so a pipeline of either with
-the element builds as before.
+The element gives only its own properties, and leaves Device Detection's as they
+are, so it can go anywhere in the pipeline. `IsCrawler` is true for a request with
+a Web Bot Auth signature if the data file has the pseudo header for it.
 
 The settings are those of `AgentSignatureConfiguration`, given either as a
 configuration or by name. The names are matched without regard to case or
@@ -247,9 +225,8 @@ The element writes to the Python loggers under
 
 Each hour starts with the first warning in it. An address or a key id is cut
 to 200 characters, with `...` after them. A quote mark or a character that
-does not print is written as an escape, and a backslash as two. Where Device
-Detection comes after the element, the warning about it goes to the
-pipeline's logger. `AgentSignatureEvaluator` writes the lines about requests
+does not print is written as an escape, and a backslash as two.
+`AgentSignatureEvaluator` writes the lines about requests
 and fetches to the logger given as `logger`, where there is one, but for the
 two at the error level, which always go to the package's own loggers.
 
@@ -278,7 +255,7 @@ without its query and fragment.
 The [agent signature example](https://github.com/51Degrees/51degrees-python/blob/main/pipeline/fiftyone_pipeline_agentsignature/examples/agent_signature.py)
 needs no data file, no key and no network. It signs its own requests with a
 key it creates and serves that key's directory from memory, and shows what
-the element reports, and when it sets IsCrawler, for a request with no
+the element reports for a request with no
 signature, one that checks out, one that does not, and one made for another
 purpose. Run it from the `pipeline` folder, once the packages are installed,
 with

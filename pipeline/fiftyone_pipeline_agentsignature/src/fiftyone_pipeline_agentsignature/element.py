@@ -23,8 +23,7 @@
 
 """
 The agent signature flow element, which adds the agent signature of each
-request to the flow data and sets IsCrawler in Device Detection's data where
-the request carries a Web Bot Auth signature.
+request to the flow data under its own data key.
 """
 
 import inspect
@@ -46,7 +45,6 @@ from .evaluator import (
     AgentSignatureConfiguration,
     AgentSignatureEvaluator,
 )
-from .log import LOG_GUARD
 from .messages import Messages
 from .scheme import GATEWAY_KEYS, SCHEME_KEYS
 
@@ -148,17 +146,13 @@ class AgentSignatureElement(FlowElement):
     Web Bot Auth protocol, checks it against the key the agent publishes,
     and adds the outcome under the data key 'agent-signature'.
 
-    A request that carries a Web Bot Auth signature, verified or not, also
-    has IsCrawler set to true in Device Detection's data, so add the element
-    after Device Detection. In a pipeline with no Device Detection nothing
-    is set there, and that is not an error.
+    It leaves the data of every other element as it is, so it can go anywhere
+    in the pipeline.
 
     The settings are those of AgentSignatureConfiguration, given either as
     a configuration or by name, as a pipeline configuration file gives
     them. Names are matched without regard to case or underscores.
     """
-
-    shared_data_keys = (c.DEVICE_ELEMENT_DATA_KEY,)
 
     def __init__(self, configuration=None, **settings):
         """!
@@ -194,16 +188,6 @@ class AgentSignatureElement(FlowElement):
     def get_evidence_key_filter(self):
         return self._evidence_key_filter
 
-    def on_registration(self, pipeline):
-        # Device Detection writes IsCrawler when it processes, so where it
-        # comes after this element it replaces the value set here.
-        elements = list(pipeline.flow_elements)
-        if self in elements and any(
-                str(e.datakey).lower() == c.DEVICE_ELEMENT_DATA_KEY
-                for e in elements[elements.index(self) + 1:]):
-            with LOG_GUARD:
-                pipeline.log("warning", Messages.IS_CRAWLER_POSITION)
-
     def close(self):
         """!
         End the reading of the agent card registries. The pipeline calls
@@ -220,11 +204,6 @@ class AgentSignatureElement(FlowElement):
             log_text=lambda text: flowdata._error_log_text(text, None))
         values = self._shared_values.get(result) or _values(result)
         flowdata.set_element_data(ElementDataDictionary(self, values))
-        if result.web_bot_auth:
-            # Where the pipeline has no Device Detection this sets nothing.
-            flowdata.set_value(
-                c.DEVICE_ELEMENT_DATA_KEY, c.PROPERTY_IS_CRAWLER,
-                AspectPropertyValue(value=True))
 
 
 def _reader(evidence):
