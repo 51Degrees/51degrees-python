@@ -27,6 +27,7 @@ fixtures/scheme_cases.tsv are those of the specification.
 
 import csv
 import os
+from types import SimpleNamespace
 
 import pytest
 from flask import Flask, request
@@ -275,7 +276,11 @@ def test_the_etag_covers_what_settles_the_scheme(
         del evidence["server.request-scheme"]
         if value is not None:
             evidence[key] = value
-        return web._opaque_tag(pipeline, evidence)
+        supplied = web._supplied(evidence)
+        accepted, _, not_read = web._accepted(
+            pipeline, supplied, SimpleNamespace(headers=()))
+        assert not not_read
+        return web._opaque_tag(accepted, supplied)
 
     assert (tag(first) == tag(second)) is (fixed is not None)
     assert tag(first) == tag(first)
