@@ -23,8 +23,7 @@
 """
 Works out the agent signature of one request from its evidence. The agent
 signature flow element wraps this, writing the result into its own element
-data and, where the request carries a Web Bot Auth signature, setting
-IsCrawler in Device Detection's.
+data.
 """
 
 import logging
@@ -33,20 +32,23 @@ import threading
 import time
 import weakref
 from datetime import datetime, timedelta, timezone
+from functools import cached_property
 
 from . import constants as c
 from .directory import (
     DirectoryCache, DirectoryFetcher, UrllibHttpClient, WaitBudget,
-    WARNINGS_RESET_MINUTES, _after_fork, _loggable)
+    WARNINGS_RESET_MINUTES, _after_fork, _log_text, _loggable, _shown_address,
+    is_safe_url)
 from .keys import MAX_UNIX_SECONDS, MIN_UNIX_SECONDS
 from .log import LOG_GUARD
 from .messages import Messages
+from .registries import RegistryCards
+from .scheme import SCHEMES, request_scheme
 from .signature_agent import parse_signature_agent
 from .signature_base import (
     build_authority,
     build_signature_base,
     has_repeated_identifier,
-    lower_ascii,
     trim,
 )
 from .signature_input import build_candidates, carries_web_bot_auth
@@ -67,6 +69,12 @@ ACCEPTED_HEADER_NAMES = (
     c.EVIDENCE_SIGNATURE_AGENT_NAME,
     c.EVIDENCE_HOST_NAME,
     c.EVIDENCE_PROTOCOL_NAME,
+)
+# Those of them that are dictionaries and carry the signature.
+SIGNATURE_HEADER_NAMES = (
+    c.EVIDENCE_SIGNATURE_NAME,
+    c.EVIDENCE_SIGNATURE_INPUT_NAME,
+    c.EVIDENCE_SIGNATURE_AGENT_NAME,
 )
 REQUEST_LINE_KEYS = (
     c.EVIDENCE_REQUEST_METHOD_KEY,
@@ -105,6 +113,9 @@ class AgentSignatureConfiguration:
     @param concurrency: The most fetches run at once. A fetch that finds
     them all running waits for one to finish, and at most four for each
     fetch run at once wait, and no more than cache_size.
+    @param registry: The address of a registry of agent cards, or a list of
+    them. One that is not an HTTPS address the element may fetch is left out
+    with a warning.
     @param clock_skew_seconds: The tolerance on 'created' and 'expires'
     @param max_lifetime_seconds: The longest a signature may be valid for,
     or zero for no limit
@@ -113,16 +124,20 @@ class AgentSignatureConfiguration:
     @param allow_inline_directory: Whether a key set carried in a 'data:'
     URI is used
     @param trust_forwarded_evidence: Whether the 'query.' forms of the
-    headers are read. Only a service that knows it receives evidence
-    forwarded by a caller's own pipeline may turn this on, because forwarded
-    evidence and a query string typed by a visitor look the same.
+    headers are read, and whether the scheme a gateway gives in Forwarded,
+    X-Origin-Proto, or X-Forwarded-Proto counts. Turn it on only in a service
+    of your own that only your own servers can call.
+    @param fixed_scheme: The scheme of every request to the site, 'http' or
+    'https', or None to settle it from the evidence of each request. Set it
+    to 'https' for a site whose gateway takes HTTPS and calls it over HTTP.
     @param max_response_bytes: The most bytes read from a directory or card
     @param clock: Gives the time in seconds since the epoch
     @param timer: What waits, stops fetches by the time, and measures how
     long a directory or a failed fetch is kept, a SystemTimer unless another
     is given
     @raise ValueError: when a period is not a number, is negative, or is
-    longer than a year, or a size or the concurrency is below one
+    longer than a year, a size or the concurrency is below one, or the fixed
+    scheme is anything but 'http', 'https', or None
     """
 
     def __init__(self,
@@ -142,7 +157,9 @@ class AgentSignatureConfiguration:
                  max_response_bytes=c.DEFAULT_MAX_RESPONSE_BYTES,
                  concurrency=c.DEFAULT_CONCURRENCY,
                  clock=time.time,
-                 timer=None):
+                 timer=None,
+                 fixed_scheme=None,
+                 registry=()):
         if cache_size < 1:
             raise ValueError(
                 "The cache must be allowed to hold at least one key "
@@ -153,6 +170,10 @@ class AgentSignatureConfiguration:
         if concurrency < 1:
             raise ValueError(
                 "The concurrency must allow at least one fetch to run.")
+        if fixed_scheme is not None and fixed_scheme not in SCHEMES:
+            raise ValueError(
+                "The fixed scheme must be 'http' or 'https', in lower case, "
+                "or left out.")
         self.http_client = http_client
         self.cache_size = cache_size
         self.cache_lifetime_seconds = _period(
@@ -171,10 +192,21 @@ class AgentSignatureConfiguration:
         self.allow_legacy_signature_agent = allow_legacy_signature_agent
         self.allow_inline_directory = allow_inline_directory
         self.trust_forwarded_evidence = trust_forwarded_evidence
+        self.fixed_scheme = fixed_scheme
         self.max_response_bytes = max_response_bytes
         self.concurrency = concurrency
+        self.registry = _addresses(registry)
         self.clock = clock
         self.timer = timer or SYSTEM_TIMER
+
+
+def _addresses(value):
+    # An empty address, as a setting left blank gives, is none.
+    if isinstance(value, str):
+        value = [value]
+    if value is not None and not isinstance(value, (list, tuple)):
+        raise ValueError(Messages.REGISTRY_TYPE)
+    return tuple(address for address in value or () if address)
 
 
 def _period(value, name):
@@ -216,6 +248,9 @@ class AgentSignatureResult:
         self.product_token = None
         self.card_url = None
         self.directory_was_read = False
+        # The address of the keys, where they came with no agent card, which
+        # a card in the registries may name.
+        self.registry_key_url = None
         self.missing_message = missing_message
         self.web_bot_auth = False
 
@@ -255,6 +290,13 @@ class AgentSignatureResult:
             c.PROPERTY_CARD_URL: card(self.card_url),
         }
 
+    def _describe(self, card):
+        self.name = card.client_name
+        self.product_token = card.product_token
+        self.card_url = card.client_id
+        if not self.purpose:
+            self.purpose = card.purpose
+
     def _fail(self, status, reason, missing_message):
         self.status = status
         self.reason = reason
@@ -266,6 +308,12 @@ class AgentSignatureResult:
 # and cost no parsing at all.
 ABSENT = AgentSignatureResult(
     c.STATUS_ABSENT, c.REASON_NO_SIGNATURE, Messages.NO_VALUE_DETAIL_ABSENT)
+# The answer for a signature that another server passed on, where forwarded
+# evidence is not trusted. It is not read any further, so this one is shared
+# too.
+FORWARDED_NOT_TRUSTED = AgentSignatureResult(
+    c.STATUS_UNVERIFIED, c.REASON_FORWARDED_NOT_TRUSTED,
+    Messages.NO_VALUE_DETAIL_FORWARDED)
 
 
 class AgentSignatureEvaluator:
@@ -293,9 +341,15 @@ class AgentSignatureEvaluator:
             configuration.fetch_timeout_seconds,
             configuration.concurrency,
             timer)
-        # Each key id a shared secret was warned of for, as the warning
-        # writes it, and when the first of them was, in the timer's monotonic
-        # seconds, which setting the system clock does not move.
+        self._cards = RegistryCards(
+            self._registries_to_read(),
+            DirectoryFetcher(
+                http_client, configuration.clock,
+                configuration.max_response_bytes, logger, timer),
+            timer, configuration.fetch_timeout_seconds, logger)
+        # Each key id a shared secret was warned of for, escaped and cut as
+        # for a warning, and when the first of them was, in the timer's
+        # monotonic seconds, which setting the system clock does not move.
         self._warned_key_ids = set()
         self._warned_since = 0
         self._warned_lock = threading.Lock()
@@ -304,9 +358,32 @@ class AgentSignatureEvaluator:
             held = weakref.ref(self)
             os.register_at_fork(after_in_child=lambda: _after_fork(held))
 
+    def close(self):
+        """!
+        End what is read in the background. The registries are not read
+        again, and a request that is evaluated later is answered as before,
+        with the cards that were read.
+        """
+        self._cards.close()
+
     def _after_fork(self):
         # A thread of the parent may have held the lock.
         self._warned_lock = threading.Lock()
+        self._cards.after_fork()
+
+    def _registries_to_read(self):
+        addresses = []
+        for address in self._configuration.registry:
+            if address in addresses:
+                continue
+            if is_safe_url(address):
+                addresses.append(address)
+            else:
+                shown = _loggable(_shown_address(address))
+                with LOG_GUARD:
+                    self._logger.warning(
+                        Messages.LOG_REGISTRY_IGNORED, shown)
+        return addresses
 
     def evaluate(self, evidence, stop_event=None):
         """!
@@ -321,48 +398,69 @@ class AgentSignatureEvaluator:
         it waits for no key directory
         @rtype: AgentSignatureResult
         """
+        return self._evaluate_request(evidence, stop_event)
+
+    def _evaluate_request(self, evidence, stop_event=None, log_text=None):
+        # log_text gives a text of the request as a log entry writes it, or
+        # is None where there is no FlowData to work it out with.
         get = _getter(evidence)
         source = self._find_source(get)
         signature = _value(get, source, c.EVIDENCE_SIGNATURE_NAME)
         signature_input = _value(
             get, source, c.EVIDENCE_SIGNATURE_INPUT_NAME)
         if signature is None and signature_input is None:
-            return ABSENT
+            return FORWARDED_NOT_TRUSTED if self._was_passed_on(get) \
+                else ABSENT
         return self._evaluate(
-            get, source, signature, signature_input, stop_event)
+            get, source, signature, signature_input, stop_event, log_text)
 
     def _find_source(self, get):
         # A visitor could otherwise put a signature, a host and a path in
         # the address bar of an ordinary page and have those checked in
         # place of the request that arrived, so the 'query.' forms are read
         # only when forwarded evidence is trusted.
-        if self._configuration.trust_forwarded_evidence and (
-                get(c.EVIDENCE_QUERY_SIGNATURE_KEY) is not None or
-                get(c.EVIDENCE_QUERY_SIGNATURE_INPUT_KEY) is not None):
+        if self._configuration.trust_forwarded_evidence and any(
+                _value(get, c.EVIDENCE_QUERY_PREFIX, name) is not None
+                for name in (c.EVIDENCE_SIGNATURE_NAME,
+                             c.EVIDENCE_SIGNATURE_INPUT_NAME)):
             return c.EVIDENCE_QUERY_PREFIX
         return c.EVIDENCE_HEADER_PREFIX
 
+    def _was_passed_on(self, get):
+        # Whether another server passed on a Web Bot Auth signature, which
+        # this one does not check, asked only once no signature was found to
+        # check. The text is looked for and nothing is parsed.
+        # Signature-Input is looked at first, as almost no request has it.
+        signature_input = _value(
+            get, c.EVIDENCE_QUERY_PREFIX, c.EVIDENCE_SIGNATURE_INPUT_NAME)
+        return signature_input is not None and \
+            _value(get, c.EVIDENCE_QUERY_PREFIX,
+                   c.EVIDENCE_SIGNATURE_NAME) is not None and \
+            c.TAG_WEB_BOT_AUTH in signature_input
+
     def _evaluate(self, get, source, signature_header, input_header,
-                  stop_event):
+                  stop_event, log_text):
         outcome = AgentSignatureResult(
             missing_message=Messages.NO_VALUE_DETAIL_NOT_SENT)
-        signature_input = parse_dictionary(input_header)
-        signature = parse_dictionary(signature_header)
+        read = _read_once()
+        signature_input = read(input_header)
+        signature = read(signature_header)
         if signature_input is None or signature is None:
             return outcome._fail(
                 c.STATUS_INVALID, c.REASON_MALFORMED,
                 Messages.NO_VALUE_DETAIL_MALFORMED)
         web_bot_auth = carries_web_bot_auth(signature_input, signature)
         result = self._evaluate_signatures(
-            get, source, signature_input, signature, outcome, stop_event)
+            get, source, signature_input, signature, outcome, stop_event,
+            read, log_text)
         result.web_bot_auth = web_bot_auth
         return result
 
-    def _report_shared_secret(self, algorithm, key_id):
+    def _report_shared_secret(self, algorithm, key_id, log_text=None):
         # The protocol forbids shared secrets, so a signature made with one
-        # points at a misconfigured agent.
-        logged = _loggable(key_id)
-        log = self._logger.warning if self._is_warned_of(logged) \
+        # points at a misconfigured agent. The key id counts as it came, so
+        # what the entry leaves out changes no entry's level.
+        log = self._logger.warning if self._is_warned_of(_loggable(key_id)) \
             else self._logger.debug
         with LOG_GUARD:
             log(
@@ -370,7 +468,7 @@ class AgentSignatureEvaluator:
                 "using key id '%s'. The Web Bot Auth protocol forbids shared "
                 "secrets, so the signature was not verified. This points at a "
                 "misconfigured agent and is worth an operator's attention.",
-                algorithm, logged)
+                algorithm, _loggable(_log_text(log_text, key_id)))
 
     def _is_warned_of(self, key_id):
         # Whether this request is the one its key id is warned of for.
@@ -387,7 +485,7 @@ class AgentSignatureEvaluator:
             return True
 
     def _evaluate_signatures(self, get, source, signature_input, signature,
-                             outcome, stop_event):
+                             outcome, stop_event, read, log_text):
         candidates = build_candidates(signature_input, signature)
         if candidates is None:
             return outcome._fail(
@@ -398,7 +496,7 @@ class AgentSignatureEvaluator:
         if agent_header is not None:
             agents = parse_signature_agent(
                 agent_header,
-                self._configuration.allow_legacy_signature_agent)
+                self._configuration.allow_legacy_signature_agent, read)
             if agents is None:
                 return outcome._fail(
                     c.STATUS_INVALID, c.REASON_MALFORMED,
@@ -416,6 +514,9 @@ class AgentSignatureEvaluator:
         # carries, counted from its first wait.
         budget = WaitBudget(self._configuration.timer,
                             self._configuration.wait_budget_seconds)
+        resolver = _ComponentResolver(
+            get, source, self._configuration.fixed_scheme,
+            self._configuration.trust_forwarded_evidence, read)
         for candidate in candidates:
             if candidate.tag != c.TAG_WEB_BOT_AUTH:
                 continue
@@ -426,19 +527,31 @@ class AgentSignatureEvaluator:
                 missing_message=Messages.NO_VALUE_DETAIL_NOT_SENT)
             attempt.agent = outcome.agent
             result = self._evaluate_candidate(
-                get, source, candidate, agents, attempt, stop_event, budget)
+                resolver, candidate, agents, attempt, stop_event, budget,
+                log_text)
             if result.status == c.STATUS_VERIFIED:
-                return result
+                return self._described(result, budget, stop_event)
             if first_tagged is None:
                 first_tagged = result
         if first_tagged is not None:
-            return first_tagged
+            return self._described(first_tagged, budget, stop_event)
         return outcome._fail(
             c.STATUS_INVALID, c.REASON_TAG_MISMATCH,
             Messages.NO_VALUE_DETAIL_WRONG_TAG)
 
-    def _evaluate_candidate(self, get, source, candidate, agents, outcome,
-                            stop_event, budget=None):
+    def _described(self, outcome, budget, stop_event):
+        # Waits for a card only once the outcome is decided, with what the
+        # directories of every signature left of the budget, so a registry
+        # never changes the status.
+        if outcome.registry_key_url is not None:
+            card = self._cards.find(
+                outcome.registry_key_url, budget, stop_event)
+            if card is not None:
+                outcome._describe(card)
+        return outcome
+
+    def _evaluate_candidate(self, resolver, candidate, agents, outcome,
+                            stop_event, budget=None, log_text=None):
         outcome.key_id = candidate.key_id
         outcome.nonce = candidate.nonce
         outcome.algorithm = candidate.algorithm
@@ -474,6 +587,11 @@ class AgentSignatureEvaluator:
                 c.STATUS_UNVERIFIED, c.REASON_NO_AGENT,
                 Messages.NO_VALUE_DETAIL_NO_AGENT)
         outcome.agent = agent.value
+        # Only a card that a registry lists can match the address, and the
+        # card of a cimd member is kept with its keys.
+        if agent.inline_directory is None and \
+                agent.type != c.AGENT_TYPE_CIMD:
+            self._cards.start_due()
         # A key set carried in the header is chosen by the sender, so a
         # signature that checks out against it shows only that the sender
         # holds the private key.
@@ -489,7 +607,6 @@ class AgentSignatureEvaluator:
             return outcome._fail(
                 c.STATUS_INVALID, c.REASON_UNBOUND_SIGNATURE,
                 Messages.NO_VALUE_DETAIL_UNBOUND)
-        resolver = _ComponentResolver(get, source)
         base, too_large = build_signature_base(
             candidate.covered_components, candidate.signature_params,
             resolver.resolve)
@@ -503,14 +620,17 @@ class AgentSignatureEvaluator:
                 Messages.NO_VALUE_DETAIL_NOT_SENT)
         timer = self._configuration.timer
         started = timer.monotonic()
-        pending, entry = self._cache.lookup(agent, stop_event, budget)
+        pending, entry = self._cache.lookup(
+            agent, stop_event, budget, log_text)
         if pending:
+            waited = (timer.monotonic() - started) * 1000
             with LOG_GUARD:
                 self._logger.debug(
                     "The key directory at '%s' had not been fetched after "
                     "this request waited %.0fms for it, so this request "
-                    "reports the Timeout status.", _loggable(agent.key_url),
-                    (timer.monotonic() - started) * 1000)
+                    "reports the Timeout status.",
+                    _loggable(_log_text(log_text, agent.key_url)),
+                    waited)
             return outcome._fail(
                 c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING,
                 Messages.NO_VALUE_DETAIL_NOT_SENT)
@@ -521,11 +641,9 @@ class AgentSignatureEvaluator:
         outcome.directory_was_read = True
         outcome.purpose = entry.directory.purpose
         if entry.card is not None:
-            outcome.name = entry.card.client_name
-            outcome.product_token = entry.card.product_token
-            outcome.card_url = entry.card.client_id
-            if not outcome.purpose:
-                outcome.purpose = entry.card.purpose
+            outcome._describe(entry.card)
+        elif agent.inline_directory is None:
+            outcome.registry_key_url = agent.key_url
         key = entry.directory.find_key(candidate.key_id)
         if key is None:
             return outcome._fail(
@@ -540,7 +658,8 @@ class AgentSignatureEvaluator:
         if not supported:
             # Logged for each signature checked, whichever is reported.
             if algorithm == c.ALGORITHM_HMAC_SHA256:
-                self._report_shared_secret(algorithm, candidate.key_id)
+                self._report_shared_secret(
+                    algorithm, candidate.key_id, log_text)
             return outcome._fail(
                 c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM,
                 Messages.NO_VALUE_DETAIL_NOT_SENT)
@@ -573,9 +692,29 @@ def _getter(evidence):
     return lambda key: folded.get(key.lower())
 
 
+def _read_once():
+    # Reads each text given as a dictionary, once for each text. What was read
+    # goes with the request it was made for.
+    dictionaries = {}
+
+    def read(text):
+        if text not in dictionaries:
+            dictionaries[text] = parse_dictionary(text)
+        return dictionaries[text]
+
+    return read
+
+
 def _value(get, source, name):
     value = get(source + c.EVIDENCE_SEPARATOR + name)
-    return None if value is None else str(value)
+    if value is None:
+        return None
+    value = str(value)
+    # RFC 9651 section 3.2 gives an empty dictionary no field at all, so an
+    # empty signature header is read as one that was not sent.
+    if name.lower() in SIGNATURE_HEADER_NAMES and not trim(value):
+        return None
+    return value
 
 
 def _find_agent(candidate, agents):
@@ -605,12 +744,17 @@ class _ComponentResolver:
     against the call that forwarded it.
     """
 
-    def __init__(self, get, source):
+    def __init__(self, get, source, fixed_scheme, trust_forwarded_evidence,
+                 read=parse_dictionary):
         self._get = get
         self._source = source
-        # Each header read as a dictionary, by name, so a signature naming
-        # many of its members reads it once.
-        self._dictionaries = {}
+        self._fixed_scheme = fixed_scheme
+        self._trust_forwarded_evidence = trust_forwarded_evidence
+        # Reads a header as a dictionary, once for the request.
+        self._read = read
+        # Each header as it was read, and without the space around it.
+        self._headers = {}
+        self._trimmed = {}
 
     def resolve(self, name, component):
         if not name:
@@ -638,27 +782,35 @@ class _ComponentResolver:
                 return None
             # RFC 9421 section 2.1.2 puts the strict serialization of the
             # member on the line.
-            dictionary = self._dictionary(name.lower(), header)
+            dictionary = self._read(header)
             member = dictionary.get(label) if dictionary is not None \
                 else None
             return serialize(member) if member is not None else None
-        return trim(header)
+        if name not in self._trimmed:
+            self._trimmed[name] = trim(header)
+        return self._trimmed[name]
+
+    @cached_property
+    def _scheme(self):
+        # One scheme for '@scheme', the default port of '@authority' and the
+        # start of '@target-uri', settled when the first of them is rebuilt.
+        return request_scheme(
+            self._get, self._source, self._fixed_scheme,
+            self._trust_forwarded_evidence)
+
+    @cached_property
+    def _authority(self):
+        host = self._header(c.EVIDENCE_HOST_NAME)
+        return build_authority(host, self._scheme) \
+            if host is not None else None
 
     def _derived(self, name, component):
         if component.has_parameter("req"):
             return None
         if name == "@authority":
-            host = self._header(c.EVIDENCE_HOST_NAME)
-            if host is None:
-                return None
-            scheme = self._header(c.EVIDENCE_PROTOCOL_NAME)
-            return build_authority(
-                host, lower_ascii(trim(scheme))
-                if scheme is not None else None)
+            return self._authority
         if name == "@scheme":
-            protocol = self._header(c.EVIDENCE_PROTOCOL_NAME)
-            return lower_ascii(trim(protocol)) \
-                if protocol is not None else None
+            return self._scheme
         if name == "@method":
             # RFC 9421 section 2.2.1 takes the method as the request carried
             # it, with no change to its case.
@@ -680,15 +832,12 @@ class _ComponentResolver:
         return None
 
     def _target_uri(self):
-        scheme = self._header(c.EVIDENCE_PROTOCOL_NAME)
-        host = self._header(c.EVIDENCE_HOST_NAME)
+        scheme = self._scheme
+        authority = self._authority
         path = self._request_line(c.EVIDENCE_REQUEST_PATH_KEY)
         query = self._request_line(c.EVIDENCE_REQUEST_QUERY_KEY)
-        if scheme is None or host is None or path is None or query is None:
-            return None
-        scheme = lower_ascii(trim(scheme))
-        authority = build_authority(host, scheme)
-        if authority is None:
+        if scheme is None or authority is None or path is None or \
+                query is None:
             return None
         # The evidence holds the query without its '?', so a request with no
         # query and one with an empty query look the same. The common case
@@ -696,13 +845,10 @@ class _ComponentResolver:
         return scheme + "://" + authority + (path or "/") + \
             ("?" + query if query else "")
 
-    def _dictionary(self, name, header):
-        if name not in self._dictionaries:
-            self._dictionaries[name] = parse_dictionary(header)
-        return self._dictionaries[name]
-
     def _header(self, name):
-        return _value(self._get, self._source, name)
+        if name not in self._headers:
+            self._headers[name] = _value(self._get, self._source, name)
+        return self._headers[name]
 
     def _request_line(self, key):
         if self._source == c.EVIDENCE_HEADER_PREFIX:

@@ -85,9 +85,13 @@ class TranslationEngineBase(FlowElement):
         file name.
 
         @type fixed_language: string
-        @param fixed_language: Fixed language to translate to. If set the engine
-        always translates to this language, otherwise the language is resolved
-        from the evidence.
+        @param fixed_language: Fixed language to translate to, being a locale
+        such as "fr_FR" or "fr-FR", or a language such as "fr", in any letter
+        case. A language is the first locale of it in alphabetical order that
+        has a source, and so is a locale with no source. If set, the evidence
+        is never used, even where no source matches, and
+        missing_translation_behavior then applies. Otherwise, or where it is
+        blank, the language is resolved from the evidence.
 
         @type missing_translation_behavior: MissingTranslationBehavior or
         string
@@ -118,11 +122,16 @@ class TranslationEngineBase(FlowElement):
         self.source_element_data_key = source_element_data_key.strip()
         self._behavior = behavior
         self._empty_translator = Translator({}, behavior)
-        self._fixed_language = (
-            validate_locale(fixed_language) if fixed_language else None)
         self._translation_properties = list(translations)
         self._languages = self._parse_sources(sources, behavior)
-        self._evidence_filter = BasicListEvidenceKeyFilter(self.EVIDENCE_KEYS)
+        fixed_language = (fixed_language or "").strip()
+        self._fixed_language = (
+            self._languages.fixed_locale(fixed_language)
+            if fixed_language else None)
+        # An Element accepts only the Evidence that can change its results,
+        # which none can with a fixed language.
+        self._evidence_filter = BasicListEvidenceKeyFilter(
+            self.EVIDENCE_KEYS if self._fixed_language is None else [])
 
         # Advertise the destination properties.
         self.properties = {}
@@ -229,7 +238,11 @@ class TranslationEngineBase(FlowElement):
         language = self._get_target_language(flowdata)
         if language is None:
             return None, None
-        result = self._languages.try_get_translator(language)
+        # A fixed language is one locale, not an Accept-Language value.
+        if self._fixed_language is not None:
+            result = self._languages.get_translator(language)
+        else:
+            result = self._languages.try_get_translator(language)
         if result is None:
             return None, None
         return result

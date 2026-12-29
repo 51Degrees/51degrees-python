@@ -297,7 +297,7 @@ class TestCredentials(CloudRequestEngineTestsBase):
         data = pipeline.create_flowdata()
         data.evidence.add("query.license", "another-key")
         data.evidence.add("header.resource", "another-key")
-        data.evidence.add("cookie.values", "device.iscrawler")
+        data.evidence.add("server.values", "device.iscrawler")
         data.evidence.add("query.User-Agent", "iPhone")
 
         with warnings.catch_warnings(record=True) as caught:
@@ -319,7 +319,7 @@ class TestCredentials(CloudRequestEngineTestsBase):
             if "is not sent" in str(warning.message)]
         self.assertEqual(3, len(messages), messages)
         for evidence_key in (
-                "query.license", "header.resource", "cookie.values"):
+                "query.license", "header.resource", "server.values"):
             self.assertTrue(
                 any(evidence_key in message for message in messages),
                 evidence_key)
@@ -345,10 +345,10 @@ class TestCredentials(CloudRequestEngineTestsBase):
         data.evidence.add("query.Licence", "evidence_licence")
         data.evidence.add("query.Values", "evidence_values")
         data.evidence.add("header.resource", "header_resource")
-        data.evidence.add("cookie.License", "cookie_license")
+        data.evidence.add("server.License", "server_license")
         data.evidence.add("query.other", "query_other")
         data.evidence.add("header.other", "header_other")
-        data.evidence.add("cookie.cookie-only", "cookie_only")
+        data.evidence.add("cookie.51D_cookie-only", "cookie_only")
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -358,11 +358,11 @@ class TestCredentials(CloudRequestEngineTestsBase):
 
     def assert_other_evidence_sent(self, content):
         self.assertEqual("query_other", content["other"])
-        self.assertEqual("cookie_only", content["cookie-only"])
+        self.assertEqual("cookie_only", content["51D_cookie-only"])
         for value in content.values():
             self.assertNotIn("evidence_", str(value))
             self.assertNotIn("header_resource", str(value))
-            self.assertNotIn("cookie_license", str(value))
+            self.assertNotIn("server_license", str(value))
 
     def test_evidence_never_supplies_resource_or_license(self):
         """
@@ -410,9 +410,9 @@ class TestCredentials(CloudRequestEngineTestsBase):
 
     def test_evidence_no_element_accepts_is_sent(self):
         """
-        The engine sends every evidence value in the flow data apart from
-        the reserved names, so a header and a cookie that no element in a
-        default pipeline accepts are sent as well.
+        The engine sends evidence the service does not list, so a header
+        that no element in a default pipeline accepts is sent, and so is a
+        cookie whose name starts 51D_.
         """
         engine = CloudRequestEngine({
             "license_key": LICENSE_KEY,
@@ -424,12 +424,12 @@ class TestCredentials(CloudRequestEngineTestsBase):
         data = pipeline.create_flowdata()
         data.evidence.add("query.User-Agent", "iPhone")
         data.evidence.add("header.x-test", "a header")
-        data.evidence.add("cookie.other", "a cookie")
+        data.evidence.add("cookie.51D_other", "a cookie")
         data.process()
 
         request_type, url, content = engine.http_client.requests[-1]
         self.assertEqual("a header", content["x-test"])
-        self.assertEqual("a cookie", content["other"])
+        self.assertEqual("a cookie", content["51D_other"])
         self.assertEqual("iPhone", content["User-Agent"])
 
     def test_properties_added_later_are_normalised_and_sent(self):

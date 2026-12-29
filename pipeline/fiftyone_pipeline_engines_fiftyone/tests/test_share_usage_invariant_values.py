@@ -126,14 +126,21 @@ def process_ids_in(record):
     return re.findall(r"<ProcessId>([^<]*)</ProcessId>", record)
 
 
-def element_with_clock(wait_for_server_ip=True):
+def element_with_clock(wait_for_server_ip=True, server_ip=SERVER_IP):
     """A usage sharing element in a Pipeline of its own, with a clock the
     test moves. Unless asked not to, it waits until the lookup of the
     server's address has ended, as a record written before then does not
-    count as carrying the invariant values."""
-    usage = ShareUsage(**QUEUE_ONLY)
+    count as carrying the invariant values. That lookup gives server_ip at
+    once, because the system's own can take longer than a test waits."""
     if wait_for_server_ip:
-        usage._server_ip_found.wait(LOOKUP_WAIT_SECONDS)
+        with mock.patch.object(
+                share_usage, "host_address", lambda: server_ip):
+            usage = ShareUsage(**QUEUE_ONLY)
+            if not usage._server_ip_found.wait(LOOKUP_WAIT_SECONDS):
+                raise AssertionError(
+                    "The lookup of the server's address did not end.")
+    else:
+        usage = ShareUsage(**QUEUE_ONLY)
     clock = Clock()
     usage._clock = clock
     pipeline = PipelineBuilder(NO_DEFAULT_ELEMENTS).add(usage).build()
@@ -301,8 +308,7 @@ class InvariantValuesTests(unittest.TestCase):
         # A lookup that ends without an address leaves ServerIP empty for
         # good, so no value becomes known and only the hour sends the
         # values again.
-        with mock.patch.object(share_usage, "host_address", lambda: ""):
-            usage, clock, pipeline = element_with_clock()
+        usage, clock, pipeline = element_with_clock(server_ip="")
         process(pipeline, "first")
         clock.now += 1
         process(pipeline, "second")

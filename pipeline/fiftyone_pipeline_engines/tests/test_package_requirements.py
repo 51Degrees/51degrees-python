@@ -40,21 +40,6 @@ IMPORTED_NAMES = (
      "4.5.44",
      "fiftyone_pipeline_core.elementdata",
      "_contents_property"),
-    ("pipeline/fiftyone_pipeline_engines",
-     "fiftyone_pipeline_core",
-     "4.6.3",
-     "fiftyone_pipeline_core.pipeline",
-     "check_shared_data_writer"),
-    ("pipeline/fiftyone_pipeline_engines",
-     "fiftyone_pipeline_core",
-     "4.6.3",
-     "fiftyone_pipeline_core.flowelement",
-     "cache_reuses_data"),
-    ("pipeline/fiftyone_pipeline_engines",
-     "fiftyone_pipeline_core",
-     "4.6.3",
-     "fiftyone_pipeline_core.pipeline",
-     "shared_data_lock"),
     ("device-detection/fiftyone_devicedetection_cloud",
      "fiftyone_pipeline_core",
      "4.5.44",
@@ -79,19 +64,11 @@ IMPORTED_NAMES = (
 
 # Each row is a package here that relies on how another package here
 # behaves from a given version, though it imports no name for it, the
-# package it relies on and that version. An element that writes another's
-# data relies on core sharing the data and checking caches at build, and on
-# engines refusing a cache given once a pipeline is built. The Cloud Request
-# Engine relies on engines checking each key it holds its data under.
+# package it relies on and that version. The agent signature element relies
+# on core giving the request line only as the server received it.
 REQUIRED_VERSIONS = (
     ("pipeline/fiftyone_pipeline_agentsignature",
      "fiftyone_pipeline_core",
-     "4.6.3"),
-    ("pipeline/fiftyone_pipeline_cloudrequestengine",
-     "fiftyone_pipeline_engines",
-     "4.6.3"),
-    ("pipeline/fiftyone_pipeline_agentsignature",
-     "fiftyone_pipeline_engines",
      "4.6.3"),
 )
 

@@ -364,8 +364,8 @@ Describe 'the real packages.json' {
         { Sort-ByDependency $script:Real $script:Real.Name } | Should -Not -Throw
     }
 
-    It 'publishes the sixteen PyPI distributions' {
-        @($script:Real | Where-Object Publish -eq $true).Count | Should -Be 16
+    It 'publishes the seventeen PyPI distributions' {
+        @($script:Real | Where-Object Publish -eq $true).Count | Should -Be 17
     }
 
     It 'publishes only the two packages with a C extension as source only' {

@@ -44,7 +44,7 @@ class CloudEngineEvidenceTests(CloudRequestEngineTestsBase):
                     "server.client-ip"):
             self.assertFalse(engine.filter_evidence_key(key), key)
 
-    def test_a_cloud_pipeline_sends_every_evidence_value(self):
+    def test_a_cloud_pipeline_sends_evidence_no_element_accepts(self):
         """
         The stand-in service lists query.User-Agent alone, and no element
         accepts the header or the cookie, yet all three reach it.
@@ -61,10 +61,10 @@ class CloudEngineEvidenceTests(CloudRequestEngineTestsBase):
         data = pipeline.create_flowdata()
         data.evidence.add("query.User-Agent", "iPhone")
         data.evidence.add("header.x-test", "a header")
-        data.evidence.add("cookie.other", "a cookie")
+        data.evidence.add("cookie.51D_other", "a cookie")
         data.process()
 
         request_type, url, content = cloud.http_client.requests[-1]
         self.assertEqual("a header", content["x-test"])
-        self.assertEqual("a cookie", content["other"])
+        self.assertEqual("a cookie", content["51D_other"])
         self.assertEqual("iPhone", content["User-Agent"])

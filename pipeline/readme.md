@@ -19,7 +19,7 @@ This repository contains the following modules:
 - **fiftyone_pipeline_translation** - A flow element that translates values from a source element into another language using YAML translation files.
 - **fiftyone_pipeline_did** - A reader and cloud client for the 51Did (51Degrees Identifier) returned by the 51Degrees cloud service.
 - **fiftyone_pipeline_derivedproperty** - A flow element that computes properties such as HumanConfidence and IsGdpr from properties other elements have produced, following the scripts in the derived-properties repository. Not yet published to PyPI.
-- **fiftyone_pipeline_agentsignature** - A flow element that reads and checks the HTTP Message Signature an automated agent sends under the IETF Web Bot Auth protocol, fetching the agent's keys from its key directory, and sets IsCrawler in Device Detection's data where a request carries a Web Bot Auth signature. Not yet published to PyPI.
+- **fiftyone_pipeline_agentsignature** - A flow element that reads and checks the HTTP Message Signature an automated agent sends under the IETF Web Bot Auth protocol, fetching the agent's keys from its key directory.
 
 The examples are described under Examples below. The `owid-python` folder is a git submodule holding the OWID library that `fiftyone_pipeline_did` carries, and `fiftyone_pipeline_derivedproperty/src/fiftyone_pipeline_derivedproperty/derived-properties` is a git submodule of [derived-properties](https://github.com/51Degrees/derived-properties), whose `scripts` folder the package carries and whose `tests` folder its tests run.
 
@@ -52,7 +52,7 @@ and examples that are available. To run tests:
 * Go to each directory (for example `fiftyone_pipeline_core`)
 * Run `tox -e py`
 
-The tests that call the 51Degrees cloud service need a resource key. The cloud request engine's tests and its examples' tests read it from the `_51DEGREES_RESOURCE_KEY_BESPOKE` environment variable, and the 51Did tests from `_51DEGREES_RESOURCE_KEY_51DID`. Without one, those tests skip. The Human Confidence example tests marked `staging` call the staging cloud that `CLOUD_STAGING_ENDPOINT` names instead, with the key in `RESOURCE_KEY_BESPOKE_STAGING`. Only CI sets those names, and without them those tests skip.
+The tests that call the 51Degrees cloud service need a resource key. The cloud request engine's tests and its examples' tests read it from the `_51DEGREES_RESOURCE_KEY_BESPOKE` environment variable, and the 51Did tests from `_51DEGREES_RESOURCE_KEY_51DID`. Without one, those tests skip.
 
 ## Examples
 
@@ -66,7 +66,7 @@ If you want examples that demonstrate how to use 51Degrees products such as devi
 | fiftyone_pipeline_engines/examples/simple_onpremise_engine.py               | An on-premise engine that gives the star sign from a table in a data file beside it.                 |
 | fiftyone_pipeline_engines_fiftyone/examples/usagesharing                    | Shows how to share usage with 51Degrees. This helps us to keep our products up to date and accurate. |
 | fiftyone_pipeline_derivedproperty/examples/derived_property.py              | The derived property element, given scripts as text, from a file and from a configuration file.      |
-| fiftyone_pipeline_agentsignature/examples/agent_signature.py                | The agent signature element, for signed and unsigned requests, and when it sets IsCrawler.           |
+| fiftyone_pipeline_agentsignature/examples/agent_signature.py                | The agent signature element, for signed and unsigned requests.                                       |
 
 The simple flow element, on-premise engine, derived property and agent signature examples need no data file to download, no key and no network. Run them from this folder, once the packages are installed as above, with
 

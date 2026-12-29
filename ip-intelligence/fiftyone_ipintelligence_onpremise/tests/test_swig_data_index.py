@@ -26,6 +26,7 @@ the same property after a reload."""
 
 import unittest
 
+from fiftyone_ipintelligence_onpremise.constants import RESULTS_CLOSED
 from fiftyone_ipintelligence_onpremise.swig_data import SwigData
 
 
@@ -55,6 +56,37 @@ class RecordingResults:
     getValueAsInteger = read
 
 
+
+class WeightedItem:
+
+    def __init__(self, value, weight):
+        self.value = value
+        self.weight = weight
+
+    def getValue(self):
+        return self.value
+
+    def getWeight(self):
+        return self.weight
+
+
+class WeightedResults:
+    """Stands in for the native results, with weighted reads only. Each gives
+    the name of the read and two values."""
+
+    def __init__(self, values):
+        self.values = values
+        self.asked = []
+
+    def __getattr__(self, read):
+        def answer(target):
+            self.asked.append((read, target))
+            return Value([
+                WeightedItem(self.values[0], 0.75),
+                WeightedItem(self.values[1], 0.25)])
+        return answer
+
+
 class FakeElement:
     datakey = "ip"
     properties = {
@@ -80,6 +112,57 @@ class SwigDataIndexTests(unittest.TestCase):
         results = RecordingResults()
         SwigData(FakeElement(), results).get("notbuilt")
         self.assertEqual({"NotBuilt"}, set(results.asked))
+
+    def test_a_property_of_each_type_is_read_as_weighted_values(self):
+        text = ("getValuesAsWeightedUTF8StringList", (b"US", b"GB"),
+                ["US", "GB"])
+        whole = ("getValuesAsWeightedIntegerList", (1, 2), [1, 2])
+        real = ("getValuesAsWeightedDoubleList", (1.5, 2.5), [1.5, 2.5])
+        flag = ("getValuesAsWeightedBoolList", (True, False), [True, False])
+        types = {
+            "string": text, "javascript": text, "ipaddress": text,
+            "wkb": text, "wkbr": text, "string[]": text, "other": text,
+            "weightedstring": text, "weightedwkb": text,
+            "weightedwkbr": text, "weightedipaddress": text,
+            "weightedbyte": text,
+            "int": whole, "weightedint": whole,
+            "single": real, "double": real, "weightedsingle": real,
+            "weighteddouble": real,
+            "bool": flag, "weightedbool": flag}
+
+        for name, (read, values, expected) in types.items():
+            with self.subTest(type=name):
+                element = FakeElement()
+                element.properties = {
+                    "example": {"name": "Example", "type": name}}
+                element.property_indexes = {"example": 7}
+                results = WeightedResults(values)
+                self.assertEqual(
+                    [{"value": expected[0], "weighting": 0.75},
+                     {"value": expected[1], "weighting": 0.25}],
+                    SwigData(element, results).get_weighted("EXAMPLE").value())
+                self.assertEqual([(read, 7)], results.asked)
+
+    def test_a_weighted_coordinate_is_rounded(self):
+        element = FakeElement()
+        element.properties = {
+            "latitude": {"name": "Latitude", "type": "single"}}
+        data = SwigData(element, WeightedResults((18.54274117, 1.0625)))
+        self.assertEqual(
+            [18.543, 1.063],
+            [item["value"] for item in data.get_weighted("Latitude").value()])
+
+    def test_an_excluded_property_raises_as_get_does(self):
+        element = FakeElement()
+        element.restricted_property_keys = {"isproxy"}
+        data = SwigData(element, WeightedResults((1, 2)))
+        for read in (data.get, data.get_weighted):
+            with self.assertRaisesRegex(
+                    Exception, "Property AccuracyRadius was excluded"):
+                read("AccuracyRadius")
+        data.close()
+        with self.assertRaisesRegex(Exception, RESULTS_CLOSED):
+            data.get_weighted("IsProxy")
 
 
 if __name__ == "__main__":

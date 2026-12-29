@@ -96,7 +96,7 @@ class _Lookups:
         pending, entry = self.cache.lookup(self.agent)
         assert not pending
         slot = self.cache._slot(self.agent.key_url, self.agent.type)
-        assert wait_until(lambda: slot._current_future(False).done())
+        assert wait_until(lambda: slot._current_future().done())
         return entry
 
 

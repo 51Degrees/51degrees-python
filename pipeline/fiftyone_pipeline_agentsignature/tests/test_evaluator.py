@@ -98,6 +98,8 @@ def test_defaults_are_the_reference_defaults():
     assert configuration.allow_inline_directory is False
     assert configuration.trust_forwarded_evidence is False
     assert configuration.max_response_bytes == 256 * 1024
+    assert c.DEFAULT_CONCURRENCY == 64
+    assert configuration.concurrency == 64
 
 
 @pytest.mark.parametrize("name", [
@@ -170,7 +172,6 @@ GOOD = sign()
                  id="label only in Signature-Input"),
     pytest.param(GOOD.signature, None, id="Signature alone"),
     pytest.param(None, GOOD.signature_input, id="Signature-Input alone"),
-    pytest.param("", "", id="both empty"),
 ])
 def test_malformed_headers_read_malformed(signature, signature_input):
     evidence = dict(PLAIN)
@@ -310,7 +311,8 @@ def test_a_forwarded_signature_counts_when_forwarded_evidence_is_trusted():
     assert _outcome(result) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
     assert result.web_bot_auth is True
     untrusted = _evaluator().evaluate(evidence)
-    assert _outcome(untrusted) == (c.STATUS_ABSENT, c.REASON_NO_SIGNATURE)
+    assert _outcome(untrusted) == (
+        c.STATUS_UNVERIFIED, c.REASON_FORWARDED_NOT_TRUSTED)
     assert untrusted.web_bot_auth is False
 
 
@@ -403,8 +405,27 @@ def test_a_component_key_written_as_a_token_cannot_be_rebuilt(key, rebuilt):
         'sig1=("signature-agent";key=' + key + ')')["sig1"].items[0]
     resolver = evaluator_module._ComponentResolver(
         lambda name: {"header.signature-agent":
-                      'agent1="https://agent.test"'}.get(name), "header")
+                      'agent1="https://agent.test"'}.get(name), "header",
+        None, False)
     assert resolver.resolve("signature-agent", component) == rebuilt
+
+
+def test_several_directories_are_fetched_at_the_same_time():
+    origins = ["https://agent-%d.test" % number for number in range(10)]
+    routes = [Route(directory_json(ED25519_TEST_KEY), held=True)
+              for _ in origins]
+    http = StubHttpClient()
+    for origin, route in zip(origins, routes):
+        http.add(origin + "/.well-known/http-message-signatures-directory",
+                 route)
+    evaluator = _evaluator(http, wait_budget_seconds=0)
+    try:
+        for origin in origins:
+            evaluator.evaluate(sign(agent=origin).evidence())
+        assert wait_until(lambda: http.running == len(origins))
+    finally:
+        for route in routes:
+            route.release()
 
 
 def test_a_fetch_that_finds_the_queue_full_reads_directory_unavailable(
@@ -428,12 +449,11 @@ def test_a_fetch_that_finds_the_queue_full_reads_directory_unavailable(
             (c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING),
             (c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING),
             (c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)]
-        # The one that found no place was not tried, so it is no warning. The
-        # request asks for it twice, as the failure is not remembered.
+        # The one that found no place was not tried, so it is no warning.
         assert [(record.levelname, origins[2] in record.getMessage())
                 for record in caplog.records
                 if "could not be read because" in record.getMessage()] == [
-                    ("DEBUG", True)] * 2
+                    ("DEBUG", True)]
     finally:
         for route in routes:
             route.release()
@@ -1026,6 +1046,27 @@ def test_only_the_first_three_tagged_signatures_are_checked():
         c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH)
 
 
+# The lines of a repeated header are joined with commas, so an empty line
+# leaves a comma with nothing beside it (RFC 9110 section 5.2). That is not a
+# dictionary (RFC 9651 section 4.2.2).
+
+@pytest.mark.parametrize("key", ["header.signature", "header.signature-input"])
+@pytest.mark.parametrize("joined", [
+    pytest.param(",{0},{1}", id="first"),
+    pytest.param("{0},,{1}", id="middle"),
+    pytest.param("{0},{1},", id="last")])
+def test_a_repeated_header_with_an_empty_line_is_malformed(key, joined):
+    signed = [sign(label=label).evidence() for label in ("sig1", "sig2")]
+    evidence = dict(signed[0])
+    for name in ("header.signature", "header.signature-input"):
+        evidence[name] = "{0},{1}".format(*(each[name] for each in signed))
+    assert _outcome(_evaluator().evaluate(evidence)) == (
+        c.STATUS_VERIFIED, c.REASON_VERIFIED)
+    evidence[key] = joined.format(*(each[key] for each in signed))
+    assert _outcome(_evaluator().evaluate(evidence)) == (
+        c.STATUS_INVALID, c.REASON_MALFORMED)
+
+
 # The request line and the components rebuilt from the evidence.
 
 REQUEST_LINE = {"server.request-method": "GET",
@@ -1159,13 +1200,13 @@ def test_a_host_of_only_white_space_gives_no_authority(host):
 
 
 @pytest.mark.parametrize("host,value", [
-    (":443", ""), (" :443", ""), (":", ":"), (":8443", ":8443"),
+    (":443", ""), (" :443", ""), (":", ""), (":8443", ":8443"),
     ("::1", "::1")])
 @pytest.mark.parametrize("target_uri", [False, True])
 def test_a_host_with_no_name_before_the_port_gives_no_authority(
         host, value, target_uri):
     # The signature is good over what is left of the host without its
-    # default port.
+    # default or empty port.
     signed = sign(host=value, cover_authority=not target_uri,
                   extra_components=[(
                       '"@target-uri"',

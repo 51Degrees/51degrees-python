@@ -29,6 +29,7 @@ cloud on each iteration: the session id, the sequence, the browser test
 answers, and the visitor's IP address, JA4 and H2 that the server supplies
 as query evidence."""
 
+import json
 import re
 import unittest
 import warnings
@@ -84,7 +85,8 @@ class WireClient(MockRequestClient):
     sent."""
 
     def __init__(self):
-        super(WireClient, self).__init__()
+        super(WireClient, self).__init__(evidence_keys=json.dumps([
+            "query.User-Agent", "query.client-ip", "query.ja4", "query.h2"]))
         self.sent = []
 
     def request(self, type, url, content, originHeader):
