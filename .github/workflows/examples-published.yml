@@ -51,19 +51,19 @@ jobs:
     timeout-minutes: 60
     steps:
       # A pull request from a fork gets no secrets, so it is skipped with a
-      # warning. Anywhere else a missing key is an error. Only the Pipeline
-      # examples' tests read _51DEGREES_LICENSE_KEY, for a licence key to
-      # look for in the page the Human Confidence example serves.
+      # warning. Anywhere else a missing key is an error. Of the tests this
+      # workflow runs, only the Human Confidence example's tests read
+      # _51DEGREES_RESOURCE_KEY_BASIC.
       - name: Check the keys are available
         id: keys
         env:
           _51DEGREES_RESOURCE_KEY_BESPOKE: ${{ secrets._51DEGREES_RESOURCE_KEY_BESPOKE }}
           _51DEGREES_LICENSE_KEY_BESPOKE: ${{ secrets._51DEGREES_LICENSE_KEY_BESPOKE }}
-          _51DEGREES_LICENSE_KEY: ${{ secrets._51DEGREES_LICENSE_KEY }}
+          _51DEGREES_RESOURCE_KEY_BASIC: ${{ secrets._51DEGREES_RESOURCE_KEY_BASIC }}
           _51DEGREES_FROM_FORK: ${{ github.event.pull_request.head.repo.fork == true }}
         run: |
           $names = '_51DEGREES_RESOURCE_KEY_BESPOKE',
-            '_51DEGREES_LICENSE_KEY_BESPOKE', '_51DEGREES_LICENSE_KEY'
+            '_51DEGREES_LICENSE_KEY_BESPOKE', '_51DEGREES_RESOURCE_KEY_BASIC'
           $missing = @($names |
             Where-Object { -not [Environment]::GetEnvironmentVariable($_) })
           if (-not $missing) {
@@ -277,17 +277,15 @@ jobs:
           sys.exit(1 if problems else 0)
 
       # Each package's tests run from its folder, as its tox.ini runs them,
-      # and the Device Detection ones without _51DEGREES_LICENSE_KEY, which
-      # that tox.ini empties. The tests marked staging call the staging
-      # cloud, which only the Cloud Human Confidence workflow is given, so
-      # they are left out. Every package is run even after one fails, and
-      # every test module even after one cannot be imported.
+      # without _51DEGREES_LICENSE_KEY, the data license, which no test here
+      # reads. Every package is run even after one fails, and every test
+      # module even after one cannot be imported.
       - name: Test the examples against the published packages
         if: steps.keys.outputs.run == 'true'
         env:
           _51DEGREES_RESOURCE_KEY_BESPOKE: ${{ secrets._51DEGREES_RESOURCE_KEY_BESPOKE }}
           _51DEGREES_LICENSE_KEY_BESPOKE: ${{ secrets._51DEGREES_LICENSE_KEY_BESPOKE }}
-          _51DEGREES_LICENSE_KEY: ${{ secrets._51DEGREES_LICENSE_KEY }}
+          _51DEGREES_RESOURCE_KEY_BASIC: ${{ secrets._51DEGREES_RESOURCE_KEY_BASIC }}
           # The cloud service the tests ask. The name is removed when the
           # variable is not set, so the tests ask the public one.
           _51DEGREES_CLOUD_ENDPOINT: ${{ vars._51DEGREES_CLOUD_ENDPOINT }}
@@ -295,19 +293,15 @@ jobs:
           if (-not $env:_51DEGREES_CLOUD_ENDPOINT) {
             Remove-Item Env:_51DEGREES_CLOUD_ENDPOINT -ErrorAction SilentlyContinue
           }
-          $licenseKey = $env:_51DEGREES_LICENSE_KEY
           $env:_51DEGREES_DD_PATH = (Resolve-Path 'cxx/data/device-detection/51Degrees-LiteV4.1.hash').Path
           $env:_51DEGREES_IPI_PATH = (Resolve-Path 'cxx/data/ip-intelligence/51Degrees-LiteV41.ipi').Path
           $runs = @(
             @{ Name = 'fiftyone_devicedetection_examples'
-               Path = 'device-detection/fiftyone_devicedetection_examples'
-               LicenseKey = $false; Arguments = @() }
+               Path = 'device-detection/fiftyone_devicedetection_examples' }
             @{ Name = 'fiftyone_ipintelligence_examples'
-               Path = 'ip-intelligence/fiftyone_ipintelligence_examples'
-               LicenseKey = $false; Arguments = @() }
+               Path = 'ip-intelligence/fiftyone_ipintelligence_examples' }
             @{ Name = 'fiftyone_pipeline_examples'
-               Path = 'pipeline/fiftyone_pipeline_cloudrequestengine/examples'
-               LicenseKey = $true; Arguments = @('-m', 'not staging') }
+               Path = 'pipeline/fiftyone_pipeline_cloudrequestengine/examples' }
           )
           $results = New-Item -ItemType Directory -Force -Path '${{ runner.temp }}/results'
           $summary = @(
@@ -315,16 +309,11 @@ jobs:
             '| --- | --- | --- | --- | --- | --- |')
           $failed = $false
           foreach ($run in $runs) {
-            if ($run.LicenseKey) {
-              $env:_51DEGREES_LICENSE_KEY = $licenseKey
-            } else {
-              Remove-Item Env:_51DEGREES_LICENSE_KEY -ErrorAction SilentlyContinue
-            }
             $report = Join-Path $results "$($run.Name).xml"
             Write-Host "::group::$($run.Name)"
             Push-Location $run.Path
             python -m pytest -p no:cacheprovider -rs --continue-on-collection-errors `
-              "--junit-xml=$report" @($run.Arguments)
+              "--junit-xml=$report"
             $code = $LASTEXITCODE
             Pop-Location
             Write-Host '::endgroup::'
