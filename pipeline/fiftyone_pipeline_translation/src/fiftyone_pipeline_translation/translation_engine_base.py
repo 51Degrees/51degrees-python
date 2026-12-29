@@ -122,7 +122,10 @@ class TranslationEngineBase(FlowElement):
             validate_locale(fixed_language) if fixed_language else None)
         self._translation_properties = list(translations)
         self._languages = self._parse_sources(sources, behavior)
-        self._evidence_filter = BasicListEvidenceKeyFilter(self.EVIDENCE_KEYS)
+        # An Element accepts only the Evidence that can change its results,
+        # which none can with a fixed language.
+        self._evidence_filter = BasicListEvidenceKeyFilter(
+            self.EVIDENCE_KEYS if self._fixed_language is None else [])
 
         # Advertise the destination properties.
         self.properties = {}
