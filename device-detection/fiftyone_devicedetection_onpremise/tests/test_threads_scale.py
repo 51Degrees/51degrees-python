@@ -66,9 +66,12 @@ ROUNDS = 5
 # where they waited least. A lock that lookups share makes them wait in every
 # round, and other work on the host in some. On Python 3.14t that round had at
 # most 0.5 in 35 runs on 4 processors, alone and shared with up to 32 busy
-# processes. On the ubuntu-latest runner all the rounds together had 0.5, 0.6,
-# and 5.8 in three runs. On 3.13t threads wait for the interpreter's own locks,
-# so it shows nothing about the lookups there.
+# processes. On the ubuntu-latest runner with 3.14t the rounds of GitHub
+# Actions run 52462357164 had 3.0, 1.5, 1.0, 1.0, and 0.5, so its lowest was
+# 0.5 against the limit of 4. Three earlier runs there printed only all the
+# rounds together, 0.5, 0.6, and 5.8, which can't be compared with the limit.
+# On 3.13t threads wait for the interpreter's own locks, so it shows nothing
+# about the lookups there.
 MAXIMUM_WAITS = 4
 
 # The most CPU time a lookup may take on a thread, as a multiple of the CPU
