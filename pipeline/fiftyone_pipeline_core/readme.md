@@ -63,6 +63,10 @@ def index():
 
 Some flow elements reuse their element data from one request to the next. When a flow data is closed, by calling `close()` or at the end of a `with` block, its element data goes back to a pool, and a later request gets a copy of it. So read the values you need before the flow data is closed. A reference to element data, such as `flowdata.device`, that you keep after that raises an exception when you read a property from it, and never gives you another request's values. A value you've already read is unchanged.
 
+## The text of an error
+
+When an element raises an error, the Pipeline keeps and logs its traceback as text. An error given to `set_error` is kept with the text given. The text is logged where it is a string and the error names an element, and otherwise the log entry has no text. The Pipeline first gives the text to the `error_log_text` method of each element, in the order the elements were added. An element can return the text with some of its values left out. By default the text comes back as it is. The agent signature element gives the addresses and key ids it logs to the same methods, with `None` as the error. An error object that can't be written to is kept as it is, and the log entry has the changed text.
+
 ## Requirements
 
 * Python 3.8+

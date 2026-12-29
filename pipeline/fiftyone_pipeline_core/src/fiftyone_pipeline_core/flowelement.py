@@ -265,6 +265,25 @@ class FlowElement(object):
 
         return {k.lower(): v for k, v in self.properties.items()}
 
+    def error_log_text(self, text, flowdata, error):
+        """!
+        The text kept and logged about an error of any element of the
+        Pipeline. An element can change it here.
+
+        @type text: string
+        @param text: the traceback of the error, or the text set_error was
+        given
+        @type flowdata: FlowData
+        @param flowdata: the FlowData the error is recorded on
+        @type error: Exception
+        @param error: the error, or None where the text is part of another
+        log entry about the request
+        @rtype: string
+        @return: the text to keep and log
+        """
+
+        return text
+
     def _log(self, level, message):
         if self.pipelines:
             for pipeline in self.pipelines:

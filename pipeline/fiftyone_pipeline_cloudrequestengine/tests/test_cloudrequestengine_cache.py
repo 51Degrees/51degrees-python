@@ -497,10 +497,10 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
                                 pipeline, [(prefix + name, value)])
                     self.assertEqual(1, client.data_requests)
 
-    def test_a_humanconfidence_under_another_key_shares_an_answer(self):
+    def test_a_humanconfidence_under_another_key_has_its_own_answer(self):
         """The request then goes without the transaction and the challenge,
-        so it has the answer of the same request with neither, and not that
-        of the one with both."""
+        so it never has the answer of the one with both. A request with any
+        of the three is neither answered from the cache nor kept in it."""
 
         both = [("query.transaction", "t"), ("query.challenge", "c")]
         for key in ("header.humanconfidence", "cookie.HumanConfidence",
@@ -518,7 +518,9 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
                     for extra, expected in rounds if first else rounds[::-1]:
                         answer = json.loads(self.answer_for(pipeline, extra))
                         self.assertEqual(expected, answer["device"]["value"])
-                    self.assertEqual(2, client.data_requests)
+                    self.assertEqual(4, client.data_requests)
+                    self.answer_for(pipeline, [])
+                    self.assertEqual(4, client.data_requests)
 
     def test_a_blank_humanconfidence_and_the_page_id_are_not_in_the_key(self):
         client = CountingClient('{"device": {}}')
