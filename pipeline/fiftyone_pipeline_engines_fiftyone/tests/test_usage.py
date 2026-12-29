@@ -629,15 +629,16 @@ class UsageTests(unittest.TestCase):
         flowdata = pipeline.create_flowdata()
         flowdata.process()
 
-        self.waitForUsageThreads()
-        self.assertIsNotNone(app.received[0])
+        self.wait_for(lambda: app.received, lambda: "No usage was received")
         self.assertGreater(len(app.received[0]), 0)
         self.assertRegex(app.received[0], f"^<Devices version=\"{shareUsageVersion}\"><Device>.*")
         self.assertRegex(app.received[0], ".*</Device></Devices>$")
         self.assertIn("<Language>Python</Language>", app.received[0])
         self.assertIn(f"<LanguageVersion>{platform.python_version()}</LanguageVersion>", app.received[0])
         self.assertIn(f"<Platform>{platform.system()} {platform.release()}</Platform>", app.received[0])
-        self.assertIn("<FlowElement>ShareUsage</FlowElement>", app.received[0])
+        self.assertIn(
+            "<FlowElement>fiftyone_pipeline_engines_fiftyone.share_usage.ShareUsage"
+            "</FlowElement>", app.received[0])
 
     def test_includes_header(self):
         """!

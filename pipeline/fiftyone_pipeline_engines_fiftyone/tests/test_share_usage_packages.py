@@ -30,6 +30,7 @@ import re
 import unittest
 from importlib import metadata
 from unittest import mock
+from xml.etree import ElementTree
 
 import requests
 
@@ -147,11 +148,24 @@ class PackageTests(unittest.TestCase):
             record,
             r"</FlowElement>(<Package [^>]*>[^<]*</Package>)+<Language>")
 
+    def test_the_name_of_a_class_in_a_function_keeps_the_record_valid(self):
+        # Python writes <locals> in the name of such a class.
+        class Local(StarSign):
+            pass
+
+        record = records_of(ShareUsage(**QUEUE_ONLY), [
+            {"header.user-agent": "agent value"}], Local())[0]
+
+        names = [element.text for element in
+                 ElementTree.fromstring(record).iter("FlowElement")]
+        self.assertIn(f"{Local.__module__}.{Local.__qualname__}", names)
+
     def test_an_element_from_no_package_names_no_package(self):
         record = records_of(ShareUsage(**QUEUE_ONLY), [
             {"header.user-agent": "agent value"}], StarSign())[0]
 
-        self.assertIn("<FlowElement>StarSign</FlowElement>", record)
+        self.assertIn(
+            f"<FlowElement>{StarSign.__module__}.StarSign</FlowElement>", record)
         self.assertEqual(
             sorted(USAGE_SHARING_PACKAGES),
             sorted(canonical(name) for name, _ in packages_in(record)))

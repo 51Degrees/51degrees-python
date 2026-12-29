@@ -82,6 +82,12 @@ class SecondElement(FlowElement):
         pass
 
 
+# The elements as a record names them, with the module each is in.
+FIRST = __name__ + ".FirstElement"
+SECOND = __name__ + ".SecondElement"
+SHARE_USAGE = "fiftyone_pipeline_engines_fiftyone.share_usage.ShareUsage"
+
+
 def sent_on_close(usage):
     """Closes the element, which sends what it has queued, and returns each
     record it posted. The post is answered without leaving the process."""
@@ -145,7 +151,7 @@ class ShareUsagePipelinesTests(unittest.TestCase):
         records = sent_on_close(usage)
 
         self.assertEqual(
-            [["FirstElement", "ShareUsage"], ["SecondElement", "ShareUsage"]],
+            [[FIRST, SHARE_USAGE], [SECOND, SHARE_USAGE]],
             [flow_elements_in(record) for record in records])
 
     def test_only_the_first_record_the_element_writes_carries_them(self):
@@ -165,7 +171,7 @@ class ShareUsagePipelinesTests(unittest.TestCase):
 
         self.assertEqual(4, len(records))
         self.assertEqual(list(INVARIANT_ELEMENTS), invariants_in(records[0]))
-        self.assertEqual(["FirstElement", "ShareUsage"],
+        self.assertEqual([FIRST, SHARE_USAGE],
                          flow_elements_in(records[0]))
         for record in records[1:]:
             self.assertEqual([], invariants_in(record))
@@ -186,8 +192,8 @@ class ShareUsagePipelinesTests(unittest.TestCase):
         records = sent_on_close(usage)
 
         self.assertEqual(
-            [["FirstElement", "ShareUsage"], [],
-             ["SecondElement", "ShareUsage"], []],
+            [[FIRST, SHARE_USAGE], [],
+             [SECOND, SHARE_USAGE], []],
             [flow_elements_in(record) for record in records])
         self.assertEqual([], invariants_in(records[1]))
         self.assertEqual(list(INVARIANT_ELEMENTS), invariants_in(records[2]))
