@@ -164,6 +164,45 @@ class StopsAnswering(Unread):
         self.down = True
 
 
+class AnswersItself(Unread):
+    """An element that decides on each key itself and raises while it is
+    down, though it always gives its filter."""
+
+    def get_evidence_key_filter(self):
+        return BasicListEvidenceKeyFilter(["header.user-agent"])
+
+    def filter_evidence_key(self, key):
+        if self.down:
+            raise ConnectionError("a-made-up-message")
+        return super(AnswersItself, self).filter_evidence_key(key)
+
+
+class AnswersFor(FlowElement):
+    """An element that answers the number of times it is given, and raises
+    whenever it is asked after that."""
+
+    def __init__(self, times):
+        super(AnswersFor, self).__init__()
+        self.datakey = "answers-for"
+        self.left = times
+
+    def process_internal(self, flowdata):
+        flowdata.set_element_data(ElementDataDictionary(self, {}))
+
+    def answer(self):
+        if self.left == 0:
+            raise ConnectionError("a-made-up-message")
+        self.left -= 1
+
+    def get_evidence_key_filter(self):
+        self.answer()
+        return BasicListEvidenceKeyFilter(["header.user-agent"])
+
+    def filter_evidence_key(self, key):
+        self.answer()
+        return key == "header.user-agent"
+
+
 class Recording(Logger):
     """Keeps the warnings and the errors logged."""
 
@@ -173,6 +212,12 @@ class Recording(Logger):
 
     def log_internal(self, level, log):
         self.logged.append((level, log["message"]))
+
+    def about_the_response(self):
+        """What the web integration logged, as other parts of the Pipeline
+        can log about the same element."""
+        return [(level, message) for level, message in self.logged
+                if "client-side response" in message]
 
 
 class OnlyUserAgent(EvidenceKeyFilter):
@@ -644,11 +689,14 @@ class ClientSideCacheTests(unittest.TestCase):
         web integration and the JavaScript Builder each log one warning for
         a request, and neither holds any evidence."""
 
-        for element in (Unread(), UnreadKey()):
+        not_read = (
+            "The evidence accepted by unread (ConnectionError) could not be "
+            "read, so the client-side response has no ETag and no max-age.")
+        for element in (Unread(), UnreadKey(), AnswersItself()):
             with self.subTest(type(element).__name__):
-                self.processed_while_down(element)
+                self.processed_while_down(element, not_read)
 
-    def processed_while_down(self, element):
+    def processed_while_down(self, element, not_read):
         logger, browser = self.unread(True, element)
         headers = {"User-Agent": CHROME, "If-None-Match": "*"}
         address = "/51Degrees.core.js?field=a-value"
@@ -664,14 +712,14 @@ class ClientSideCacheTests(unittest.TestCase):
                 NOT_CACHEABLE, response.headers.get("Cache-Control"))
             self.assertNotIn("ETag", response.headers)
             self.assertIn("X-Field", response.headers["Vary"])
-            warnings = [message for level, message in logger.logged
-                        if level == "warning"]
-            self.assertEqual([
-                "The evidence accepted by unread could not be read, so the "
-                "client-side response has no ETag and is not cached.",
-                "The evidence accepted by unread could not be read, so the "
-                "JavaScript has no parameters that only it accepts."],
-                warnings)
+            self.assertEqual(
+                [("warning", not_read)], logger.about_the_response())
+            self.assertEqual(
+                [not_read,
+                 "The evidence accepted by unread could not be read, so the "
+                 "JavaScript has no parameters that only it accepts."],
+                [message for level, message in logger.logged
+                 if level == "warning"])
 
         element.down = False
         del logger.logged[:]
@@ -684,7 +732,7 @@ class ClientSideCacheTests(unittest.TestCase):
 
     def test_a_filter_is_asked_again_when_the_headers_are_set(self):
         element = StopsAnswering()
-        browser = self.unread(True, element)[1]
+        logger, browser = self.unread(True, element)
         response = browser.get(
             "/51Degrees.core.js", headers={"User-Agent": CHROME})
         self.assertTrue(element.down)
@@ -692,13 +740,49 @@ class ClientSideCacheTests(unittest.TestCase):
         self.assertEqual(
             NOT_CACHEABLE, response.headers.get("Cache-Control"))
         self.assertNotIn("ETag", response.headers)
+        self.assertEqual([(
+            "warning",
+            "The evidence accepted by unread (ConnectionError) could not be "
+            "read, so the client-side response has no ETag and no max-age.")],
+            logger.about_the_response())
+
+    def test_an_element_can_stop_answering_at_any_time(self):
+        """The element raises from its first answer on, then from its
+        second, and so on until it answers throughout. The request is
+        processed each time, and has an ETag only when it answered
+        throughout."""
+
+        plenty = 1000
+        element = AnswersFor(plenty)
+        headers = {"User-Agent": CHROME}
+        good = self.unread(True, element)[1].get(
+            "/51Degrees.core.js", headers=headers)
+        self.assertRegex(good.headers["ETag"], WEAK_ETAG)
+        answers = plenty - element.left
+        self.assertGreater(answers, 0)
+        for times in range(answers + 1):
+            with self.subTest(times=times):
+                logger, browser = self.unread(True, AnswersFor(times))
+                response = browser.get("/51Degrees.core.js", headers=headers)
+                self.assertEqual(200, response.status_code)
+                self.assertTrue(response.get_data())
+                self.assertLessEqual(len(logger.about_the_response()), 1)
+                if times == answers:
+                    self.assertEqual(
+                        good.headers["ETag"], response.headers["ETag"])
+                    self.assertEqual([], logger.logged)
+                else:
+                    self.assertNotIn("ETag", response.headers)
+                    self.assertEqual(
+                        NOT_CACHEABLE, response.headers["Cache-Control"])
 
     def test_the_applications_setting_decides_whether_the_error_is_raised(
             self):
         logger, browser = self.unread(False, Unread())
         with self.assertRaisesRegex(ConnectionError, "a-made-up-message"):
             browser.get("/51Degrees.core.js", headers={"User-Agent": CHROME})
-        self.assertEqual("warning", logger.logged[0][0])
+        self.assertEqual(
+            ["warning"], [level for level, _ in logger.about_the_response()])
 
     def test_the_max_age_can_be_set(self):
         pipeline = PipelineBuilder({
