@@ -130,6 +130,14 @@ LONGEST_WAIT_SECONDS = 86400
 INVARIANT_VALUES_INTERVAL_SECONDS = 3600
 
 
+def qualified_name(flow_element):
+    """!
+    The name of a flow element's class, with the module it is in.
+    """
+    element_type = type(flow_element)
+    return f"{element_type.__module__}.{element_type.__qualname__}"
+
+
 def devices_message(entries):
     """!
     The text of one message, being the queued Device entries inside the
@@ -568,7 +576,7 @@ class ShareUsage(Engine):
         xml += "<Product>Pipeline</Product>"
         # The flow elements in the Pipeline
         for flow_element in flow_element_names:
-            xml += f"<FlowElement>{flow_element}</FlowElement>"
+            xml += plain_element("FlowElement", flow_element)
         # The release of each 51Degrees package in use
         for name, package_version in fiftyone_packages(flow_elements):
             xml += record_element("Package", package_version, name)
@@ -601,16 +609,15 @@ class ShareUsage(Engine):
     def get_flow_elements(self, pipeline=None):
         """!
         The class names of the flow elements of the given Pipeline, or of
-        the one Pipeline the element is in when none is given.
+        the one Pipeline the element is in when none is given. Each has the
+        module it is in before it, as the usage sharing specification asks
+        for the fully qualified name.
         """
         if pipeline is not None:
-            return [type(e).__name__ for e in pipeline.flow_elements]
+            return [qualified_name(e) for e in pipeline.flow_elements]
         if len(self.pipelines) == 1:
-            list = []
-            
-            for flow_element in self.pipelines[0].flow_elements:
-                list.append(type(flow_element).__name__)
-            return list
+            return [qualified_name(e)
+                    for e in self.pipelines[0].flow_elements]
         else:
             # This element has somehow been registered to too
             # many (or zero) pipelines.
