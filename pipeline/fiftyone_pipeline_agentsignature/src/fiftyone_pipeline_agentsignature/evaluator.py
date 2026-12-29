@@ -377,6 +377,8 @@ class AgentSignatureEvaluator:
     def _registries_to_read(self):
         addresses = []
         for address in self._configuration.registry:
+            if address in addresses:
+                continue
             if is_safe_url(address):
                 addresses.append(address)
             else:
@@ -588,6 +590,11 @@ class AgentSignatureEvaluator:
                 c.STATUS_UNVERIFIED, c.REASON_NO_AGENT,
                 Messages.NO_VALUE_DETAIL_NO_AGENT)
         outcome.agent = agent.value
+        # Only a card that a registry lists can match the address, and the
+        # card of a cimd member is kept with its keys.
+        if agent.inline_directory is None and \
+                agent.type != c.AGENT_TYPE_CIMD:
+            self._cards.start_due()
         # A key set carried in the header is chosen by the sender, so a
         # signature that checks out against it shows only that the sender
         # holds the private key.

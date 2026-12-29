@@ -21,14 +21,14 @@
 # *********************************************************************
 
 """
-Reads the agent cards the configured registries list, once, and holds them
-for the requests that look them up. A card only describes an agent, so
-nothing here changes the status of a signature.
+Reads the agent cards the configured registries list, again after an hour, and
+holds them for the requests that look them up. A card only describes an agent,
+so nothing here changes the status of a signature.
 """
 
 import logging
 import threading
-from concurrent.futures import Future
+from concurrent.futures import Future, InvalidStateError
 
 from . import constants as c
 from .directory import (
@@ -40,18 +40,18 @@ from .messages import Messages
 LOGGER = logging.getLogger(__name__)
 
 STILL_RUNNING = "an earlier fetch was still running"
-OUT_OF_TIME = "the time to read the registries ran out"
 READ_THREAD_NAME = "agent-signature-registries"
 
 
 class RegistryCards:
 
     """!
-    The agent cards the configured registries list. The first request that
-    needs a card starts the read, on a thread of its own, and each card can be
-    found as soon as it has been read. The registries and cards are fetched
-    one after another, and take none of the places of the key directory
-    fetches.
+    The agent cards the configured registries list. Each registry is read on
+    its own, on a thread of its own, and is kept for an hour from the end of
+    its fetch. A signature that a card could match starts the reads that are
+    due, so nothing is fetched while none arrives. The registry and its cards
+    are fetched one after another, and take none of the places of the key
+    directory fetches.
     """
 
     def __init__(self, registries, fetcher, timer, fetch_timeout_seconds,
@@ -60,7 +60,7 @@ class RegistryCards:
         @param fetcher: A DirectoryFetcher of its own, so that the cards and
         the documents requests name are warned of apart
         """
-        self._registries = registries
+        self._registries = [_Registry(url) for url in registries]
         self._fetcher = fetcher
         self._timer = timer
         self._fetch_timeout = fetch_timeout_seconds
@@ -69,29 +69,41 @@ class RegistryCards:
 
     def _reset(self):
         self._lock = threading.Lock()
-        # The cards read, by the address their keys are at.
-        self._cards = {}
         self._waiting = set()
-        self._wait_end = None
-        self._finished = not self._registries
-        self._runner = _FetchRunner(1, 1)
 
     def after_fork(self):
         """!
-        Start again in a child process, which has none of its parent's
-        threads, unless the parent had read them all.
+        Go on in a child process, which has none of its parent's threads. A
+        registry that the parent was reading is read by the child, and what
+        the parent has read is used.
         """
         self._fetcher.after_fork()
-        if self._finished:
-            self._lock = threading.Lock()
-        else:
-            self._reset()
+        self._reset()
+        for registry in self._registries:
+            registry.after_fork()
+
+    def start_due(self):
+        """!
+        Start a read of every registry that was never read, or whose last
+        fetch ended an hour ago, unless one runs already.
+        """
+        with self._lock:
+            now = self._timer.monotonic()
+            due = [registry for registry in self._registries
+                   if registry.is_due(now)]
+            for registry in due:
+                registry.starts(now, now + self._fetch_timeout)
+        # The lock is let go first, because another request can run while a
+        # thread is started.
+        for registry in due:
+            self._start(registry)
 
     def find(self, key_url, budget, stop_event=None):
         """!
-        The card whose keys are at an address, waiting for it where it may
-        still be read. A request waits no longer than what is left of its
-        budget, and only within the first fetch timeout of the read.
+        The card whose keys are at an address, from the first registry that
+        has one in its hour, waiting for it where none has and one may still
+        be read. A request waits no longer than what is left of its budget,
+        and only within the first fetch timeout of the read that started last.
 
         @type key_url: str
         @param key_url: The address the keys are at
@@ -100,108 +112,111 @@ class RegistryCards:
         @type stop_event: threading.Event
         @param stop_event: Set when the request has been abandoned
         @rtype: AgentCard
-        @return: The card, or None where it has not been read
+        @return: The card, or None where there is none to use
         """
-        with self._lock:
-            if key_url in self._cards or self._finished:
-                return self._cards.get(key_url)
-            first = self._wait_end is None
-            if first:
-                self._wait_end = \
-                    self._timer.monotonic() + self._fetch_timeout
-            seconds = min(budget.remaining(),
-                          self._wait_end - self._timer.monotonic())
-            waiter = (key_url, Future())
-            self._waiting.add(waiter)
-        try:
-            # The lock is let go first, because another request can run while
-            # a thread is started.
-            if (not first or self._start()) and seconds > 0:
-                self._timer.wait_for(waiter[1], seconds, stop_event)
-        finally:
+        while True:
             with self._lock:
-                self._waiting.discard(waiter)
-                card = self._cards.get(key_url)
-        return card
+                card = self._card(key_url)
+                ends = [registry.wait_end for registry in self._registries
+                        if registry.wait_end is not None]
+                if card is not None or not ends:
+                    return card
+                seconds = min(budget.remaining(),
+                              max(ends) - self._timer.monotonic())
+                if seconds <= 0:
+                    return None
+                waiter = (key_url, Future())
+                self._waiting.add(waiter)
+            try:
+                settled = self._timer.wait_for(waiter[1], seconds, stop_event)
+            finally:
+                with self._lock:
+                    self._waiting.discard(waiter)
+            if not settled:
+                with self._lock:
+                    return self._card(key_url)
 
-    def _start(self):
+    def _card(self, key_url):
+        # The caller holds the lock.
+        now = self._timer.monotonic()
+        for registry in self._registries:
+            for cards in (registry.cards, registry.before):
+                card, fetched = cards.get(key_url, (None, None))
+                if card is not None and _in_its_hour(fetched, now):
+                    return card
+        return None
+
+    def _start(self, registry):
         # Where no thread can be started this request, and any that waits by
         # now, goes on without a card, and the next one tries again.
         try:
             # A daemon thread, so a read never holds up the process from
             # exiting.
-            threading.Thread(target=self._run, name=READ_THREAD_NAME,
-                             daemon=True).start()
+            threading.Thread(target=self._run, args=(registry,),
+                             name=READ_THREAD_NAME, daemon=True).start()
         except RuntimeError:
             with self._lock:
-                self._wait_end = None
+                registry.did_not_start()
                 waiting = list(self._waiting)
             for _, future in waiting:
                 _settle(future, None)
-            return False
-        return True
 
-    def _run(self):
+    def _run(self, registry):
         try:
-            self._read()
+            self._read(registry)
         except Exception:  # noqa: B902
             # Such as from the caller's own timer.
             with LOG_GUARD:
                 LOGGER.exception("Reading the agent card registries raised.")
         finally:
             with self._lock:
-                self._finished = True
+                registry.ended()
                 waiting = list(self._waiting)
             for _, future in waiting:
                 _settle(future, None)
 
-    def _read(self):
-        read = _Read(
-            self._timer.monotonic() + c.MAXIMUM_REGISTRY_READ_SECONDS)
-        for url in self._registries:
-            if self._stopped(read):
-                self._registry_failed(url, read.stopped)
-                continue
-            listed = self._fetch(
-                read, url, self._fetcher.fetch_registry,
-                self._registry_failed) or []
-            # Each card is fetched once in a read, so one that is listed again,
-            # here or in a later registry, is passed over and not counted.
-            addresses = [address for address in dict.fromkeys(listed)
-                         if address not in read.tried]
-            read.tried.update(addresses)
-            unread = len(addresses)
-            for address in addresses:
-                if self._stopped(read):
-                    # The cards left are counted as unread.
-                    break
-                card = self._fetch(
-                    read, address, self._fetcher.fetch_card,
-                    self._card_failed)
-                if card is not None:
-                    unread -= 1
-                    self._add(card)
-            if read.stopped is not None:
-                self._log(self._logger.warning,
-                          Messages.LOG_REGISTRY_READ_ENDED, _loggable(url),
-                          read.stopped)
-            if unread > 0:
-                self._log(self._logger.warning,
-                          Messages.LOG_REGISTRY_CARDS_UNREAD, unread,
-                          len(addresses), _loggable(url))
+    def _read(self, registry):
+        # The read goes on to the end of the list, however long that takes,
+        # and ends early only where the client does not end a fetch.
+        url = registry.url
+        if registry.is_fetching():
+            self._registry_failed(url, STILL_RUNNING)
+            return
+        listed = self._fetch(
+            registry, url, self._fetcher.fetch_registry,
+            self._registry_failed) or []
+        with self._lock:
+            registry.fetched = self._timer.monotonic()
+        # A card that is listed again is fetched once and counted once.
+        addresses = list(dict.fromkeys(listed))
+        unread = len(addresses)
+        for address in addresses:
+            if registry.is_fetching():
+                # The cards left are counted as unread.
+                break
+            card = self._fetch(
+                registry, address, self._fetcher.fetch_card,
+                self._card_failed)
+            if card is not None:
+                unread -= 1
+                self._add(registry, card)
+        if registry.is_fetching():
+            self._log(self._logger.warning,
+                      Messages.LOG_REGISTRY_READ_ENDED, _loggable(url),
+                      STILL_RUNNING)
+        if unread > 0:
+            self._log(self._logger.warning,
+                      Messages.LOG_REGISTRY_CARDS_UNREAD, unread,
+                      len(addresses), _loggable(url))
 
-    def _stopped(self, read):
-        if read.stopped is None and self._timer.monotonic() >= read.end:
-            read.stopped = OUT_OF_TIME
-        return read.stopped is not None
-
-    def _add(self, card):
-        # Where a card read before names the same keys that one stays, so
-        # every request is given the same card.
+    def _add(self, registry, card):
+        # Where a card the registry lists before it names the same keys that
+        # one stays, so every request is given the same card.
         if not card.jwks_uri:
             return
         with self._lock:
-            first = self._cards.setdefault(card.jwks_uri, card)
+            first, _ = registry.cards.setdefault(
+                card.jwks_uri, (card, self._timer.monotonic()))
             waiting = [future for key_url, future in self._waiting
                        if key_url == card.jwks_uri]
         for future in waiting:
@@ -210,12 +225,12 @@ class RegistryCards:
             self._log(self._logger.debug, Messages.LOG_CARD_IGNORED,
                       _loggable(card.client_id), _loggable(first.client_id))
 
-    def _fetch(self, read, url, fetch, failed):
+    def _fetch(self, registry, url, fetch, failed):
         # One registry or card, or None once the reason has been logged. The
         # next fetch starts only once this one has ended, so where the client
         # does not end it the read stops, and no more than one is ever left.
         now = self._timer.monotonic()
-        limit = min(self._fetch_timeout, read.end - now)
+        limit = self._fetch_timeout
         attempt = FetchAttempt(logs=False)
         future = Future()
 
@@ -223,11 +238,12 @@ class RegistryCards:
             _settle(future, self._outcome(url, fetch, now + limit, attempt))
 
         try:
-            self._runner.submit(run)
+            registry.runner.submit(run)
         except RuntimeError as exception:
             # No thread could be started, so nothing was asked for.
             failed(url, str(exception), False)
             return None
+        registry.fetch = future
         ended = self._timer.wait_for(future, limit)
         if ended and self._timer.monotonic() < now + limit:
             result, reason, tried = future.result()
@@ -237,8 +253,7 @@ class RegistryCards:
         failed(url, TIMED_OUT)
         if not ended:
             self._abort(attempt)
-            if not self._timer.wait_for(future, c.FETCH_END_SECONDS):
-                read.stopped = STILL_RUNNING
+            self._timer.wait_for(future, c.FETCH_END_SECONDS)
         return None
 
     @staticmethod
@@ -281,21 +296,72 @@ class RegistryCards:
             log(message, *arguments)
 
 
-class _Read:
+class _Registry:
 
     """!
-    One read of the registries: when it ends, in the timer's monotonic
-    seconds, why it ended before all of them were read, or None, and the
-    addresses of the cards it has come to.
+    One registry and the cards it gave, each with when its fetch ended, by the
+    address their keys are at. The lock of RegistryCards guards all but the
+    runner and the fetch, which only the thread of the read uses.
     """
 
-    def __init__(self, end):
-        self.end = end
-        self.stopped = None
-        self.tried = set()
+    def __init__(self, url):
+        self.url = url
+        # When the last fetch of the registry ended, or when the last read
+        # started where it made none. None before the first.
+        self.fetched = None
+        # Until when a request waits for a card of the read that runs, or None
+        # where none runs.
+        self.wait_end = None
+        self.cards = {}
+        # Those of the read before, while the newest one runs.
+        self.before = {}
+        self._new_runner()
+
+    def _new_runner(self):
+        self.runner = _FetchRunner(1, 1)
+        # The last fetch that was started.
+        self.fetch = None
+
+    def is_due(self, now):
+        return self.wait_end is None and (
+            self.fetched is None or not _in_its_hour(self.fetched, now))
+
+    def starts(self, now, wait_end):
+        self.fetched = now
+        self.wait_end = wait_end
+        self.before, self.cards = self.cards, {}
+
+    def did_not_start(self):
+        self.fetched = self.wait_end = None
+        self.before, self.cards = {}, self.before
+
+    def ended(self):
+        self.wait_end = None
+        self.before = {}
+
+    def is_fetching(self):
+        """!
+        Whether the client has not ended the last fetch, so the next one may
+        not start, and no more than one is ever left with it.
+        """
+        return self.fetch is not None and not self.fetch.done()
+
+    def after_fork(self):
+        if self.wait_end is not None:
+            # The cards the parent had read by now come first.
+            self.before.update(self.cards)
+            self.did_not_start()
+        self._new_runner()
+
+
+def _in_its_hour(fetched, now):
+    return now - fetched < c.REGISTRY_LIFETIME_SECONDS
 
 
 def _settle(future, result):
-    # More than one card or the end of the read can settle a wait.
-    if not future.done():
+    # More than one card or the end of a read can settle a wait, and two reads
+    # can do it at once.
+    try:
         future.set_result(result)
+    except InvalidStateError:
+        pass

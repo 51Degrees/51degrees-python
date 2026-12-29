@@ -101,6 +101,10 @@ class _Timer(ManualTimer):
         raise AssertionError("the test never ended a wait")
 
 
+# The clients of the test that runs.
+_CLIENTS = []
+
+
 class _Client:
 
     """
@@ -113,6 +117,8 @@ class _Client:
         self.answers = answers
         self.asked = []
         self._held = {}
+        self._closed = False
+        _CLIENTS.append(self)
 
     def get(self, url, headers, timeout_seconds):
         answer = self.answers.get(url)
@@ -120,8 +126,9 @@ class _Client:
             self._held[url] = threading.Event()
         self.asked.append(url)
         if answer is HELD:
-            self._held[url].wait(HOLD_LIMIT_SECONDS)
-            answer = self.answers[url]
+            if not self._closed:
+                self._held[url].wait(HOLD_LIMIT_SECONDS)
+            answer = None if self._closed else self.answers[url]
         if callable(answer):
             answer = answer()
         if isinstance(answer, Exception):
@@ -132,11 +139,29 @@ class _Client:
             {"content-type": DIRECTORY_MEDIA_TYPE}, len(body), iter([body]),
             lambda: None, lambda: None)
 
+    def close(self):
+        """End every fetch that is held, and hold none from here on."""
+        self._closed = True
+        for held in list(self._held.values()):
+            held.set()
+
     def end(self, url, answer):
         """End a fetch that is held, once it has started."""
         assert wait_until(lambda: url in self._held)
         self.answers[url] = answer
         self._held[url].set()
+
+
+@pytest.fixture(autouse=True)
+def _reads_end():
+    """End the reads a test leaves, so none logs into the test after it."""
+    yield
+    while _CLIENTS:
+        _CLIENTS.pop().close()
+    for thread in threading.enumerate():
+        if thread.name == registries_module.READ_THREAD_NAME:
+            thread.join(HOLD_LIMIT_SECONDS)
+            assert not thread.is_alive()
 
 
 def _card_url(name):
@@ -174,6 +199,7 @@ class _Reading:
             registries, self.fetcher, self.timer, FETCH_TIMEOUT_SECONDS)
 
     def find(self, name, seconds=BUDGET_SECONDS):
+        self.cards.start_due()
         card = self.cards.find(
             _keys_url(name), WaitBudget(self.timer, seconds))
         return card and card.client_name
@@ -195,13 +221,30 @@ class _Reading:
 
     def read_all(self):
         """Read every registry, and give the names of the cards held."""
-        self.find("none", 0)
-        assert wait_until(lambda: self.cards._finished)
-        return [card.client_name for card in self.cards._cards.values()]
+        self.cards.start_due()
+        self.finish()
+        return self.names()
+
+    def finish(self):
+        assert wait_until(lambda: _finished(self.cards))
+
+    def names(self):
+        return [card.client_name for registry in self.cards._registries
+                for card, _ in registry.cards.values()]
+
+    def minutes(self, minutes):
+        self.timer.now += minutes * 60
 
     def lines(self):
         return [(record.levelname, record.getMessage())
                 for record in self._caplog.records]
+
+
+def _finished(cards):
+    """Whether no registry is being read."""
+    with cards._lock:
+        return all(registry.wait_end is None
+                   for registry in cards._registries)
 
 
 def _unread(name, reason, level="WARNING"):
@@ -228,7 +271,6 @@ def _closing(count, listed, url=REGISTRY_URL):
 
 TIMED_OUT = "the fetch took longer than its limit"
 STILL_RUNNING = "an earlier fetch was still running"
-OUT_OF_TIME = "the time to read the registries ran out"
 
 
 # The settings.
@@ -328,8 +370,9 @@ def test_a_registry_that_may_not_be_fetched_is_left_out_with_a_warning(
         "and is globally reachable. The signature status is unaffected."
         % shown]
     assert evaluator.evaluate(sign().evidence()).name == "bot"
-    assert client.asked == [
-        AGENT_DIRECTORY_URL, REGISTRY_URL, _card_url("bot")]
+    # The registry is asked while the directory is, so either can come first.
+    assert sorted(client.asked) == sorted([
+        AGENT_DIRECTORY_URL, REGISTRY_URL, _card_url("bot")])
 
 
 def test_no_registry_is_read_unless_one_is_set():
@@ -339,12 +382,20 @@ def test_no_registry_is_read_unless_one_is_set():
     assert client.asked == [AGENT_DIRECTORY_URL]
 
 
-def test_a_request_with_no_keys_read_starts_no_read():
+@pytest.mark.parametrize("starts, signed", [
+    (True, {}),
+    (True, {"agent_header_parameters": ';type="jwks_uri"'}),
+    (False, {"agent_header_parameters": ';type="cimd"'}),
+    (False, {"agent": "data:application/http-message-signatures-directory"
+                      "+json,{}"}),
+    (False, {"created": NOW_SECONDS - 7200, "expires": NOW_SECONDS - 3600})])
+def test_only_a_signature_a_card_could_match_starts_a_read(starts, signed):
+    # The keys are never read, which makes no difference to that.
     client = _Client({})
-    result = _evaluator(client, registry=REGISTRY_URL).evaluate(
-        sign().evidence())
-    assert result.status == c.STATUS_UNVERIFIED
-    assert client.asked == [AGENT_DIRECTORY_URL]
+    evaluator = _evaluator(client, registry=REGISTRY_URL)
+    evaluator.evaluate(sign(**signed).evidence())
+    assert wait_until(lambda: _finished(evaluator._cards))
+    assert (REGISTRY_URL in client.asked) is starts
 
 
 # What a registry lists.
@@ -418,7 +469,7 @@ def test_a_card_is_used_as_soon_as_it_is_read(caplog):
     assert reading.find("good", 0) == "good"
     assert len(reading.timer.waits) == waits
     assert reading.asked() == ["good", LATER[0]]
-    assert not reading.cards._finished
+    assert not _finished(reading.cards)
     reading.client.end(_card_url(LATER[0]), OSError("ended"))
 
 
@@ -432,7 +483,7 @@ def test_a_request_that_waits_goes_on_when_its_own_card_is_read(caplog):
     assert wait_until(lambda: reading.cards._waiting) and found == []
     reading.client.end(_card_url("first"), _card("first"))
     assert wait_until(lambda: found) and found == ["good"]
-    assert not reading.cards._finished
+    assert not _finished(reading.cards)
     assert reading.asks_for(LATER[0])
     reading.client.end(_card_url(LATER[0]), OSError("ended"))
 
@@ -456,12 +507,13 @@ def test_no_request_waits_past_the_first_fetch_timeout_of_the_read(caplog):
     assert (reading.find("last"), reading.find("a")) == (None, "a")
     assert len(reading.timer.waits) == waits
     reading.client.end(_card_url("b"), _card("b"))
-    assert wait_until(lambda: reading.cards._finished)
+    assert wait_until(lambda: _finished(reading.cards))
     assert reading.find("last") == "last"
 
 
 def test_a_request_waits_no_longer_than_what_is_left_of_its_budget(caplog):
     reading = _Reading(caplog, {REGISTRY_URL: HELD})
+    reading.cards.start_due()
     budget = WaitBudget(reading.timer, 3)
     budget.remaining()
     reading.timer.advance(1)
@@ -487,6 +539,7 @@ def test_an_abandoned_request_does_not_wait(caplog):
     reading = _Reading(caplog, {REGISTRY_URL: HELD})
     abandoned = threading.Event()
     abandoned.set()
+    reading.cards.start_due()
     assert reading.cards.find(
         _keys_url("a"), WaitBudget(reading.timer, BUDGET_SECONDS),
         abandoned) is None
@@ -506,7 +559,7 @@ def test_the_first_of_two_cards_with_the_same_keys_is_used(caplog):
     assert reading.asks_for("last")
     assert reading.find("shared") == "first"
     reading.client.end(_card_url("last"), _card("last"))
-    assert wait_until(lambda: reading.cards._finished)
+    assert wait_until(lambda: _finished(reading.cards))
     assert reading.find("shared") == "first"
     assert reading.lines() == [(
         "DEBUG", "The agent card at '%s' is ignored, because the agent card "
@@ -514,18 +567,14 @@ def test_the_first_of_two_cards_with_the_same_keys_is_used(caplog):
             _card_url("second"), _card_url("first")))]
 
 
-@pytest.mark.parametrize("listed, listed_next, asked, unread", [
-    (("a", "a", "b"), (), ["a", "b"], []),
-    (("a", "b"), ("b", "a", "d"), ["a", "b", "d"], []),
-    (("bad", "bad", "a"), (), ["bad", "a"], [(1, 2, REGISTRY_URL)]),
-    (("bad", "a"), ("bad", "b"), ["bad", "a", "b"], [(1, 2, REGISTRY_URL)]),
-    (("a",), ("a", "bad", "bad"), ["a", "bad"], [(1, 1, NEXT_REGISTRY_URL)])])
+@pytest.mark.parametrize("listed, asked, unread", [
+    (("a", "a", "b"), ["a", "b"], []),
+    (("bad", "bad", "a"), ["bad", "a"], [(1, 2)])])
 def test_a_card_is_fetched_and_counted_once_in_a_read(
-        listed, listed_next, asked, unread, caplog):
-    answers = {_card_url(name): _card(name) for name in "abd"}
+        listed, asked, unread, caplog):
+    answers = {_card_url(name): _card(name) for name in "ab"}
     answers[REGISTRY_URL] = _listing(*listed)
-    answers[NEXT_REGISTRY_URL] = _listing(*listed_next)
-    reading = _Reading(caplog, answers, (REGISTRY_URL, NEXT_REGISTRY_URL))
+    reading = _Reading(caplog, answers)
     assert reading.read_all() == [name for name in asked if name != "bad"]
     assert reading.asked() == asked
     failed = [_unread("bad", "the response status was 404")]
@@ -555,9 +604,10 @@ def test_the_wait_for_a_card_comes_after_every_directory():
         daemon=True).start()
     directory = other + "/.well-known/http-message-signatures-directory"
     assert wait_until(lambda: directory in client.asked)
-    assert REGISTRY_URL not in client.asked
-    client.end(directory, directory_json(ED25519_TEST_KEY))
+    # The registry is read by now, and no request waits for it.
     assert wait_until(lambda: REGISTRY_URL in client.asked)
+    assert not evaluator._cards._waiting
+    client.end(directory, directory_json(ED25519_TEST_KEY))
     assert wait_until(lambda: evaluator._cards._waiting)
     timer.advance(BUDGET_SECONDS)
     assert wait_until(lambda: results)
@@ -575,16 +625,15 @@ def test_a_fetch_that_does_not_end_is_the_last_of_the_read(caplog):
     client = _Client(answers)
     timer = _Timer()
     evaluator = _evaluator(
-        client, timer, registry=[REGISTRY_URL, NEXT_REGISTRY_URL],
-        concurrency=1)
-    evaluator._cards.find(_keys_url("none"), WaitBudget(timer, 0))
+        client, timer, registry=REGISTRY_URL, concurrency=1)
+    evaluator._cards.start_due()
     assert wait_until(lambda: _card_url(names[0]) in client.asked)
     timer.advance(FETCH_TIMEOUT_SECONDS)
     # The client has a second more to end it.
     assert wait_until(lambda: c.FETCH_END_SECONDS in timer.waits)
-    assert not evaluator._cards._finished
+    assert not _finished(evaluator._cards)
     timer.advance(c.FETCH_END_SECONDS)
-    assert wait_until(lambda: evaluator._cards._finished)
+    assert wait_until(lambda: _finished(evaluator._cards))
     result = evaluator.evaluate(sign().evidence())
     assert (result.status, result.name) == (c.STATUS_VERIFIED, None)
     assert client.asked == [
@@ -593,8 +642,7 @@ def test_a_fetch_that_does_not_end_is_the_last_of_the_read(caplog):
             for record in caplog.records] == [
         _unread(names[0], TIMED_OUT),
         _ended_early(REGISTRY_URL, STILL_RUNNING),
-        _closing(len(names), len(names)),
-        _registry_unread(NEXT_REGISTRY_URL, STILL_RUNNING)]
+        _closing(len(names), len(names))]
     client.end(_card_url(names[0]), None)
 
 
@@ -645,7 +693,7 @@ def test_an_answer_at_the_time_limit_is_too_late(
 
 
 def test_each_registry_and_card_has_a_time_limit_of_its_own(caplog):
-    reading = _Reading(caplog, {}, (REGISTRY_URL, NEXT_REGISTRY_URL))
+    reading = _Reading(caplog, {})
 
     def slow(answer):
         def get():
@@ -655,36 +703,9 @@ def test_each_registry_and_card_has_a_time_limit_of_its_own(caplog):
 
     reading.client.answers.update({
         REGISTRY_URL: slow(_listing("a", "b")),
-        NEXT_REGISTRY_URL: slow(_listing("d")),
-        _card_url("a"): slow(_card("a")), _card_url("b"): slow(_card("b")),
-        _card_url("d"): slow(_card("d"))})
-    assert reading.read_all() == ["a", "b", "d"]
+        _card_url("a"): slow(_card("a")), _card_url("b"): slow(_card("b"))})
+    assert reading.read_all() == ["a", "b"]
     assert reading.lines() == []
-
-
-def test_nothing_is_read_after_the_time_for_the_whole_read(
-        caplog, monkeypatch):
-    assert c.MAXIMUM_REGISTRY_READ_SECONDS == 60 * 60
-    monkeypatch.setattr(c, "MAXIMUM_REGISTRY_READ_SECONDS", 7)
-    reading = _Reading(caplog, {REGISTRY_URL: _listing("a", "b", "d")},
-                       (REGISTRY_URL, NEXT_REGISTRY_URL))
-
-    def slow(name):
-        def get():
-            reading.timer.now += 4
-            return _card(name)
-        return get
-
-    reading.client.answers.update(
-        (_card_url(name), slow(name)) for name in "abd")
-    assert reading.read_all() == ["a"]
-    # The second has only the time that is left, and the third none.
-    assert reading.asked() == ["a", "b"]
-    assert reading.lines() == [
-        _unread("b", TIMED_OUT),
-        _ended_early(REGISTRY_URL, OUT_OF_TIME),
-        _closing(2, 3),
-        _registry_unread(NEXT_REGISTRY_URL, OUT_OF_TIME)]
 
 
 # What is logged of the cards that cannot be read.
@@ -714,21 +735,6 @@ def test_the_only_registry_says_that_a_fetch_did_not_end(
     reading.client.end(url, None)
 
 
-def test_the_only_registry_says_that_the_time_ran_out(caplog, monkeypatch):
-    monkeypatch.setattr(c, "MAXIMUM_REGISTRY_READ_SECONDS", 3)
-    reading = _Reading(caplog, {REGISTRY_URL: _listing("a", "b")})
-
-    def slow():
-        reading.timer.now += 3
-        return _card("a")
-
-    reading.client.answers[_card_url("a")] = slow
-    assert reading.read_all() == []
-    assert reading.lines() == [
-        _unread("a", TIMED_OUT), _ended_early(REGISTRY_URL, OUT_OF_TIME),
-        _closing(2, 2)]
-
-
 def test_the_closing_warning_counts_the_lines_that_name_a_card(caplog):
     # A line of each kind but a fetch that could not start, which another test
     # covers.
@@ -745,17 +751,6 @@ def test_the_closing_warning_counts_the_lines_that_name_a_card(caplog):
         _unread("failed", "the network is down"),
         _unread("refused", "the address may not be fetched", "DEBUG"),
         _closing(2, 4)]
-
-
-def test_each_registry_is_closed_before_the_next_is_read(caplog):
-    reading = _Reading(caplog, {
-        REGISTRY_URL: _listing("a"), NEXT_REGISTRY_URL: _listing("b")},
-        (REGISTRY_URL, NEXT_REGISTRY_URL))
-    assert reading.read_all() == []
-    assert reading.lines() == [
-        _unread("a", "the response status was 404"), _closing(1, 1),
-        _unread("b", "the response status was 404"),
-        _closing(1, 1, NEXT_REGISTRY_URL)]
 
 
 def test_the_cards_are_warned_of_apart_from_those_requests_name(caplog):
@@ -777,8 +772,8 @@ def test_the_cards_are_warned_of_apart_from_those_requests_name(caplog):
 
     assert named(names[0]) == ["WARNING"]
     caplog.clear()
-    evaluator._cards.find(_keys_url("none"), WaitBudget(_Timer(), 0))
-    assert wait_until(lambda: evaluator._cards._finished)
+    evaluator._cards.start_due()
+    assert wait_until(lambda: _finished(evaluator._cards))
     levels = [record.levelname for record in caplog.records]
     assert levels == ["WARNING"] * 1000 + ["DEBUG", "WARNING"]
     assert named(names[1]) == ["WARNING"]
@@ -804,7 +799,259 @@ def test_a_log_handler_or_a_client_that_raises_does_not_end_the_read(
     assert [level for level, _ in reading.lines()] == ["ERROR"]
 
 
+# An hour later.
+
+def test_a_registry_and_its_cards_are_read_again_after_an_hour(caplog):
+    reading = _Reading(caplog, {
+        REGISTRY_URL: _listing("a"), _card_url("a"): _card("a")})
+    assert reading.find("a") == "a"
+    reading.finish()
+    reading.client.answers[_card_url("a")] = _card("a", client_name="new")
+    asked = [REGISTRY_URL, _card_url("a")]
+    reading.minutes(59)
+    assert reading.find("a") == "a"
+    assert reading.client.asked == asked
+    reading.minutes(1)
+    # Nothing is fetched while no signature arrives.
+    assert _finished(reading.cards)
+    assert reading.client.asked == asked
+    assert reading.find("a") == "new"
+    reading.finish()
+    assert reading.client.asked == asked * 2
+
+
+def test_ten_signatures_at_once_start_one_read(caplog):
+    reading = _Reading(caplog, {
+        REGISTRY_URL: _listing("a"), _card_url("a"): _card("a")})
+    for reads in (1, 2):
+        found = [reading.find_later("a") for _ in range(10)]
+        assert wait_until(lambda: found == [["a"]] * 10)
+        reading.finish()
+        assert reading.client.asked.count(REGISTRY_URL) == reads
+        reading.minutes(60)
+
+
+def test_only_the_registry_whose_hour_is_over_is_read_again(caplog):
+    # The fetch of the second ends half an hour after the first's.
+    reading = _Reading(caplog, {REGISTRY_URL: "", NEXT_REGISTRY_URL: ""},
+                       (REGISTRY_URL, NEXT_REGISTRY_URL))
+    reading.read_all()
+    reading.cards._registries[1].fetched += 30 * 60
+    reading.minutes(60)
+    reading.read_all()
+    assert reading.client.asked.count(REGISTRY_URL) == 2
+    assert reading.client.asked.count(NEXT_REGISTRY_URL) == 1
+
+
+def test_the_hour_of_a_registry_is_from_the_end_of_its_fetch(caplog):
+    reading = _Reading(caplog, {REGISTRY_URL: lambda: reading.minutes(0.05)})
+    started = reading.timer.now
+    reading.read_all()
+    assert reading.cards._registries[0].fetched == started + 3
+
+
+def _read_again(reading):
+    # Have the registry read again though its cards are in their hour.
+    reading.finish()
+    reading.cards._registries[0].fetched = None
+
+
+def test_the_card_of_the_read_before_is_used_until_the_new_one_is_there(
+        caplog):
+    reading = _Reading(caplog, {
+        REGISTRY_URL: _listing("a"), _card_url("a"): _card("a")})
+    assert reading.find("a") == "a"
+    _read_again(reading)
+    reading.client.answers[_card_url("a")] = HELD
+    assert reading.find("a", 0) == "a"
+    assert wait_until(lambda: _card_url("a") in reading.client._held)
+    reading.minutes(59)
+    assert reading.find("a", 0) == "a"
+    reading.minutes(1)
+    assert reading.find("a", 0) is None
+    reading.client.end(_card_url("a"), _card("a", client_name="new"))
+    # The fetch took longer than its limit, so its answer is not used.
+    reading.finish()
+    assert reading.find("a", 0) is None
+
+
+def test_a_new_card_is_used_while_its_read_goes_on(caplog):
+    reading = _Reading(caplog, {
+        REGISTRY_URL: _listing("a", "b"), _card_url("a"): _card("a")})
+    assert reading.find("a") == "a"
+    _read_again(reading)
+    reading.client.answers.update({
+        _card_url("a"): HELD, _card_url("b"): HELD})
+    assert reading.find("a", 0) == "a"
+    reading.client.end(_card_url("a"), _card("a", client_name="new"))
+    assert wait_until(lambda: _card_url("b") in reading.client._held)
+    assert reading.find("a", 0) == "new"
+    assert not _finished(reading.cards)
+    reading.client.end(_card_url("b"), None)
+
+
+def test_the_first_card_listed_stands_once_it_was_read(caplog):
+    keys = _keys_url("shared")
+    reading = _Reading(caplog, {
+        REGISTRY_URL: _listing("a", "b"), _card_url("b"): _card("b", keys)})
+    assert reading.find("shared") == "b"
+    _read_again(reading)
+    reading.client.answers[_card_url("a")] = _card("a", keys)
+    reading.read_all()
+    assert reading.find("shared") == "a"
+
+
+@pytest.mark.parametrize("change, held", [
+    ({REGISTRY_URL: _listing("b")}, _card_url("b")),
+    ({_card_url("a"): None}, _card_url("b")),
+    ({}, REGISTRY_URL)])
+def test_a_card_the_second_read_does_not_give_is_used_until_it_ends(
+        change, held, caplog):
+    reading = _Reading(caplog, {
+        REGISTRY_URL: _listing("a", "b"), _card_url("a"): _card("a")})
+    assert reading.find("a") == "a"
+    _read_again(reading)
+    reading.client.answers.update(change)
+    reading.client.answers[held] = HELD
+    assert reading.find("a", 0) == "a"
+    assert wait_until(lambda: held in reading.client._held)
+    assert reading.find("a", 0) == "a"
+    reading.client.end(held, None)
+    reading.finish()
+    asked = len(reading.client.asked)
+    reading.minutes(59)
+    assert reading.find("a") is None
+    assert len(reading.client.asked) == asked
+    reading.client.answers.update({
+        REGISTRY_URL: _listing("a"), _card_url("a"): _card("a")})
+    reading.minutes(1)
+    assert reading.find("a") == "a"
+
+
+def test_the_first_registry_with_a_card_in_its_hour_gives_it(caplog):
+    keys = _keys_url("shared")
+    reading = _Reading(caplog, {
+        REGISTRY_URL: HELD, NEXT_REGISTRY_URL: _listing("b"),
+        _card_url("a"): _card("a", keys), _card_url("b"): _card("b", keys)},
+        (REGISTRY_URL, NEXT_REGISTRY_URL))
+    # The later registry's card is used until the first has its own.
+    assert reading.find("shared") == "b"
+    reading.client.end(REGISTRY_URL, _listing("a"))
+    reading.finish()
+    assert reading.find("shared") == "a"
+    reading.client.answers[_card_url("a")] = None
+    reading.minutes(60)
+    reading.read_all()
+    assert reading.find("shared") == "b"
+
+
+def test_a_request_waits_on_though_another_registry_ends(caplog):
+    reading = _Reading(caplog, {
+        REGISTRY_URL: HELD, NEXT_REGISTRY_URL: HELD,
+        _card_url("a"): _card("a")}, (REGISTRY_URL, NEXT_REGISTRY_URL))
+    found = reading.find_later("a")
+    assert wait_until(lambda: reading.cards._waiting)
+    reading.client.end(NEXT_REGISTRY_URL, None)
+    first, second = reading.cards._registries
+    assert wait_until(lambda: second.wait_end is None)
+    assert first.wait_end is not None
+    reading.client.end(REGISTRY_URL, _listing("a"))
+    assert wait_until(lambda: found == ["a"])
+
+
+def test_a_request_waits_in_the_first_fetch_timeout_of_the_newest_read(
+        caplog):
+    reading = _Reading(caplog, {REGISTRY_URL: HELD, NEXT_REGISTRY_URL: HELD},
+                       (REGISTRY_URL, NEXT_REGISTRY_URL))
+    reading.cards.start_due()
+    first, second = reading.cards._registries
+    first.wait_end = reading.timer.now
+    second.wait_end = reading.timer.now + 3
+    found = reading.find_later("a")
+    assert wait_until(lambda: 3 in reading.timer.waits)
+    assert found == []
+    reading.timer.advance(3)
+    assert wait_until(lambda: found == [None])
+    reading.client.end(REGISTRY_URL, None)
+    reading.client.end(NEXT_REGISTRY_URL, None)
+
+
+def test_a_read_of_more_than_an_hour_goes_on_and_no_other_starts(caplog):
+    reading = _Reading(caplog, {REGISTRY_URL: _listing("a", "slow", "b")})
+
+    def slow():
+        # The clock moves on by more than an hour while the read runs.
+        reading.minutes(61)
+        found.append((reading.find("a", 0), list(reading.client.asked)))
+        return _card("slow")
+
+    found = []
+    reading.client.answers.update({
+        _card_url("a"): _card("a"), _card_url("slow"): slow,
+        _card_url("b"): _card("b")})
+    reading.read_all()
+    asked = [REGISTRY_URL, _card_url("a"), _card_url("slow")]
+    # The hour of the card is over, though the read that fetched it goes on.
+    assert found == [(None, asked)]
+    assert reading.client.asked == asked + [_card_url("b")]
+    assert reading.find("b", 0) == "b"
+
+
+def test_no_fetch_is_made_while_the_client_has_one_from_the_read_before(
+        caplog):
+    reading = _Reading(caplog, {
+        REGISTRY_URL: HELD, NEXT_REGISTRY_URL: ""},
+        (REGISTRY_URL, NEXT_REGISTRY_URL))
+    reading.cards.start_due()
+    assert wait_until(lambda: REGISTRY_URL in reading.client.asked)
+    # The other registry is read before the time moves on.
+    assert wait_until(
+        lambda: reading.cards._registries[1].wait_end is None)
+    reading.timer.advance(FETCH_TIMEOUT_SECONDS)
+    assert wait_until(lambda: c.FETCH_END_SECONDS in reading.timer.waits)
+    reading.timer.advance(c.FETCH_END_SECONDS)
+    reading.finish()
+    for minutes in (60, 60):
+        reading.minutes(minutes)
+        reading.read_all()
+        assert reading.client.asked.count(REGISTRY_URL) == 1
+    # The other registry is read as before.
+    assert reading.client.asked.count(NEXT_REGISTRY_URL) == 3
+    assert reading.lines()[-1] == _registry_unread(
+        REGISTRY_URL, STILL_RUNNING)
+    fetch = reading.cards._registries[0].fetch
+    reading.client.end(REGISTRY_URL, "")
+    assert wait_until(fetch.done)
+    # The read that made no fetch counts for an hour too.
+    reading.minutes(59)
+    reading.read_all()
+    assert reading.client.asked.count(REGISTRY_URL) == 1
+    reading.minutes(1)
+    reading.read_all()
+    assert reading.client.asked.count(REGISTRY_URL) == 2
+
+
+def test_a_registry_that_is_given_twice_is_read_once():
+    evaluator = _evaluator(
+        _Client({}), registry=[REGISTRY_URL, NEXT_REGISTRY_URL, REGISTRY_URL])
+    assert [registry.url for registry in evaluator._cards._registries] == [
+        REGISTRY_URL, NEXT_REGISTRY_URL]
+
+
 # Threads and processes.
+
+def test_two_reads_can_end_the_same_wait():
+    class Late(registries_module.Future):
+
+        def done(self):
+            # What a thread sees just before another one sets the result.
+            return False
+
+    future = Late()
+    registries_module._settle(future, None)
+    registries_module._settle(future, None)
+    assert future.result() is None
+
 
 def test_a_request_goes_on_where_no_thread_can_be_started(
         caplog, monkeypatch):
@@ -849,7 +1096,7 @@ def test_a_request_that_waits_goes_on_where_the_read_cannot_be_started(
             return start(thread)
         # Another request comes to wait before the start fails.
         found.append(reading.find_later("a"))
-        assert wait_until(lambda: len(reading.cards._waiting) == 2)
+        assert wait_until(lambda: len(reading.cards._waiting) == 1)
         raise RuntimeError("can't start new thread")
 
     monkeypatch.setattr(threading.Thread, "start", refuse)
@@ -862,7 +1109,8 @@ def test_a_request_that_waits_goes_on_where_the_read_cannot_be_started(
 def test_a_fetch_that_cannot_be_started_is_no_warning(caplog, monkeypatch):
     reading = _Reading(caplog, {
         REGISTRY_URL: _listing("a", "b"), _card_url("b"): _card("b")})
-    submit = reading.cards._runner.submit
+    runner = reading.cards._registries[0].runner
+    submit = runner.submit
     calls = []
 
     def refuse_second(job):
@@ -871,7 +1119,7 @@ def test_a_fetch_that_cannot_be_started_is_no_warning(caplog, monkeypatch):
             raise RuntimeError("no thread is left")
         return submit(job)
 
-    monkeypatch.setattr(reading.cards._runner, "submit", refuse_second)
+    monkeypatch.setattr(runner, "submit", refuse_second)
     assert reading.read_all() == ["b"]
     assert reading.lines() == [
         _unread("a", "no thread is left", "DEBUG"), _closing(1, 2)]
@@ -885,8 +1133,8 @@ def test_a_child_process_reads_again_unless_the_read_had_ended(ended):
         answers[_card_url("bot")] = HELD
     client = _Client(answers)
     evaluator = _evaluator(client, registry=REGISTRY_URL)
-    evaluator._cards.find(_keys_url("none"), WaitBudget(_Timer(), 0))
-    assert wait_until(lambda: evaluator._cards._finished if ended
+    evaluator._cards.start_due()
+    assert wait_until(lambda: _finished(evaluator._cards) if ended
                       else _card_url("bot") in client.asked)
     reader, writer = os.pipe()
     with warnings.catch_warnings():

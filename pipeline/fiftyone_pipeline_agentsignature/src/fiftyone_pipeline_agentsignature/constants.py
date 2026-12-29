@@ -163,12 +163,12 @@ DEFAULT_TRUST_FORWARDED_EVIDENCE = False
 # The most bytes read from a key directory or an agent card, whose address
 # the sender of the request chooses.
 DEFAULT_MAX_RESPONSE_BYTES = 256 * 1024
-# The longest one read of all the registries and their cards may take. Those
-# not read by then are left out.
-MAXIMUM_REGISTRY_READ_SECONDS = 60 * 60
+# How long a registry and each card it lists are kept for, from the end of
+# their own fetch.
+REGISTRY_LIFETIME_SECONDS = 60 * 60
 # How long after its time limit the HTTP client has to end the fetch of a
-# registry or an agent card. Where it is still running then, no more of them
-# are read.
+# registry or an agent card. Where it is still running then, the read of that
+# registry ends.
 FETCH_END_SECONDS = 1
 # The longest period any period setting may be given.
 MAXIMUM_PERIOD_SECONDS = 365 * 24 * 60 * 60

@@ -200,19 +200,24 @@ A card a registry lists gives the name, product token, and card address of an
 agent whose keys are at the `jwks_uri` of the card, and the purpose where the
 key directory gives none. It never changes the status of a signature.
 
-The registries and the cards they list are read once, one after another, when
-the first signed request needs a card. A card that is listed more than once is
-fetched once. Each has a `fetch_timeout_seconds` of its own, and one that
-answers after that is not used. A card can be used as soon as it has been
-read. A request waits for its card only during the first
-`fetch_timeout_seconds` of the read, and never past its `wait_budget_seconds`.
-Where two cards name the same keys, the first one read is used.
+A registry, and each card it lists, is kept for one hour from the end of its own
+fetch. The next signature that names a key directory or a `jwks_uri` then starts
+a new read on a thread of its own, and nothing is fetched while none arrives.
+The registry and its cards are fetched one after another, and a card that is
+listed more than once is fetched once. Each has a `fetch_timeout_seconds` of its
+own, and one that answers after that is not used.
 
-The whole read ends after an hour, and what is left then is not read. An
-`http_client` of your own has to end each fetch at the `timeout_seconds` it is
-given. Where the fetch of a registry or card is still running a second after
-that, the rest are not read. A registry or card that cannot be read is not
-tried again until the process restarts.
+A card can be used as soon as it has been read. Until then the one from the read
+before is used in its own hour. Where neither is there, a request waits for its
+card only during the first `fetch_timeout_seconds` of the read, and never past
+its `wait_budget_seconds`. Where a registry lists two cards for the same keys,
+the first one is used. Each registry is read on its own, and where two have a
+card for the same keys, the first registry you set counts, once it has its card.
+
+The read goes on to the end of the list. An `http_client` of your own has to end
+each fetch at the `timeout_seconds` it is given. Where a fetch is still running a
+second after that, the rest of that registry is not read. A registry or card that
+cannot be read is tried again at the next read.
 
 ## Logging
 
