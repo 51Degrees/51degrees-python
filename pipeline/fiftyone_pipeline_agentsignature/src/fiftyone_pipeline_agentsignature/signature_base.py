@@ -31,7 +31,8 @@ from .structured_field import serialize
 SIGNATURE_PARAMS_NAME = "@signature-params"
 SIGNATURE_PARAMS_PREFIX = '"' + SIGNATURE_PARAMS_NAME + '": '
 LINE_SEPARATOR_BYTES = len(": ") + len("\n")
-DEFAULT_PORTS = {"http": ":80"}
+DEFAULT_PORTS = {"http": ":80", "https": ":443"}
+# Deprecated. DEFAULT_PORTS has the port of each scheme.
 DEFAULT_PORT = ":443"
 
 
@@ -118,24 +119,28 @@ def build_signature_base(components, signature_params, resolve):
 def build_authority(host, scheme):
     """!
     The '@authority' value of RFC 9421 section 2.2.3, being the host in lower
-    case without the default port of the scheme or an empty port.
+    case without the default port of the scheme or an empty port. A scheme
+    that is None is not known, and neither is its default port.
 
     @rtype: str
     @return: The authority, or None when there is no host, it is only
-    white space, or it has no name before the port
+    white space, it has no name before the port, or its port is the default
+    of one scheme and the scheme is not known
     """
     authority = lower_ascii(trim(host)) if host else None
     # RFC 9110 sections 4.2.1 and 4.2.2 make an address with an empty host
     # invalid, so a host that starts with a colon gives no authority.
     if not authority or authority.startswith(":"):
         return None
-    default_port = DEFAULT_PORTS.get(scheme, DEFAULT_PORT)
     # An IPv6 host is in square brackets and may carry a port after the
     # closing bracket, so the port separator is looked for after it.
     bracket = authority.rfind("]")
     separator = authority.find(":", bracket if bracket >= 0 else 0)
     # RFC 3986 section 6.2.3 and RFC 9110 section 4.2.3 give an address with
     # an empty port the same normal form as one with no port.
-    if separator >= 0 and authority[separator:] in (":", default_port):
-        authority = authority[:separator]
+    port = authority[separator:] if separator >= 0 else ""
+    if port in (":", DEFAULT_PORTS.get(scheme)):
+        return authority[:separator]
+    if scheme is None and port in DEFAULT_PORTS.values():
+        return None
     return authority

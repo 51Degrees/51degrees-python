@@ -93,6 +93,9 @@ QUERY_KEYS = [
     "query.signature", "query.signature-input", "query.signature-agent",
     "query.host", "query.protocol", "query.request-method",
     "query.request-path", "query.request-query"]
+SCHEME_KEYS = [
+    "server.request-scheme", "header.forwarded", "header.x-origin-proto",
+    "header.x-forwarded-proto"]
 
 
 class DeviceData(ElementDataDictionary):
@@ -231,14 +234,25 @@ def test_each_property_has_its_name_and_type():
         assert meta["description"], name
 
 
-def test_the_eight_keys_are_accepted_and_no_query_key_by_default():
+def test_the_eight_keys_are_accepted_and_two_query_keys_by_default():
     flow_element = element()
-    for key in HEADER_KEYS:
+    for key in HEADER_KEYS + QUERY_KEYS[:2] + SCHEME_KEYS:
         assert flow_element.filter_evidence_key(key) is True, key
         assert flow_element.filter_evidence_key(key.upper()) is True, key
-    for key in QUERY_KEYS + ["header.user-agent", "query.user-agent",
-                             "header.content-type", "server.http-request"]:
+    for key in QUERY_KEYS[2:] + [
+            "query.request-scheme", "header.user-agent", "query.user-agent",
+            "header.content-type", "server.http-request"]:
         assert flow_element.filter_evidence_key(key) is False, key
+
+
+def test_a_fixed_scheme_accepts_no_key_that_settles_one():
+    for trusted in (False, True):
+        flow_element = element(
+            fixed_scheme="https", trust_forwarded_evidence=trusted)
+        for key in HEADER_KEYS + QUERY_KEYS[:2]:
+            assert flow_element.filter_evidence_key(key) is True, key
+        for key in SCHEME_KEYS:
+            assert flow_element.filter_evidence_key(key) is False, key
 
 
 def test_the_query_forms_are_accepted_only_when_forwarded_evidence_is_trusted(
@@ -254,9 +268,11 @@ def test_the_listed_keys_are_the_header_forms_whatever_the_trust():
     # What a caller is told to send never depends on how this deployment
     # reads what it receives.
     for trusted in (False, True):
-        listed = element(
-            trust_forwarded_evidence=trusted).get_evidence_key_filter().list
-        assert listed == HEADER_KEYS
+        for scheme in (None, "https"):
+            listed = element(
+                trust_forwarded_evidence=trusted,
+                fixed_scheme=scheme).get_evidence_key_filter().list
+            assert listed == HEADER_KEYS
 
 
 def test_settings_have_the_configuration_defaults():
@@ -647,10 +663,89 @@ def test_a_signature_under_the_trusted_query_keys_sets_it():
     assert is_crawler(flowdata) is True
 
 
-def test_a_signature_under_the_query_keys_is_ignored_when_not_trusted():
-    flowdata = run(forwarded(sign().evidence()))
-    assert outcome(flowdata) == (c.STATUS_ABSENT, c.REASON_NO_SIGNATURE)
+ABSENT = (c.STATUS_ABSENT, c.REASON_NO_SIGNATURE)
+PASSED_ON = (c.STATUS_UNVERIFIED, c.REASON_FORWARDED_NOT_TRUSTED)
+TAGGED = 'sig1=("@authority");tag="web-bot-auth"'
+OTHER_TAG = 'sig1=("@authority");tag="Web-Bot-Auth"'
+
+
+@pytest.mark.parametrize("evidence,expected", [
+    pytest.param({"query.signature": "s"}, ABSENT, id="signature-alone"),
+    pytest.param({"query.signature-input": TAGGED}, ABSENT, id="input-alone"),
+    pytest.param({"query.signature": "s", "query.signature-input": "i"},
+                 ABSENT, id="no-tag"),
+    pytest.param({"query.signature": "", "query.signature-input": TAGGED},
+                 ABSENT, id="empty-signature"),
+    pytest.param({"query.signature": "s", "query.signature-input": " \t "},
+                 ABSENT, id="input-of-spaces"),
+    pytest.param({"query.signature": "s", "query.signature-input": TAGGED},
+                 PASSED_ON, id="both"),
+    pytest.param({"header.signature": "", "header.signature-input": " ",
+                  "query.signature": "s", "query.signature-input": TAGGED},
+                 PASSED_ON, id="empty-headers"),
+    pytest.param({"query.signature": "s",
+                  "query.signature-input": "((web-bot-auth"},
+                 PASSED_ON, id="not-readable"),
+    pytest.param({"query.signature": "s", "query.signature-input": OTHER_TAG},
+                 ABSENT, id="tag-in-another-case"),
+    pytest.param({"query.signature": "s, s",
+                  "query.signature-input": "i, " + TAGGED},
+                 PASSED_ON, id="sent-twice"),
+    pytest.param({"QUERY.Signature": "s", "QUERY.Signature-Input": TAGGED},
+                 PASSED_ON, id="keys-in-another-case"),
+    pytest.param({"header.signature": "sig1=:YQ==:", "query.signature": "s",
+                  "query.signature-input": TAGGED},
+                 (c.STATUS_INVALID, c.REASON_MALFORMED), id="one-header"),
+])
+def test_a_signature_passed_on_is_reported_and_not_read(evidence, expected):
+    http = directories()
+    flowdata = run(evidence, http_client=http)
+    assert outcome(flowdata) == expected
     assert is_crawler(flowdata) is False
+    assert flowdata.get("device").set_names == []
+    assert http.requested == []
+
+
+@pytest.mark.parametrize("evidence", [
+    pytest.param({}, id="absent"),
+    pytest.param({"query.signature": "s", "query.signature-input": TAGGED},
+                 id="passed-on")])
+def test_an_answer_with_no_details_has_the_same_values_each_time(evidence):
+    pipeline = build(device_detection(), element())
+    first, second = [
+        process(pipeline, evidence).get(c.DEFAULT_ELEMENT_DATA_KEY)
+        for _ in range(2)]
+    for name in PROPERTY_NAMES:
+        assert first.get(name) is second.get(name), name
+
+
+def test_the_request_headers_answer_beside_a_signature_passed_on():
+    evidence = sign().evidence(extra={
+        "query.signature": "s", "query.signature-input": TAGGED})
+    flowdata = run(evidence)
+    assert outcome(flowdata) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+
+
+def test_a_posted_form_can_pass_a_signature_on():
+    with Flask(__name__).test_request_context(
+            "/", method="POST", data={
+                "signature": "s", "signature-input": TAGGED}):
+        evidence = webevidence(request)
+    assert outcome(run(evidence)) == PASSED_ON
+
+
+def test_only_the_status_of_a_signature_passed_on_has_a_value():
+    data = run(forwarded(sign().evidence())).get(c.DEFAULT_ELEMENT_DATA_KEY)
+    detail = ("The signature was not in the request headers, so this element "
+              "did not check it.")
+    unread = "The signature was not verified so the directory was not read"
+    for name in PROPERTY_NAMES[2:]:
+        value = data.get(name)
+        assert value.has_value() is False, name
+        assert value.no_value_message() == (
+            unread if name == "AgentSignaturePurpose"
+            else "No agent card available" if name in PROPERTY_NAMES[9:]
+            else detail), name
 
 
 def test_a_pipeline_with_no_device_detection_runs_the_element():

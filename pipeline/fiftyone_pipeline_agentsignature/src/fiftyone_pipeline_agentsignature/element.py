@@ -41,12 +41,14 @@ from fiftyone_pipeline_core.flowelement import FlowElement
 from . import constants as c
 from .evaluator import (
     ABSENT,
+    FORWARDED_NOT_TRUSTED,
     REQUEST_LINE_KEYS,
     AgentSignatureConfiguration,
     AgentSignatureEvaluator,
 )
 from .log import LOG_GUARD
 from .messages import Messages
+from .scheme import GATEWAY_KEYS, SCHEME_KEYS
 
 # Each property, by its name in lower case, with its display name, type and
 # description.
@@ -104,27 +106,39 @@ class AgentSignatureEvidenceKeyFilter(BasicListEvidenceKeyFilter):
 
     """!
     Accepts the three signature headers, the host, the protocol and the
-    request line, and their 'query.' forms only where forwarded evidence is
-    trusted. The list names the header forms alone whatever the trust,
-    because a caller collects and forwards what the list names, so naming
-    the 'query.' forms would have it forward a signature a visitor typed
-    into the address of a page.
+    request line, which list names. It also accepts keys that list does not
+    name, because a caller learns from list what to send.
+
+    - The 'query.' forms of all eight where forwarded evidence is trusted,
+      and otherwise only those of Signature and Signature-Input, which say
+      that a signature was passed on.
+    - Without a fixed scheme, the scheme of the connection and the three
+      headers a gateway gives a scheme in.
+
+    unlisted_vary holds those headers where they count, for the Vary header.
     """
 
-    def __init__(self, trust_forwarded_evidence):
+    def __init__(self, trust_forwarded_evidence, fixed_scheme=None):
         keys = [c.EVIDENCE_SIGNATURE_KEY, c.EVIDENCE_SIGNATURE_INPUT_KEY,
                 c.EVIDENCE_SIGNATURE_AGENT_KEY, c.EVIDENCE_HOST_KEY,
                 c.EVIDENCE_PROTOCOL_KEY] + list(REQUEST_LINE_KEYS)
         super(AgentSignatureEvidenceKeyFilter, self).__init__(keys)
-        self._forwarded = frozenset(
+        unlisted = [
             c.EVIDENCE_QUERY_PREFIX + c.EVIDENCE_SEPARATOR +
             key.split(c.EVIDENCE_SEPARATOR, 1)[1]
-            for key in self.list) if trust_forwarded_evidence \
-            else frozenset()
+            for key in self.list] if trust_forwarded_evidence else [
+                c.EVIDENCE_QUERY_SIGNATURE_KEY,
+                c.EVIDENCE_QUERY_SIGNATURE_INPUT_KEY]
+        self.unlisted_vary = ()
+        if fixed_scheme is None:
+            unlisted.extend(SCHEME_KEYS)
+            if trust_forwarded_evidence:
+                self.unlisted_vary = GATEWAY_KEYS
+        self._unlisted = frozenset(unlisted)
 
     def filter_evidence_key(self, key):
         return super(AgentSignatureEvidenceKeyFilter, self) \
-            .filter_evidence_key(key) or key.lower() in self._forwarded
+            .filter_evidence_key(key) or key.lower() in self._unlisted
 
 
 class AgentSignatureElement(FlowElement):
@@ -170,8 +184,12 @@ class AgentSignatureElement(FlowElement):
             for name, display, value_type, description in PROPERTIES}
         self._evaluator = AgentSignatureEvaluator(configuration)
         self._evidence_key_filter = AgentSignatureEvidenceKeyFilter(
-            configuration.trust_forwarded_evidence)
-        self._absent_values = _values(ABSENT)
+            configuration.trust_forwarded_evidence,
+            configuration.fixed_scheme)
+        # The values of the two answers that are the same for every request.
+        self._shared_values = {
+            result: _values(result)
+            for result in (ABSENT, FORWARDED_NOT_TRUSTED)}
 
     def get_evidence_key_filter(self):
         return self._evidence_key_filter
@@ -192,8 +210,7 @@ class AgentSignatureElement(FlowElement):
         result = self._evaluator._evaluate_request(
             _reader(flowdata.evidence),
             log_text=lambda text: flowdata._error_log_text(text, None))
-        values = self._absent_values if result is ABSENT \
-            else _values(result)
+        values = self._shared_values.get(result) or _values(result)
         flowdata.set_element_data(ElementDataDictionary(self, values))
         if result.web_bot_auth:
             # Where the pipeline has no Device Detection this sets nothing.

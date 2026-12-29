@@ -52,6 +52,13 @@ EVIDENCE_REQUEST_METHOD_KEY = "server.request-method"
 EVIDENCE_REQUEST_PATH_KEY = "server.request-path"
 EVIDENCE_REQUEST_QUERY_KEY = "server.request-query"
 
+# How the request reached this server, from which the scheme it was made with
+# is settled.
+EVIDENCE_REQUEST_SCHEME_KEY = "server.request-scheme"
+EVIDENCE_FORWARDED_KEY = "header.forwarded"
+EVIDENCE_ORIGIN_PROTO_KEY = "header.x-origin-proto"
+EVIDENCE_FORWARDED_PROTO_KEY = "header.x-forwarded-proto"
+
 # The element data key, which the other languages share.
 DEFAULT_ELEMENT_DATA_KEY = "agent-signature"
 
@@ -94,6 +101,7 @@ REASON_SIGNATURE_MISMATCH = "SignatureMismatch"
 REASON_BASE_TOO_LARGE = "BaseTooLarge"
 REASON_UNBOUND_SIGNATURE = "UnboundSignature"
 REASON_INLINE_DIRECTORY = "InlineDirectory"
+REASON_FORWARDED_NOT_TRUSTED = "ForwardedNotTrusted"
 REASON_VERIFIED = "Verified"
 
 # The tag a Web Bot Auth request signature carries, and the tag of the
