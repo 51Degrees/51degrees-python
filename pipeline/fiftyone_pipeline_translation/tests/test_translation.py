@@ -298,7 +298,7 @@ class MissingTranslationBehaviorTests(unittest.TestCase):
         for fixed, translation in (
                 ("fr_FR", "Allemagne"), ("fr-FR", "Allemagne"),
                 ("FR-fr", "Allemagne"), ("fr", "Allemagne"),
-                ("FR", "Allemagne"), ("de", "Germany"),
+                ("FR", "Allemagne"), ("fr_CA", "Allemagne"), ("de", "Germany"),
                 ("French", "Germany"), ("de, fr", "Germany")):
             with self.subTest(fixed=fixed):
                 engine = TranslationEngineBase(
@@ -336,6 +336,10 @@ class MissingTranslationBehaviorTests(unittest.TestCase):
             languages.add_language(locale, Translator(
                 {}, MissingTranslationBehavior.ORIGINAL))
         for fixed, locale in (("es", "es_ES"), ("en", "en_GB"),
+                              ("es_AR", "es_ES"), ("en-us", "en_GB"),
+                              ("es_Latn_AR", "es_ES"),
+                              ("fr_FR.UTF-8", "fr_FR"),
+                              ("es_AR.UTF-8", "es_ES"),
                               ("de_DE", "de_DE"), ("de", "de")):
             with self.subTest(fixed=fixed):
                 self.assertEqual(locale, languages.fixed_locale(fixed))
