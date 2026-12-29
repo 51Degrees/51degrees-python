@@ -62,6 +62,17 @@ MATCH_METRICS = [
      "is the number of nodes in the graph which have been visited."),
     ("Method", "string", "The method used to determine the match result.")]
 
+# The Python type of the value of a property, by the name of its type in the
+# metadata, as the native code gives it.
+PYTHON_TYPES = {
+    "bool": bool,
+    "double": float,
+    "int": int,
+    "javascript": str,
+    "string": str,
+    "string[]": list,
+}
+
 # Create a simple pipeline to access the engine with and process it with flow data
 deviceDetectionOnPremiseEngine = DeviceDetectionOnPremise(
             data_file_path = data_file, 
@@ -95,12 +106,11 @@ class PropertyTests(unittest.TestCase):
         for propertykey, propertymeta in properties_list.items():
             property = propertymeta["name"]
             dd_property_value = device[property]
-            self.assertIsNotNone("Property: " + property +" is not present in the results.", dd_property_value)
+            self.assertIsNotNone(dd_property_value, "Property: " + property +" is not present in the results.")
             if(dd_property_value.has_value()):
-                self.assertNotEqual(property + ".value should not be null", dd_property_value.value(), "noValue")
-                self.assertIsNotNone(property + ".value should not be null", dd_property_value.value())
+                self.assertIsNotNone(dd_property_value.value(), property + ".value should not be null")
             else:
-                self.assertIsNotNone(property + ".noValueMessage should not be null", dd_property_value.no_value_message())
+                self.assertTrue(dd_property_value.no_value_message(), property + ".noValueMessage should not be empty")
 
     def test_match_metrics_description(self):
 
@@ -219,21 +229,22 @@ class PropertyTests(unittest.TestCase):
         # Get list of all the properties in the engine
         properties_list = deviceDetectionOnPremiseEngine.get_properties()
 
-        # Run test check valuetypes of properties
-        for propertykey, propertymeta in properties_list.items():
-            # Engine properties
-            property = propertymeta["name"]
-            expected_type = propertymeta["type"]
-
-            # Flowdata properties
-            dd_property_value = device[property]
-            if property.lower() == 'javascriptgethighentropyvalues':
-                self.assertFalse(dd_property_value.has_value())
+        # Every property whose value is not of the type its metadata names.
+        wrong = []
+        compared = 0
+        for propertymeta in properties_list.values():
+            property_value = device[propertymeta["name"]]
+            if propertymeta["name"].lower() == 'javascriptgethighentropyvalues':
+                self.assertFalse(property_value.has_value())
+            if not property_value.has_value():
                 continue
-            value = dd_property_value.value()
-            self.assertIsNotNone("Property: " + property +" is not present in the results.", dd_property_value)
-            self.assertTrue("Expected type for " + property + " is " + expected_type + 
-            " but actual type is " + get_value_type(value), is_same_type(value, expected_type))
+            compared += 1
+            value = property_value.value()
+            if type(value) is not PYTHON_TYPES[propertymeta["type"]]:
+                wrong.append((propertymeta["name"], propertymeta["type"],
+                              type(value).__name__))
+        self.assertEqual([], wrong)
+        self.assertGreater(compared, 0)
 
 
 

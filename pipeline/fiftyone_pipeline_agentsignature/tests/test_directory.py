@@ -806,6 +806,27 @@ def test_a_fetch_thread_carries_on_after_a_logger_that_raises(caplog):
             if record.levelname == "ERROR"] == []
 
 
+@pytest.mark.parametrize("options", [
+    {"status": 404}, {"headers": {"Cache-Control": "max-age=0"}}])
+def test_the_request_that_starts_a_fetch_answers_from_it(
+        monkeypatch, options):
+    # Each fetch finishes before the request asks for its result, and gives
+    # nothing to keep.
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY), **options)
+    cache = _cache(http, Clock(NOW_SECONDS))
+    monkeypatch.setattr(cache, "_negative_lifetime", 0)
+
+    def run_now(job):
+        job()
+        return True
+
+    monkeypatch.setattr(cache._runner, "submit", run_now)
+    for requests in (1, 2):
+        assert cache.lookup(AGENT)[1].success == ("status" not in options)
+        assert cache.fetch_count == requests
+
+
 def test_a_fetch_with_no_place_is_logged_with_the_agents_lock_free(
         monkeypatch):
     cache = _cache(StubHttpClient(), Clock(NOW_SECONDS))
@@ -820,9 +841,7 @@ def test_a_fetch_with_no_place_is_logged_with_the_agents_lock_free(
     monkeypatch.setattr(cache._fetcher, "_logger", Logger())
     monkeypatch.setattr(cache._runner, "submit", lambda job: False)
     assert cache.lookup(AGENT)[1].failure_reason == directory.QUEUE_FULL
-    # The first fetch and the one asked for again, as the failure is not
-    # remembered.
-    assert held == [False, False]
+    assert held == [False]
 
 
 @pytest.mark.parametrize("job_raises,log_raises", [
@@ -835,7 +854,7 @@ def test_a_fetch_thread_carries_on_whatever_its_job_and_the_log_raise(
     def raising(*args, **kwargs):
         raise log_raises("the logger failed")
 
-    monkeypatch.setattr(directory.LOGGER, "exception", raising)
+    monkeypatch.setattr(directory.LOGGER, "error", raising)
     runner = directory._FetchRunner(1, 1)
     held = threading.Event()
     done = threading.Event()
@@ -925,11 +944,15 @@ def test_inline_directory_is_read_without_a_fetch():
 AGENT = parse_signature_agent('a="https://signature-agent.test"', False)[0]
 
 
-def _join_reports():
+def _join_reports(limit_seconds=HOLD_LIMIT_SECONDS):
     """Wait for each line that a stopped fetch is still writing."""
-    for thread in threading.enumerate():
-        if thread.name == REPORT_THREAD_NAME:
-            thread.join(HOLD_LIMIT_SECONDS)
+    # A thread is listed from before it has started, when it cannot be
+    # joined, until it ends.
+    assert wait_until(
+        lambda: all(thread.name != REPORT_THREAD_NAME
+                    for thread in threading.enumerate()), limit_seconds), \
+        "the thread that writes the line of a stopped fetch was still " \
+        "running after %s seconds" % limit_seconds
 
 
 @pytest.fixture(autouse=True)
@@ -937,6 +960,47 @@ def _reports_written():
     # A line still being written when a test ends is not the next one's.
     yield
     _join_reports()
+
+
+def test_a_line_is_waited_for_though_its_thread_is_still_starting():
+    release = threading.Event()
+    written = threading.Event()
+
+    class Starting(threading.Thread):
+
+        # The first thing the new thread runs, before it counts as started.
+        def _bootstrap(self):
+            release.wait(HOLD_LIMIT_SECONDS)
+            super(Starting, self)._bootstrap()
+
+    report = Starting(
+        target=written.set, name=REPORT_THREAD_NAME, daemon=True)
+    starter = threading.Thread(target=report.start, daemon=True)
+    starter.start()
+    releasing = threading.Timer(SHORT_WAIT_SECONDS, release.set)
+    try:
+        assert wait_until(lambda: report in threading.enumerate())
+        assert not report.is_alive()
+        releasing.start()
+        _join_reports()
+        assert written.is_set()
+    finally:
+        releasing.cancel()
+        release.set()
+        starter.join(HOLD_LIMIT_SECONDS)
+
+
+def test_a_line_whose_thread_does_not_end_is_reported():
+    release = threading.Event()
+    report = threading.Thread(
+        target=release.wait, name=REPORT_THREAD_NAME, daemon=True)
+    report.start()
+    try:
+        with pytest.raises(AssertionError, match="was still running after"):
+            _join_reports(SHORT_WAIT_SECONDS)
+    finally:
+        release.set()
+        report.join(HOLD_LIMIT_SECONDS)
 
 
 def _cache(http, clock, wait=WAIT_SECONDS, size=10, concurrency=4,
@@ -2365,17 +2429,98 @@ def _reading_stub_bodies():
 
 class _TimerThatCannotStart(ManualTimer):
 
+    def __init__(self, raised):
+        super(_TimerThatCannotStart, self).__init__()
+        self._raised = raised
+
     def call_later(self, seconds, callback):
-        raise RuntimeError("can't start new thread")
+        raise self._raised
 
 
-def test_a_timer_that_cannot_start_gives_a_failure_not_an_exception():
+def _not_read(caplog, count=None):
+    # The level of each line that says a directory could not be read, and why
+    # it could not, once there are as many as count.
+    start = "The key directory at '%s' could not be read because " \
+        % AGENT_DIRECTORY_URL
+
+    def found():
+        return [(record.levelname,
+                 record.getMessage()[len(start):].split(". The request")[0])
+                for record in caplog.records
+                if record.getMessage().startswith(start)]
+
+    if count is not None:
+        assert wait_until(lambda: len(found()) >= count)
+    return found()
+
+
+# What an exception gives as the reason, and how a log line carries it.
+NOT_STARTED = [
+    (RuntimeError("no new thread"), "no new thread"),
+    (MemoryError(), "MemoryError"),
+]
+
+
+@pytest.mark.parametrize("raised,reason", NOT_STARTED)
+def test_a_timer_that_cannot_start_gives_a_failure_and_one_debug_line(
+        caplog, raised, reason):
     http = _directory_http()
-    cache = _cache(http, Clock(NOW_SECONDS), timer=_TimerThatCannotStart())
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    cache = _cache(http, Clock(NOW_SECONDS),
+                   timer=_TimerThatCannotStart(raised))
     pending, entry = cache.lookup(AGENT)
     assert not pending
-    assert entry.failure_reason == "can't start new thread"
+    assert entry.failure_reason == reason
     assert http.call_count == 0
+    assert wait_until(lambda: cache._runner._running == 0)
+    assert _not_read(caplog, 1) == [("DEBUG", reason)]
+    # The address still has its warning.
+    assert cache._fetcher._warned == set()
+
+
+@pytest.mark.parametrize("raised,reason", NOT_STARTED)
+def test_a_fetch_with_no_thread_gives_a_failure_and_one_debug_line(
+        caplog, monkeypatch, raised, reason):
+    http = _directory_http()
+    clock = Clock(NOW_SECONDS)
+    cache = _cache(http, clock)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+
+    def refuse(thread):
+        raise raised
+
+    with monkeypatch.context() as patch:
+        patch.setattr(directory.threading.Thread, "start", refuse)
+        # The second lookup is given the failure of the first.
+        for _ in range(2):
+            pending, entry = cache.lookup(AGENT)
+            assert not pending
+            assert entry.failure_reason == reason
+    assert cache.fetch_count == 1
+    assert http.call_count == 0
+    assert _not_read(caplog) == [("DEBUG", reason)]
+    assert cache._fetcher._warned == set()
+    clock.now += NEGATIVE_LIFETIME_SECONDS + 1
+    assert cache.lookup(AGENT)[1].success
+
+
+def test_a_fetch_that_ends_before_its_start_raises_keeps_its_result(
+        caplog, monkeypatch):
+    http = _directory_http()
+    cache = _cache(http, Clock(NOW_SECONDS))
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    start = threading.Thread.start
+
+    def start_and_raise(thread):
+        start(thread)
+        thread.join(HOLD_LIMIT_SECONDS)
+        raise RuntimeError("raised once the thread had run")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(directory.threading.Thread, "start", start_and_raise)
+        assert cache.lookup(AGENT)[1].success
+    assert http.call_count == 1
+    assert _not_read(caplog) == []
 
 
 # The default client's limit covers finding the host's addresses and every

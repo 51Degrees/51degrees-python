@@ -44,6 +44,21 @@ class OnPremiseMissingPropertyService(MissingPropertyService):
             + ". For more details on resource keys, see our explainer: "
             "https://51degrees.com/documentation/_services__cloud__resource_keys.html?utm_source=code&utm_medium=comment&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-src-fiftyone_pipeline_cloudrequestengine-clouddata.py&utm_term=property-not-found")
 
+class CloudRequestFailedService(MissingPropertyService):
+
+    """!
+    The reason for every property of a cloud engine when the request to the
+    cloud service failed, so there was nothing to give it values from.
+    """
+
+    def check(self, key, flow_element):
+
+        raise Exception(
+            "Property '" + key + "' not found in data for element '"
+            + flow_element.datakey + "'. This is because an upstream cloud "
+            "request failed, so no data was available to populate the "
+            "property.")
+
 class CloudData(AspectDataDictionary):
 
     """!

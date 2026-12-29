@@ -23,19 +23,18 @@
 
 """
 The agent signature element after the on-premise Device Detection engine.
-A request that carries a Web Bot Auth signature has IsCrawler true in the
-device data, whatever its outcome and whatever its User-Agent says, and a
-request that carries none has the device data the engine gave it.
+The device data and Human Confidence are what the engine gives without the
+element, whatever signature the request carries and whatever its outcome.
 
 The requests are signed with the Ed25519 test key of RFC 9421 Appendix
 B.1.4, and the agent's key directory comes from a stub HTTP client, so no
 request leaves the test.
 
 The free Lite data file has neither IsCrawler nor the other Device
-Detection properties Human Confidence reads. With it, a request without a
-Web Bot Auth signature reads IsCrawler as the engine answers it, which is
-the engine's message that the property is not in the data file, and the
-Human Confidence tests that need those properties are skipped.
+Detection properties Human Confidence reads. With it, a request reads
+IsCrawler as the engine answers it, which is the engine's message that the
+property is not in the data file, and the Human Confidence tests that need
+those properties are skipped.
 
 On a free-threaded Python before 3.14 the tests are skipped, because
 cryptography, which the agent signature element needs, has no wheel there.
@@ -292,11 +291,14 @@ def no_agent_request():
                  {"wait_budget_seconds": SHORT_WAIT_SECONDS}, "Timeout",
                  id="timeout"),
 ])
-def test_a_web_bot_auth_signature_makes_a_desktop_chrome_a_crawler(
+def test_a_signature_keeps_what_device_detection_gave(
         engine, pipelines, make, settings, expected):
-    pipeline = pipelines(engine, element(**settings))
-    assert read(pipeline, make(), status, is_crawler, browser_name) == [
-        expected, True, "Chrome"]
+    evidence = make()
+    alone = read(pipelines(engine), evidence, is_crawler, browser_name)
+    for elements in ([engine, element(**settings)],
+                     [element(**settings), engine]):
+        assert read(pipelines(*elements), evidence,
+                    status, is_crawler, browser_name) == [expected] + alone
 
 
 @pytest.mark.parametrize("make, expected_reason", [
@@ -331,58 +333,15 @@ def test_a_request_without_one_keeps_what_device_detection_gave(
         assert expected[0] is False
 
 
-def test_an_unreadable_signature_agent_with_a_tagged_signature_sets_it(
-        engine, pipelines):
-    evidence = dict(signed(), **{"header.signature-agent": "agent1=((("})
-    assert read(pipelines(engine, element()), evidence,
-                status, reason, is_crawler) == ["Invalid", "Malformed", True]
-
-
-def test_a_signature_under_trusted_query_keys_sets_it(engine, pipelines):
-    pipeline = pipelines(engine, element(trust_forwarded_evidence=True))
-    assert read(pipeline, signed(prefix="query"), status, is_crawler) == [
-        "Verified", True]
-
-
 def test_a_pipeline_with_no_device_detection_runs_the_element(pipelines):
     assert read(pipelines(element()), signed(), status,
                 lambda flowdata: "device" in flowdata.data) == [
         "Verified", False]
 
 
-def test_each_request_reads_its_own_is_crawler_value(
-        engine, pipelines):
-    # The engine reuses its device data from one request to the next.
-    pipeline = pipelines(engine, element())
-    alone = read(pipelines(engine), unsigned(), is_crawler)
-    for _ in range(5):
-        assert read(pipeline, signed(), is_crawler) == [True]
-        assert read(pipeline, unsigned(), is_crawler) == alone
-
-
 def test_the_engine_refuses_a_cache(engine):
     with pytest.raises(Exception, match="results cache"):
         engine.set_cache(BasicDictionaryCache())
-
-
-def test_a_cache_assigned_to_the_engine_refuses_the_pipeline(pipelines):
-    engine = DeviceDetectionOnPremise(
-        data_file_path=DATA_FILE, licence_keys="", auto_update=False)
-    try:
-        engine.cache = BasicDictionaryCache()
-        with pytest.raises(ValueError, match="DeviceDetectionOnPremise"):
-            pipelines(engine, element())
-    finally:
-        engine.close()
-
-
-def test_a_cache_assigned_once_the_pipeline_is_built_is_refused(
-        engine, pipelines):
-    pipeline = pipelines(engine, element())
-    with pytest.raises(ValueError, match="AgentSignatureElement"):
-        engine.cache = BasicDictionaryCache()
-    assert not hasattr(engine, "cache")
-    assert read(pipeline, signed(), is_crawler) == [True]
 
 
 # Human Confidence, from the derived property element after both.
@@ -426,24 +385,21 @@ def confidence(flowdata):
     return flowdata.get("derived").get("HumanConfidence").value()
 
 
-@pytest.mark.parametrize("make, low", [
-    pytest.param(signed, True, id="verified"),
-    pytest.param(lambda: signed(corrupt=True), True, id="invalid"),
-    pytest.param(no_agent_request, True, id="unverified"),
-    pytest.param(lambda: signed(agent=SLOW_AGENT), True, id="timeout"),
-    pytest.param(unsigned, False, id="no-signature"),
-    pytest.param(lambda: signed(tag="other"), False, id="another-tag"),
+@pytest.mark.parametrize("make", [
+    pytest.param(signed, id="verified"),
+    pytest.param(lambda: signed(corrupt=True), id="invalid"),
+    pytest.param(no_agent_request, id="unverified"),
+    pytest.param(lambda: signed(agent=SLOW_AGENT), id="timeout"),
+    pytest.param(unsigned, id="no-signature"),
+    pytest.param(lambda: signed(tag="other"), id="another-tag"),
 ])
-def test_human_confidence_reads_the_is_crawler_the_element_set(
-        engine, pipelines, make, low):
+def test_human_confidence_is_what_it_is_without_the_element(
+        engine, pipelines, make):
     missing = lacks(engine, HUMAN_CONFIDENCE_DEVICE_PROPERTIES)
     if missing:
         pytest.skip("The data file lacks " + ", ".join(missing) + ".")
     together = pipelines(engine, element(), Broadband(), human_confidence())
     alone = pipelines(engine, Broadband(), human_confidence())
     evidence = make()
-    if low:
-        assert read(together, evidence, confidence) == ["Low"]
-    else:
-        assert read(together, evidence, confidence) == \
-            read(alone, evidence, confidence)
+    assert read(together, evidence, confidence) == \
+        read(alone, evidence, confidence)

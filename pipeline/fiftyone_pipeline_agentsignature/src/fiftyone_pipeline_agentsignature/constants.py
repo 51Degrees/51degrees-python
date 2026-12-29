@@ -24,8 +24,6 @@
 The names, values and defaults of the agent signature element.
 """
 
-import os
-
 # The evidence key separator and the prefixes the element reads under.
 EVIDENCE_SEPARATOR = "."
 EVIDENCE_HEADER_PREFIX = "header"
@@ -53,6 +51,13 @@ EVIDENCE_QUERY_SIGNATURE_INPUT_KEY = "query.signature-input"
 EVIDENCE_REQUEST_METHOD_KEY = "server.request-method"
 EVIDENCE_REQUEST_PATH_KEY = "server.request-path"
 EVIDENCE_REQUEST_QUERY_KEY = "server.request-query"
+
+# How the request reached this server, from which the scheme it was made with
+# is settled.
+EVIDENCE_REQUEST_SCHEME_KEY = "server.request-scheme"
+EVIDENCE_FORWARDED_KEY = "header.forwarded"
+EVIDENCE_ORIGIN_PROTO_KEY = "header.x-origin-proto"
+EVIDENCE_FORWARDED_PROTO_KEY = "header.x-forwarded-proto"
 
 # The element data key, which the other languages share.
 DEFAULT_ELEMENT_DATA_KEY = "agent-signature"
@@ -96,6 +101,7 @@ REASON_SIGNATURE_MISMATCH = "SignatureMismatch"
 REASON_BASE_TOO_LARGE = "BaseTooLarge"
 REASON_UNBOUND_SIGNATURE = "UnboundSignature"
 REASON_INLINE_DIRECTORY = "InlineDirectory"
+REASON_FORWARDED_NOT_TRUSTED = "ForwardedNotTrusted"
 REASON_VERIFIED = "Verified"
 
 # The tag a Web Bot Auth request signature carries, and the tag of the
@@ -103,15 +109,12 @@ REASON_VERIFIED = "Verified"
 TAG_WEB_BOT_AUTH = "web-bot-auth"
 TAG_DIRECTORY = "http-message-signatures-directory"
 
-# Device Detection's element data and the property the element sets there.
-DEVICE_ELEMENT_DATA_KEY = "device"
-PROPERTY_IS_CRAWLER = "IsCrawler"
-
 # Where a key directory is served from, relative to the origin a
 # 'Signature-Agent' member of type 'directory' names, and its media types.
 DIRECTORY_PATH = "/.well-known/http-message-signatures-directory"
 DIRECTORY_MEDIA_TYPE = "application/http-message-signatures-directory+json"
 JSON_MEDIA_TYPE = "application/json"
+TEXT_MEDIA_TYPE = "text/plain"
 
 # The 'Signature-Agent' member types. 'directory' is the default.
 AGENT_TYPE_DIRECTORY = "directory"
@@ -137,9 +140,9 @@ DEFAULT_WAIT_BUDGET_SECONDS = 0.35
 # The time limit on one key directory fetch, from when it starts on a thread
 # to the last byte read.
 DEFAULT_FETCH_TIMEOUT_SECONDS = 5.0
-# The most key directory fetches run at once, one for each processor as the
-# .NET element's Concurrency defaults to.
-DEFAULT_CONCURRENCY = os.cpu_count() or 1
+# The most key directory fetches run at once. A fetch spends its time waiting
+# for a server to answer, so the number does not follow the processors.
+DEFAULT_CONCURRENCY = 64
 # The tolerance on 'created' and 'expires' for clocks that differ a little.
 DEFAULT_CLOCK_SKEW_SECONDS = 60
 # The longest a signature may be valid for. Zero means no limit, because the
@@ -156,6 +159,13 @@ DEFAULT_TRUST_FORWARDED_EVIDENCE = False
 # The most bytes read from a key directory or an agent card, whose address
 # the sender of the request chooses.
 DEFAULT_MAX_RESPONSE_BYTES = 256 * 1024
+# How long a registry and each card it lists are kept for, from the end of
+# their own fetch.
+REGISTRY_LIFETIME_SECONDS = 60 * 60
+# How long after its time limit the HTTP client has to end the fetch of a
+# registry or an agent card. Where it is still running then, the read of that
+# registry ends.
+FETCH_END_SECONDS = 1
 # The longest period any period setting may be given.
 MAXIMUM_PERIOD_SECONDS = 365 * 24 * 60 * 60
 

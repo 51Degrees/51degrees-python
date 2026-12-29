@@ -265,21 +265,21 @@ def url_encode(value):
     return quote_plus(str(value), safe="!*()").replace("~", "%7E")
 
 
+# The evidence keys the element accepts, in lower case, being those listed in
+# https://github.com/51Degrees/specifications/blob/3e83bc71b118402bc37299dd5de10366f23b1d05/pipeline-specification/pipeline-elements/javascript-builder.md#accepted-evidence
+ACCEPTED_EVIDENCE = (
+    "header.host", "header.protocol", Constants.EVIDENCE_OBJECT_NAME,
+    Constants.EVIDENCE_ENABLE_COOKIES)
+
+
 class JavaScriptBuilderEvidenceKeyFilter(EvidenceKeyFilter):
 
-    # The query string, which the script sends back to the callback, and the
-    # host and protocol the callback URL is built from. Evidence keys ignore
-    # letter case, so each is matched in lower case.
+    # Evidence keys ignore letter case, so each is matched in lower case. The
+    # keys are matched here rather than in a list filter, so the Vary header
+    # of a client-side response names Host or Protocol only when the request
+    # carries that header.
     def filter_evidence_key(self, key):
-        folded = str(key).lower()
-
-        if folded.startswith("query."):
-            return True
-
-        if folded == "header.host" or folded == "header.protocol":
-            return True
-
-        return False
+        return str(key).lower() in ACCEPTED_EVIDENCE
 
 
 class JavascriptBuilderElement(FlowElement):
@@ -467,12 +467,56 @@ class JavascriptBuilderElement(FlowElement):
             output.append(part)
         return "".join(output)
 
+    def _accepted_query_evidence(self, flowdata):
+        """!
+        The query evidence that a FlowElement in the pipeline accepts,
+        without the names in EXCLUDED_PARAMETERS and those in
+        Constants.EVIDENCE_NEVER_PASSED_ON. The elements are asked one
+        by one. An element whose filter raises, as a Cloud Request Engine's
+        does while its list of keys can't be fetched, accepts nothing and is
+        not asked again for this script, and the others still count. One
+        warning names each such element, and holds no evidence.
+
+        @type flowdata: FlowData
+        @param flowdata: The FlowData the script is made for
+        @rtype: dict
+        @return: The accepted query evidence
+        """
+
+        elements = list(flowdata.pipeline.flow_elements)
+        not_read = []
+
+        def accepted(key):
+            for element in list(elements):
+                try:
+                    if element.filter_evidence_key(key):
+                        return True
+                except Exception:
+                    elements.remove(element)
+                    not_read.append(str(element.datakey))
+            return False
+
+        query_params = {
+            key: value for key, value in flowdata.evidence.get_all().items()
+            if str(key).lower().startswith("query.")
+            and str(key).lower() not in EXCLUDED_PARAMETERS
+            and str(key).lower() not in Constants.EVIDENCE_NEVER_PASSED_ON
+            and accepted(key)}
+        if not_read:
+            self._log(
+                "warning",
+                "The evidence accepted by " + ", ".join(not_read) + " could "
+                "not be read, so the JavaScript has no parameters that only "
+                "it accepts.")
+        return query_params
+
     def get_evidence_key_filter(self):
 
         """!
         
-        The JavaScriptBuilder captures query string evidence and
-        headers for detecting whether the request is http or https
+        The JavaScriptBuilder accepts the host and protocol of the callback
+        URL, and the query parameters that choose the script's object name
+        and whether it writes cookies
     
         """
    
@@ -547,7 +591,7 @@ class JavascriptBuilderElement(FlowElement):
                     "JavaScript identifier, so the configured name '"
                     + self.settings["_objName"] + "' is used.")
 
-        query_params = self.get_evidence_key_filter().filter_evidence(flowdata.evidence.get_all())
+        query_params = self._accepted_query_evidence(flowdata)
 
         # Both come from the Sequence Element's Element Data, and with no
         # Sequence Element in the pipeline the sequence is 1 and the session
@@ -581,8 +625,6 @@ class JavascriptBuilderElement(FlowElement):
             (url_encode(param.split(".", 1)[1]),
              url_encode(query_params[param]))
             for param in query_params.keys()
-            if str(param).lower().startswith("query.")
-            and str(param).lower() not in EXCLUDED_PARAMETERS
         ])
         # Written without spaces, as the .NET builder writes it.
         variables["_parameters"] = json.dumps(

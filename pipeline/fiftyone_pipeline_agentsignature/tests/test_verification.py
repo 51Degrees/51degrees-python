@@ -460,6 +460,27 @@ def test_base_is_built_up_to_the_limit(over, built):
         assert len(text.encode("utf-8")) == MAX_SIGNATURE_BASE_BYTES
 
 
+def _params_line_of(length):
+    return "a" * (length - len('"@signature-params": '))
+
+
+@pytest.mark.parametrize("over,built", [(0, True), (1, False)])
+def test_the_parameters_alone_are_built_up_to_the_limit(over, built):
+    text, too_large = build_signature_base(
+        [], _params_line_of(MAX_SIGNATURE_BASE_BYTES + over),
+        lambda name, item: None)
+    assert (text is not None) is built
+    assert too_large is not built
+    if built:
+        assert len(text) == MAX_SIGNATURE_BASE_BYTES
+
+
+def test_a_first_component_not_resolved_decides_before_the_parameters():
+    assert build_signature_base(
+        [_item('"a"')], _params_line_of(MAX_SIGNATURE_BASE_BYTES + 1),
+        lambda name, item: None) == (None, False)
+
+
 @pytest.mark.parametrize("value", [
     "\u00e9", "\u00a0", "a\u2003", "\udce9",
     "\u00e9" * MAX_SIGNATURE_BASE_BYTES])
@@ -516,11 +537,18 @@ def test_different_components_are_not_repeats():
     (" ", "https", None),
     ("\t ", "https", None),
     ("[::1]:443", "https", "[::1]"),
+    ("example.com:", "http", "example.com"),
+    ("example.com:", "https", "example.com"),
+    ("[::1]:", "http", "[::1]"),
+    ("[::1]:", "https", "[::1]"),
+    ("example.com:80:", "http", "example.com:80:"),
+    ("example.com::", "https", "example.com::"),
+    ("2001:db8::", "https", "2001:db8::"),
     ("[::1]", "https", "[::1]"),
     ("", "https", None),
     (None, "https", None),
 ])
-def test_authority_is_lower_case_without_the_default_port(
+def test_authority_is_lower_case_without_a_default_or_empty_port(
         host, scheme, authority):
     assert build_authority(host, scheme) == authority
 

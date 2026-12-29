@@ -43,6 +43,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, Optional
 
+from ._hidden_text import HiddenValues, license_keys as _license_keys
 from .did_client import (
     DEFAULT_ENDPOINT,
     DEFAULT_TIMEOUT,
@@ -50,9 +51,11 @@ from .did_client import (
     HumanConfidenceValue,
     RedeemStatus,
     _endpoint_from_environment,
+    _form_body,
     _redeem_error,
     _send,
     _status_of,
+    _hide_in_answer,
     _try_parse_json,
     parse_iso8601,
 )
@@ -84,7 +87,9 @@ class HumanConfidenceRedeemResult:
         read a response, as it applies what the HTTP status means."""
         #: The HTTP status the remote server answered with, 200 or 503.
         self.status_code = status_code
-        #: The response body exactly as received.
+        #: The response body as received, with ``(hidden)`` for the License
+        #: Key, and for the sealed result and the transaction in its
+        #: ``humanConfidenceNullReason``.
         self.raw = raw
         status = parsed.get("status")
         status = status if isinstance(status, str) else ""
@@ -231,12 +236,13 @@ class HumanConfidenceClient:
             ("license", self._license_key),
         ]
         url = self._endpoint + "hc/redeem"
-        hidden = (self._license_key, sealed_text, transaction_text)
+        license_keys = _license_keys(self._license_key)
+        hidden = HiddenValues(license_keys, (sealed_text, transaction_text))
         status, body = await _send(
             self._transport, self._timeout,
             urllib.request.Request(
                 url,
-                data=urllib.parse.urlencode(form).encode("ascii"),
+                data=_form_body(form, hidden),
                 headers={
                     "User-Agent": USER_AGENT,
                     "Content-Type": "application/x-www-form-urlencoded",
@@ -244,6 +250,7 @@ class HumanConfidenceClient:
                 method="POST"),
             hidden)
         if status in (200, 503):
-            return HumanConfidenceRedeemResult.from_response(status, body)
+            return HumanConfidenceRedeemResult.from_response(
+                status, _hide_in_answer(body, license_keys, hidden))
         raise _redeem_error(status, body, url, hidden,
                             "Human Confidence redemption")

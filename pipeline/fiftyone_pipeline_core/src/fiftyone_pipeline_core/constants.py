@@ -71,3 +71,16 @@ class Constants():
     string.
     """
     EVIDENCE_OBJECT_NAME = EVIDENCE_QUERY_PREFIX + EVIDENCE_SEPARATOR + EVIDENCE_OBJECT_NAME_SUFFIX
+
+    """!
+    The query evidence the Cloud Request Engine, usage sharing, and the
+    JavaScript Builder leave out of what they pass on, whichever element
+    accepts it. The headers and the request line of these names have keys of
+    their own. Each is a whole key in lower case, compared without regard to
+    letter case. A key with another prefix, such as header.host, is not one
+    of them.
+    """
+    EVIDENCE_NEVER_PASSED_ON = frozenset((
+        "query.signature", "query.signature-input", "query.signature-agent",
+        "query.host", "query.protocol", "query.request-method",
+        "query.request-path", "query.request-query"))

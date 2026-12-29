@@ -40,6 +40,7 @@ from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
     BasicListEvidenceKeyFilter
 from fiftyone_pipeline_engines.engine import Engine
 
+from ._passed_on import passed_on_value
 from .share_usage_backoff import ShareUsageBackOff, \
     FAILURES_TO_ENTER_RECOVERY_DEFAULT, FAILURES_WINDOW_SECONDS_DEFAULT, \
     INITIAL_RECOVERY_DELAY_SECONDS_DEFAULT, \
@@ -92,6 +93,7 @@ def _read_sequence(value):
 # added to the usage data being sent.
 SHARE_USAGE_MAX_EVIDENCE_LENGTH = 10000
 
+# Kept because it is a public name. A message no longer carries it.
 SHARE_USAGE_VERSION = '1.1'
 
 # The default number of seconds to wait for the server connection before failing the request when sending usage data
@@ -130,13 +132,20 @@ LONGEST_WAIT_SECONDS = 86400
 INVARIANT_VALUES_INTERVAL_SECONDS = 3600
 
 
+def qualified_name(flow_element):
+    """!
+    The name of a flow element's class, with the module it is in.
+    """
+    element_type = type(flow_element)
+    return f"{element_type.__module__}.{element_type.__qualname__}"
+
+
 def devices_message(entries):
     """!
     The text of one message, being the queued Device entries inside the
     Devices element.
     """
-    return (f'<Devices version="{SHARE_USAGE_VERSION}">'
-            f'{"".join(entries)}</Devices>')
+    return f'<Devices>{"".join(entries)}</Devices>'
 
 
 class ShareUsage(Engine):
@@ -194,10 +203,11 @@ class ShareUsage(Engine):
         @param query_whitelist: Deprecated, and has no effect. A query
         string or HTTP form parameter is shared only when its name starts
         with '51D_' or the Pipeline uses it as evidence, whatever the
-        settings.
+        settings, apart from the evidence that is never shared.
         @type header_blacklist: list or str
         @param header_blacklist: By default, all HTTP headers
-        except Cookie are shared.
+        except Authorization, Cookie, and Proxy-Authorization are shared,
+        and Referer is shared without its query string.
         Individual headers can be excluded from sharing by adding them
         to this list, or to a string of names separated by commas.
         @type share_percentage : float
@@ -206,10 +216,14 @@ class ShareUsage(Engine):
         @type share_all: bool
         @param share_all: If True, all evidence is shared apart from the
         email address, the salt used for hashed email identifiers, the
-        request's query string and path, every cookie whose name does not
-        start with '51D_', and every query string or HTTP form parameter
-        whose name does not start with '51D_' and that the Pipeline does
-        not use as evidence. False by default.
+        request's query string and path, the Authorization and
+        Proxy-Authorization headers, the query string of the Referer header,
+        the query keys in the core package's
+        Constants.EVIDENCE_NEVER_PASSED_ON, a sealed Human Confidence result
+        and its page id, every cookie whose name does not start with
+        '51D_', and every query string or HTTP form parameter whose name
+        does not start with '51D_' and that the Pipeline does not use as
+        evidence. False by default.
         @type share_all_query_string_parameters: bool
         @param share_all_query_string_parameters: Deprecated, and has no
         effect, as query_whitelist.
@@ -567,7 +581,7 @@ class ShareUsage(Engine):
         xml += "<Product>Pipeline</Product>"
         # The flow elements in the Pipeline
         for flow_element in flow_element_names:
-            xml += f"<FlowElement>{flow_element}</FlowElement>"
+            xml += plain_element("FlowElement", flow_element)
         # The release of each 51Degrees package in use
         for name, package_version in fiftyone_packages(flow_elements):
             xml += record_element("Package", package_version, name)
@@ -600,16 +614,15 @@ class ShareUsage(Engine):
     def get_flow_elements(self, pipeline=None):
         """!
         The class names of the flow elements of the given Pipeline, or of
-        the one Pipeline the element is in when none is given.
+        the one Pipeline the element is in when none is given. Each has the
+        module it is in before it, as the usage sharing specification asks
+        for the fully qualified name.
         """
         if pipeline is not None:
-            return [type(e).__name__ for e in pipeline.flow_elements]
+            return [qualified_name(e) for e in pipeline.flow_elements]
         if len(self.pipelines) == 1:
-            list = []
-            
-            for flow_element in self.pipelines[0].flow_elements:
-                list.append(type(flow_element).__name__)
-            return list
+            return [qualified_name(e)
+                    for e in self.pipelines[0].flow_elements]
         else:
             # This element has somehow been registered to too
             # many (or zero) pipelines.
@@ -923,7 +936,7 @@ class ShareUsage(Engine):
                 # Check if we can send this piece of evidence
                 if self.data_evidence_key_filter.filter_evidence_key(
                         key, flow_data.pipeline):
-                    data.try_add(key, value)
+                    data.try_add(key, passed_on_value(key, value))
 
         return data
 

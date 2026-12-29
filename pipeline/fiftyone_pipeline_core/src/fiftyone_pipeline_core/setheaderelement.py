@@ -220,7 +220,7 @@ class SetHeaderElement(FlowElement):
             print(Messages.PROPERTY_NOT_FOUND.format(property_key, element_key))
             return ""
 
-        if(property.has_value() and property.value() not in ["Unknown", "noValue"]):
+        if property.has_value() and property.value() != "Unknown":
             value = property.value()
         else:
             value = ""
