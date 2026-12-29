@@ -359,7 +359,19 @@ def test_a_registry_that_is_no_address_or_list_is_refused(value):
     ("https://user:value@registry.test/cards", "https://registry.test/cards"),
     ("http://registry.test/cards?key=value", "http://registry.test/cards"),
     ("http://registry.test/cards#value", "http://registry.test/cards"),
-    ("user:value@registry.test/cards", "registry.test/cards"), (5, "5")])
+    ("https://user:value@registry.test:8443/cards?key=value#value",
+     "https://registry.test:8443/cards"),
+    ("http://registry.test/@cards?mail=a@b", "http://registry.test/@cards"),
+    ("https://a@corp.test:val?ue@registry.test/cards", "https://..."),
+    ("https://user:val/ue?s@registry.test/cards", "https://..."),
+    ("https://user:val#ue@registry.test/cards", "https://..."),
+    ("user:value@registry.test/cards", "..."),
+    ("a@b://registry.test/cards", "..."),
+    ("a:b@c://registry.test/cards", "..."),
+    ("registry.test/cards?key=value&back=https://a@b.test", "..."),
+    ("ftp://user:12/3@registry.test/cards", "ftp://..."),
+    ("//user:value@registry.test/cards", "..."),
+    ("registry.test/cards?key=value", "registry.test/cards"), (5, "5")])
 def test_a_registry_that_may_not_be_fetched_is_left_out_with_a_warning(
         address, shown, caplog):
     client = _Client(_agent_answers())

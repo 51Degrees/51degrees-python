@@ -47,6 +47,8 @@ from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import \
 from fiftyone_pipeline_cloudrequestengine.constants import Constants
 from fiftyone_pipeline_cloudrequestengine.humanconfidence import \
     DerivedCloud, HumanConfidenceTransactions
+from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
+    BasicListEvidenceKeyFilter
 from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_pipeline_core.web import javascript_response, json_response
@@ -644,6 +646,8 @@ class HumanConfidenceTests(unittest.TestCase):
                 "endpoint": "/json", "minify": False}}) \
             .add(engine).add(DerivedCloud()).add(usage).build()
         self.addCleanup(pipeline.close)
+        # Runs before the close, which would send what is still held.
+        self.addCleanup(usage.share_data.clear)
         app = Flask(__name__)
         app.add_url_rule(
             "/json", "json", lambda: json_response(pipeline, request),
@@ -687,6 +691,27 @@ class HumanConfidenceTests(unittest.TestCase):
             self.process(pipeline, page=page, sealed=sealed)
         self.assertEqual(1, len(set(key for _, key in cache.calls)))
         self.assertEqual(1, len(self.cloud.data_requests))
+
+    def test_an_engine_that_leaves_the_sealed_result_out_redeems_nothing(self):
+        class Own(CloudRequestEngine):
+            def get_evidence_key_filter(self):
+                return BasicListEvidenceKeyFilter(["header.user-agent"])
+
+        engine = Own({
+            "resource_key": RESOURCE, "license_key": LICENCE,
+            "http_client": self.cloud, "cloud_endpoint": API,
+            "human_confidence_transactions": self.transactions})
+        pipeline = PipelineBuilder({
+            "add_javascript_builder": False,
+            "use_setheader_properties": False}) \
+            .add(engine).add(DerivedCloud()).build()
+        self.addCleanup(pipeline.close)
+        data = self.process(pipeline)
+        sent = self.cloud.data_requests[-1]
+        self.assertNotIn("humanconfidence", sent)
+        self.assertNotIn("transaction", sent)
+        self.assertNotIn("humanconfidence", sent.get("values", ""))
+        self.assertEqual("Medium", data.derived.humanconfidence.value())
 
     def test_the_engine_redeems_with_no_element_after_it(self):
         self.cloud.evidence_keys = ["header.user-agent"]

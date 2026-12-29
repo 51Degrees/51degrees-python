@@ -286,7 +286,8 @@ class CloudEvidenceKeyFilter(BasicListEvidenceKeyFilter):
     the sealed Human Confidence result with its page id, which the engine
     reads itself. Accepting the answers puts them in the cache key, so two
     requests that differ only in an answer never share a cached response.
-    The answers have no names to list, so list holds the listed keys alone.
+    The answers have no names to list, so list holds the listed keys alone,
+    without the two Human Confidence keys.
     """
 
     def filter_evidence_key(self, key):
@@ -783,7 +784,8 @@ class CloudRequestEngine(Engine):
         and sends, as _sends and _names_left_out say, and each value it sends
         whose name the cloud service lists or starts 51D_. The reserved names
         are left out, and each value is the one that is sent. A request with a
-        sealed result never reaches the cache.
+        sealed result, a transaction, or a challenge, or with a transaction
+        kept for its page, never reaches the cache.
 
         @type flowdata: FlowData
         @param flowdata: a FlowData that has some Evidence set
@@ -1363,6 +1365,13 @@ class CloudRequestEngine(Engine):
         try:
             self._hidden.values = self._every_value(flowdata)
             content = self.get_content(flowdata, left_out)
+            if transaction is not None and not any(
+                    str(name).lower() == humanconfidence.SEALED_RESULT_NAME
+                    for name in content):
+                # A class of an application's own can leave the sealed
+                # result out, and then this call redeems nothing.
+                transaction = None
+                not_sent = humanconfidence.NOT_REDEEMED_NOTHING_REDEEMS
             content.update(self.get_credentials())
             values = list(self.requested_properties)
             if transaction is not None:

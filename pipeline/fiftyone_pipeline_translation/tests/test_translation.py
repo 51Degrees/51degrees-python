@@ -166,6 +166,24 @@ class TranslationEngineBaseTests(unittest.TestCase):
         flowdata.process()
         return flowdata.get("translation")
 
+    def test_no_evidence_is_accepted_with_a_fixed_language(self):
+        """An Element accepts only the Evidence that can change its results.
+
+        See
+        https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/advertize-accepted-evidence.md
+        """
+        for fixed in (None, "fr_FR"):
+            key_filter = TranslationEngineBase(
+                source_element_data_key="source",
+                translations=[("Names", "NamesTranslated")],
+                sources=FR_SOURCE,
+                fixed_language=fixed).get_evidence_key_filter()
+            for key in ("query.translation", "query.accept-language",
+                        "header.accept-language"):
+                with self.subTest(fixed=fixed, key=key):
+                    self.assertEqual(
+                        fixed is None, key_filter.filter_evidence_key(key))
+
     def test_translates_from_evidence(self):
         result = self._build({"header.accept-language": "fr_FR"})
         translated = result.get("NamesTranslated")
@@ -275,24 +293,6 @@ class MissingTranslationBehaviorTests(unittest.TestCase):
             sources=FR_SOURCE,
             fixed_language="fr_FR",
             **options)
-
-    def test_no_evidence_is_accepted_with_a_fixed_language(self):
-        """An Element accepts only the Evidence that can change its results.
-
-        See https://github.com/51Degrees/specifications/blob/main/
-        pipeline-specification/features/advertize-accepted-evidence.md
-        """
-        for fixed in (None, "fr_FR"):
-            key_filter = TranslationEngineBase(
-                source_element_data_key="source",
-                translations=[("Names", "NamesTranslated")],
-                sources=FR_SOURCE,
-                fixed_language=fixed).get_evidence_key_filter()
-            for key in ("query.translation", "query.accept-language",
-                        "header.accept-language"):
-                with self.subTest(fixed=fixed, key=key):
-                    self.assertEqual(
-                        fixed is None, key_filter.filter_evidence_key(key))
 
     def test_from_value_names_each_member(self):
         for text, member in BEHAVIOR_TEXTS.items():
