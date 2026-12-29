@@ -42,6 +42,7 @@ import os
 import re
 import secrets
 import sys
+import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -55,6 +56,7 @@ RESOURCE = os.environ.get("_51DEGREES_RESOURCE_KEY", "")  # goes in the page
 PORT = int(
     (os.environ.get("_51DEGREES_EXAMPLE_HTTP_PORTS") or "5151").split(",")[0])
 KEEP_SECONDS = 30 * 60  # check again after 30 minutes
+MAX_SESSIONS = 10000  # the oldest session makes room for a new one
 TIMEOUT_SECONDS = 2  # a slow cloud can't hold up the website longer
 MAX_SEALED = 16384  # larger than any sealed value, never sent
 GA4_ID = os.environ.get("_51DEGREES_GA4_MEASUREMENT_ID", "")
@@ -209,8 +211,10 @@ if (typeof fod !== 'undefined') {
         "SCRIPT", script, 1)
 
 
-# Each session is kept on the server, under a random id in its cookie.
+# Each session is kept on the server, under a random id in its cookie, the
+# oldest first.
 sessions = {}
+sessions_lock = threading.Lock()
 
 
 def session_of(handler):
@@ -219,10 +223,15 @@ def session_of(handler):
     """
     found = re.search(r"(?:^|;\s*)sid=([0-9a-f]{64})",
                       handler.headers.get("Cookie", ""))
-    if found and found.group(1) in sessions:
-        return sessions[found.group(1)]
+    kept = sessions.get(found.group(1)) if found else None
+    if kept is not None:
+        return kept
     fresh = secrets.token_hex(32)
-    session = sessions[fresh] = {}
+    session = {}
+    with sessions_lock:
+        while len(sessions) >= MAX_SESSIONS:
+            del sessions[next(iter(sessions))]
+        sessions[fresh] = session
     handler.cookie = f"sid={fresh}; Path=/; HttpOnly; SameSite=Lax"
     return session
 

@@ -26,6 +26,7 @@ as a person starts it, with _51DEGREES_CLOUD_ENDPOINT naming a stand-in
 for the cloud on this machine. No real cloud service is called.
 """
 
+import importlib
 import json
 import os
 import re
@@ -352,10 +353,40 @@ def test_step1_prints_the_find_out_more_links(set_up):
     assert "humanconfidence_gate.py&utm_term=find-out-more-" in out
 
 
+@pytest.mark.parametrize("module", [STEP1, JA4])
+def test_a_new_session_takes_the_place_of_the_oldest(module, monkeypatch):
+    gate = importlib.import_module(module)
+    monkeypatch.setattr(gate, "sessions", {})
+    monkeypatch.setattr(gate, "MAX_SESSIONS", 3)
+
+    class Request:
+        def __init__(self, cookie=""):
+            self.headers = {"Cookie": cookie}
+            self.cookie = None
+
+    cookies = []
+    for _ in range(4):
+        request = Request()
+        gate.session_of(request)
+        cookies.append(request.cookie.split(";")[0])
+    assert len(gate.sessions) == 3
+    # The newest three are still known, and the first gets a new cookie.
+    for cookie in cookies[1:]:
+        request = Request(cookie)
+        gate.session_of(request)
+        assert request.cookie is None
+    request = Request(cookies[0])
+    gate.session_of(request)
+    assert request.cookie
+
+
 # The JA4 gate.
 
 KEYS = ["header.user-agent", "header.accept-language", "header.protocol",
-        "header.signature", "header.ja4", "header.h2", "query.user-agent"]
+        "header.signature", "header.ja4", "header.h2", "header.referer",
+        "header.cookie", "header.authorization",
+        "header.proxy-authorization", "header.request-method",
+        "header.request-path", "header.request-query", "query.user-agent"]
 MEASURED = {
     "x-ja4": "t13d1516h2_8daaf6152771_02713d6af862",
     "x-h2": "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p",
@@ -377,7 +408,7 @@ def test_ja4_sends_only_the_listed_headers_and_client_ip_last(set_up):
     browser = Browser(example.url, {
         **MEASURED, "User-Agent": "A browser", "Accept-Language": "en-GB",
         "protocol": "forged", "signature": "forged", "ja4": "forged",
-        "Authorization": "secret"})
+        "Authorization": "secret", "X-Not-Listed": "a value"})
     assert browser.visit("/products/1").status_code == 200
     call = asked(cloud)[0]
     form = dict(call["form"])
@@ -388,10 +419,32 @@ def test_ja4_sends_only_the_listed_headers_and_client_ip_last(set_up):
     assert form["license"] == LICENSE
     assert form["values"] == \
         "derived.humanconfidence,derived.humanconfidencesource"
-    for name in ("protocol", "signature", "authorization"):
+    for name in ("protocol", "signature", "authorization", "x-not-listed"):
         assert name not in form
     assert call["form"][-1] == ("client-ip", "127.0.0.1")
     assert LICENSE not in call["path"]
+
+
+def test_ja4_sends_the_referer_without_its_query_string(set_up):
+    cloud, example = set_up(JA4, ja4_answer("High"), JA4_ENV)
+    Browser(example.url, {
+        **MEASURED, "Referer": "https://example.com/search?q=shoes?a=1"
+    }).visit("/products/1")
+    form = dict(asked(cloud)[0]["form"])
+    assert form["referer"] == "https://example.com/search"
+
+
+def test_ja4_never_sends_the_dropped_headers_when_the_cloud_lists_them(
+        set_up):
+    dropped = ["authorization", "proxy-authorization", "request-method",
+               "request-path", "request-query"]
+    cloud, example = set_up(JA4, ja4_answer("High"), JA4_ENV)
+    browser = Browser(example.url, {
+        **MEASURED, **{name: "a value" for name in dropped}})
+    browser.cookie = "basket=1"
+    browser.visit("/products/1")
+    form = dict(asked(cloud)[0]["form"])
+    assert not {"cookie", *dropped} & set(form)
 
 
 def test_ja4_reads_the_evidence_keys_once(set_up):

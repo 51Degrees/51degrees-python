@@ -40,6 +40,7 @@ import os
 import re
 import secrets
 import sys
+import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -58,13 +59,16 @@ PORT = int(
     (os.environ.get("_51DEGREES_EXAMPLE_HTTP_PORTS") or "5151").split(",")[0])
 VALUES = "derived.humanconfidence,derived.humanconfidencesource"
 KEEP_SECONDS = 30 * 60  # ask the cloud again after 30 minutes
+MAX_SESSIONS = 10000  # the oldest session makes room for a new one
 TIMEOUT_SECONDS = 2  # a slow cloud can't hold up the website longer
 MAX_BODY = 16384  # larger than any browser sends, never forwarded
-# Headers on the cloud's list that a visitor can set to anything. They are
-# never sent. protocol describes the connection, which only the server
-# knows. Send the signature headers only if your server verifies Web Bot
-# Auth.
-DROPPED = ("protocol", "id.usage", "id.email", "id.salt",
+# Headers that are never sent, even when the cloud lists them. protocol and
+# the request- names describe the connection and the request, which only the
+# server knows. Send the signature headers only if your server verifies Web
+# Bot Auth.
+DROPPED = ("cookie", "authorization", "proxy-authorization",
+           "protocol", "request-method", "request-path", "request-query",
+           "id.usage", "id.email", "id.salt",
            "signature", "signature-input", "signature-agent")
 
 
@@ -137,6 +141,9 @@ def human_check(handler):
                     evidence[name.lower()] = value
             for name in DROPPED:
                 evidence.pop(name, None)
+            # The address of the page before, without its query string.
+            if "referer" in evidence:
+                evidence["referer"] = evidence["referer"].split("?")[0]
             # Only your TLS terminator's values count, never ones the
             # visitor sends.
             evidence.pop("ja4", None)
@@ -168,8 +175,10 @@ def human_check(handler):
             "ip": ip, "ja4": ja4, "h2": h2}
 
 
-# Each session is kept on the server, under a random id in its cookie.
+# Each session is kept on the server, under a random id in its cookie, the
+# oldest first.
 sessions = {}
+sessions_lock = threading.Lock()
 
 
 def session_of(handler):
@@ -178,10 +187,15 @@ def session_of(handler):
     """
     found = re.search(r"(?:^|;\s*)sid=([0-9a-f]{64})",
                       handler.headers.get("Cookie", ""))
-    if found and found.group(1) in sessions:
-        return sessions[found.group(1)]
+    kept = sessions.get(found.group(1)) if found else None
+    if kept is not None:
+        return kept
     fresh = secrets.token_hex(32)
-    session = sessions[fresh] = {}
+    session = {}
+    with sessions_lock:
+        while len(sessions) >= MAX_SESSIONS:
+            del sessions[next(iter(sessions))]
+        sessions[fresh] = session
     handler.cookie = f"sid={fresh}; Path=/; HttpOnly; SameSite=Lax"
     return session
 
