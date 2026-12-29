@@ -369,6 +369,14 @@ class AgentSignatureEvaluator:
             held = weakref.ref(self)
             os.register_at_fork(after_in_child=lambda: _after_fork(held))
 
+    def close(self):
+        """!
+        End what is read in the background. The registries are not read
+        again, and a request that is evaluated later is answered as before,
+        with the cards that were read.
+        """
+        self._cards.close()
+
     def _after_fork(self):
         # A thread of the parent may have held the lock.
         self._warned_lock = threading.Lock()

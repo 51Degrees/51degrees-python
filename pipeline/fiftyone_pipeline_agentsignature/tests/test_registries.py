@@ -993,8 +993,11 @@ def test_a_read_of_more_than_an_hour_goes_on_and_no_other_starts(caplog):
     asked = [REGISTRY_URL, _card_url("a"), _card_url("slow")]
     # The hour of the card is over, though the read that fetched it goes on.
     assert found == [(None, asked)]
+    # The read asked for b, and the find starts the next read.
     assert reading.client.asked == asked + [_card_url("b")]
     assert reading.find("b", 0) == "b"
+    assert wait_until(
+        lambda: reading.client.asked.count(REGISTRY_URL) == 2)
 
 
 def test_no_fetch_is_made_while_the_client_has_one_from_the_read_before(
@@ -1123,6 +1126,77 @@ def test_a_fetch_that_cannot_be_started_is_no_warning(caplog, monkeypatch):
     assert reading.read_all() == ["b"]
     assert reading.lines() == [
         _unread("a", "no thread is left", "DEBUG"), _closing(1, 2)]
+
+
+@pytest.mark.parametrize("error", [MemoryError, KeyboardInterrupt])
+def test_every_registry_is_still_read_after_a_thread_start_raised(
+        error, caplog, monkeypatch):
+    reading = _Reading(
+        caplog, {REGISTRY_URL: "", NEXT_REGISTRY_URL: ""},
+        (REGISTRY_URL, NEXT_REGISTRY_URL))
+    start = threading.Thread.start
+
+    def refuse(thread):
+        raise error()
+
+    monkeypatch.setattr(threading.Thread, "start", refuse)
+    if error is MemoryError:
+        # The request goes on without a card.
+        reading.cards.start_due()
+    else:
+        with pytest.raises(error):
+            reading.cards.start_due()
+    monkeypatch.setattr(threading.Thread, "start", start)
+    reading.read_all()
+    assert sorted(reading.client.asked) == [REGISTRY_URL, NEXT_REGISTRY_URL]
+
+
+def test_a_closed_pipeline_ends_the_read_before_its_next_fetch(caplog):
+    caplog.set_level("DEBUG", logger=LOGGER_NAME)
+    client = _Client({
+        REGISTRY_URL: _listing("a", "slow", "b"), _card_url("a"): _card("a"),
+        _card_url("slow"): HELD, _card_url("b"): _card("b")})
+    timer = _Timer()
+    element = AgentSignatureElement(
+        http_client=client, clock=Clock(NOW_SECONDS), timer=timer,
+        registry=REGISTRY_URL)
+    cards = element._evaluator._cards
+    pipeline = PipelineBuilder().add(element).build()
+    cards.start_due()
+    assert wait_until(lambda: _card_url("slow") in client.asked)
+    found = []
+    threading.Thread(target=lambda: found.append(cards.find(
+        _keys_url("b"), WaitBudget(timer, BUDGET_SECONDS))),
+        daemon=True).start()
+    assert wait_until(lambda: len(cards._waiting) == 1)
+    pipeline.close()
+    # A request that waits goes on, and so does the next one.
+    assert wait_until(lambda: found == [None])
+    assert cards.find(_keys_url("b"), WaitBudget(timer, 10)) is None
+    client.end(_card_url("slow"), None)
+    assert wait_until(lambda: _finished(cards))
+    timer.now += 61 * 60
+    cards.start_due()
+    assert _finished(cards)
+    assert client.asked == [REGISTRY_URL, _card_url("a"), _card_url("slow")]
+    # Nothing is a warning, and nothing counts towards the warnings.
+    lines = [(record.levelname, record.getMessage())
+             for record in caplog.records if record.name.startswith(
+                 LOGGER_NAME)]
+    assert lines == [
+        _unread("slow", "the response status was 404", "DEBUG"),
+        ("DEBUG", _closing(2, 3)[1])]
+    assert cards._fetcher.is_warned_of(c.AGENT_TYPE_CIMD, _card_url("slow"))
+
+
+def test_a_card_is_still_found_after_the_close(caplog):
+    reading = _Reading(caplog, {
+        REGISTRY_URL: _listing("a"), _card_url("a"): _card("a")})
+    assert reading.read_all() == ["a"]
+    reading.cards.close()
+    assert reading.find("a") == "a"
+    reading.minutes(60)
+    assert reading.find("a") is None
 
 
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")

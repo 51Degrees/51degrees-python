@@ -65,6 +65,7 @@ class RegistryCards:
         self._timer = timer
         self._fetch_timeout = fetch_timeout_seconds
         self._logger = logger
+        self._closed = False
         self._reset()
 
     def _reset(self):
@@ -85,18 +86,31 @@ class RegistryCards:
     def start_due(self):
         """!
         Start a read of every registry that was never read, or whose last
-        fetch ended an hour ago, unless one runs already.
+        fetch ended an hour ago, unless one runs already or the cards are
+        closed.
+        """
+        for registry in self._registries:
+            with self._lock:
+                now = self._timer.monotonic()
+                if self._closed or not registry.is_due(now):
+                    continue
+                registry.starts(now, now + self._fetch_timeout)
+            # The lock is let go first, because another request can run while
+            # a thread is started.
+            self._start(registry)
+
+    def close(self):
+        """!
+        Start no more reads, and end each that runs before its next fetch.
+        No request waits for a card from now on, and one that was read is
+        still found in its hour. What could not be read is only logged at
+        the debug level, and counts towards no limit.
         """
         with self._lock:
-            now = self._timer.monotonic()
-            due = [registry for registry in self._registries
-                   if registry.is_due(now)]
-            for registry in due:
-                registry.starts(now, now + self._fetch_timeout)
-        # The lock is let go first, because another request can run while a
-        # thread is started.
-        for registry in due:
-            self._start(registry)
+            self._closed = True
+            waiting = list(self._waiting)
+        for _, future in waiting:
+            _settle(future, None)
 
     def find(self, key_url, budget, stop_event=None):
         """!
@@ -119,7 +133,7 @@ class RegistryCards:
                 card = self._card(key_url)
                 ends = [registry.wait_end for registry in self._registries
                         if registry.wait_end is not None]
-                if card is not None or not ends:
+                if card is not None or not ends or self._closed:
                     return card
                 seconds = min(budget.remaining(),
                               max(ends) - self._timer.monotonic())
@@ -154,12 +168,15 @@ class RegistryCards:
             # exiting.
             threading.Thread(target=self._run, args=(registry,),
                              name=READ_THREAD_NAME, daemon=True).start()
-        except RuntimeError:
+        except BaseException as exception:  # noqa: B902
             with self._lock:
                 registry.did_not_start()
                 waiting = list(self._waiting)
             for _, future in waiting:
                 _settle(future, None)
+            if not isinstance(exception, Exception):
+                # Such as KeyboardInterrupt, which is meant for the caller.
+                raise
 
     def _run(self, registry):
         try:
@@ -177,7 +194,8 @@ class RegistryCards:
 
     def _read(self, registry):
         # The read goes on to the end of the list, however long that takes,
-        # and ends early only where the client does not end a fetch.
+        # and ends early only where the client does not end a fetch or the
+        # cards are closed.
         url = registry.url
         if registry.is_fetching():
             self._registry_failed(url, STILL_RUNNING)
@@ -191,7 +209,7 @@ class RegistryCards:
         addresses = list(dict.fromkeys(listed))
         unread = len(addresses)
         for address in addresses:
-            if registry.is_fetching():
+            if self._closed or registry.is_fetching():
                 # The cards left are counted as unread.
                 break
             card = self._fetch(
@@ -201,11 +219,11 @@ class RegistryCards:
                 unread -= 1
                 self._add(registry, card)
         if registry.is_fetching():
-            self._log(self._logger.warning,
+            self._log(self._warning(),
                       Messages.LOG_REGISTRY_READ_ENDED, _loggable(url),
                       STILL_RUNNING)
         if unread > 0:
-            self._log(self._logger.warning,
+            self._log(self._warning(),
                       Messages.LOG_REGISTRY_CARDS_UNREAD, unread,
                       len(addresses), _loggable(url))
 
@@ -279,13 +297,16 @@ class RegistryCards:
             with LOG_GUARD:
                 LOGGER.exception("Stopping a fetch at its time limit raised.")
 
+    def _warning(self):
+        return self._logger.debug if self._closed else self._logger.warning
+
     def _registry_failed(self, url, reason, _tried=True):
-        self._log(self._logger.warning, Messages.LOG_REGISTRY_FETCH_FAILED,
+        self._log(self._warning(), Messages.LOG_REGISTRY_FETCH_FAILED,
                   _loggable(url), _loggable(reason))
 
     def _card_failed(self, url, reason, tried=True):
         address = _loggable(url)
-        warns = tried and self._fetcher.is_warned_of(
+        warns = tried and not self._closed and self._fetcher.is_warned_of(
             c.AGENT_TYPE_CIMD, address)
         self._log(self._logger.warning if warns else self._logger.debug,
                   Messages.LOG_CARD_FETCH_FAILED, address, _loggable(reason))

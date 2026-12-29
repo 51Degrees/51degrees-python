@@ -216,8 +216,13 @@ card for the same keys, the first registry you set counts, once it has its card.
 
 The read goes on to the end of the list. An `http_client` of your own has to end
 each fetch at the `timeout_seconds` it is given. Where a fetch is still running a
-second after that, the rest of that registry is not read. A registry or card that
-cannot be read is tried again at the next read.
+second after that, the rest of that registry is not read, and nothing more is
+fetched for it until that fetch has ended. A registry or card that cannot be read
+is tried again at the next read.
+
+Closing the pipeline closes the element. A read that is running then ends before
+its next fetch, and no other one starts. Call `close` on an
+`AgentSignatureEvaluator` of your own once you are done with it.
 
 ## Logging
 
@@ -228,10 +233,10 @@ The element writes to the Python loggers under
 | --- | --- |
 | A key directory, a JWKS, or an agent card was asked for and could not be read | A warning once an hour for each address and kind of document, for the first 1,000 in the hour, then debug |
 | A registry is left out because its address may not be fetched | A warning when the element is built |
-| A registry could not be read | A warning |
-| An agent card a registry lists could not be read | A warning for the first 1,000, then debug |
+| A registry could not be read | A warning at each read |
+| An agent card a registry lists could not be read | A warning for the first 1,000 in the hour, then debug |
 | The read of a registry ended early | A warning with the reason |
-| Some of the cards a registry lists could not be read | One warning for each registry, with how many |
+| Some of the cards a registry lists could not be read | One warning at each read of the registry, with how many |
 | Two cards in the registries name the same keys | Debug |
 | A request was signed with a shared secret, which the protocol forbids | A warning once an hour for each key id, for the first 1,000 in the hour, then debug |
 | An address was not asked for, because it may not be fetched, too many fetches wait, or no thread or timer could be started for the fetch | Debug |
@@ -261,8 +266,11 @@ raises on a request's own thread, such as `SystemExit`, reaches the caller.
 Whatever is raised on the element's own threads, the fetches and the timer
 carry on. The read of the registries carries on after an `Exception` from a
 logger. Anything else a logger raises there, or anything your own `timer`
-raises, ends the read until the process restarts. Where stopping a fetch
-raises anything but an `Exception`, there is no error line.
+raises, ends that read, and the registry is read again after its hour. Where
+stopping a fetch raises anything but an `Exception`, there is no error line.
+
+Once the element is closed, the lines about the registries are written at the
+debug level only.
 
 ## Example
 
