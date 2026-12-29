@@ -132,7 +132,9 @@ Add `DerivedCloud` after the engine to read `HumanConfidence` and
 holds a non-empty `query.humanconfidence`, the engine redeems that sealed
 result in its one call, asking for both properties, and `DerivedCloud`
 gives the value and the source, `Passive` or `Active`, that the cloud
-service's response holds. Where the sealed result isn't redeemed, it gives
+service's response holds. The engine accepts `query.humanconfidence` and
+`query.humanconfidencepage` whatever evidence the cloud service lists, and
+`DerivedCloud` accepts none. Where the sealed result isn't redeemed, it gives
 `Medium`, and `HumanConfidenceSource` has no value, with a message that says
 why. It adds no error of its own, and a read doesn't raise.
 

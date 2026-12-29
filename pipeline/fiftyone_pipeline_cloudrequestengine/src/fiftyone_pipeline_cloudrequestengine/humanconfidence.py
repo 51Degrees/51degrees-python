@@ -61,6 +61,10 @@ SEALED_RESULT_NAME = "humanconfidence"
 # handle: the transaction itself is never taken from the request.
 PAGE_EVIDENCE = "query.humanconfidencepage"
 
+# The evidence the Cloud Request Engine reads to redeem a sealed result, which
+# it accepts whatever the cloud service lists.
+REDEEM_EVIDENCE = (SEALED_RESULT_EVIDENCE, PAGE_EVIDENCE)
+
 # The name the JSON call sends the kept transaction under.
 TRANSACTION_PARAMETER = "transaction"
 
