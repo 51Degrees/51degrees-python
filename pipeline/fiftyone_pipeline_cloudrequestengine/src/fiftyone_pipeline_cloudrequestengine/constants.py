@@ -156,6 +156,17 @@ class Constants:
     # cloudrequestengine.py.
     NEVER_SENT_EVIDENCE = ("header.cookie", "request-query", "request-path")
 
+    # A header the request leaves out, in lower case, matched as the whole
+    # key. The request-method sent is server.request-method.
+    REQUEST_METHOD_HEADER = "header.request-method"
+
+    # Evidence of how the request reached this server, in lower case, which
+    # the request leaves out unless the engine itself accepts it. Matched as
+    # the whole key.
+    CONNECTION_EVIDENCE = frozenset((
+        "server.request-scheme", "header.forwarded", "header.x-origin-proto",
+        "header.x-forwarded-proto"))
+
     # Evidence the request leaves out unless a FlowElement in the pipeline
     # accepts that exact key, matched in the same way. The service needs it
     # to create a 51Did from a hashed email.

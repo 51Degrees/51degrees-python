@@ -32,6 +32,7 @@ from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import \
     CloudRequestEngine
 from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
     BasicListEvidenceKeyFilter
+from fiftyone_pipeline_core.constants import Constants as CoreConstants
 from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_pipeline_core.web import webevidence
@@ -184,6 +185,115 @@ class EvidenceLeftOutTests(unittest.TestCase):
         self.assertEqual("b", sent["51D_BT7"])
         self.assertNotIn("password", sent)
         self.assertNotIn("id.email", sent)
+
+    def test_what_is_never_passed_on_is_left_out(self):
+        for key in CoreConstants.EVIDENCE_NEVER_PASSED_ON:
+            name = key.partition(".")[2]
+            self.assert_sent(False, key, name)
+            self.assert_sent(False, key, name, [key])
+            self.assert_sent(False, key.upper(), name.upper(), [key])
+        self.assert_sent(True, "query.my-host", "my-host", ["query.my-host"])
+
+    def test_the_headers_that_hold_credentials_are_left_out(self):
+        for name in ("authorization", "proxy-authorization"):
+            key = "header." + name
+            self.assert_sent(False, key, name)
+            self.assert_sent(False, key, name, [key])
+            self.assert_sent(False, key.upper(), name.upper(), [key])
+            self.assert_sent(False, "server." + key, key, ["server." + key])
+            self.assert_sent(True, "header.x-" + name, "x-" + name)
+            with self.subTest(key=key, accepted="another element"):
+                self.assertNotIn(name, self.send(
+                    {key: "value"}, elements=[Accepting(key)]))
+
+    def test_the_referer_is_sent_without_its_query_string(self):
+        page = "https://example.com/a"
+        for key, accepted, expected in (
+                ("header.referer", (), page),
+                ("header.referer", ("header.referer",), page),
+                ("Header.REFERER", (), page),
+                ("query.referer", ("query.referer",), page + "?q=1?r=2")):
+            with self.subTest(key=key, accepted=accepted):
+                sent = self.send(
+                    {key: page + "?q=1?r=2"},
+                    ("header.user-agent",) + accepted)
+                self.assertEqual(expected, sent[key.partition(".")[2]])
+
+    def test_only_the_method_of_the_request_line_is_sent(self):
+        sent = self.send(
+            {"header.request-method": "GET", "server.request-method": "POST"},
+            ["header.request-method", "server.request-method"])
+        self.assertEqual("POST", sent["request-method"])
+        self.assert_sent(False, "Header.Request-Method", "Request-Method",
+                         ["header.request-method"])
+        self.assert_sent(
+            True, "header.x.request-method", "x.request-method")
+
+    def test_how_the_request_arrived_is_sent_only_to_a_service_that_lists_it(
+            self):
+        for key in ("server.request-scheme", "header.forwarded",
+                    "header.x-origin-proto", "header.x-forwarded-proto"):
+            name = key.partition(".")[2]
+            self.assert_sent(False, key, name)
+            self.assert_sent(False, key.upper(), name.upper())
+            self.assert_sent(True, key, name, [key])
+            with self.subTest(key=key, accepted="another element"):
+                self.assertNotIn(name, self.send(
+                    {key: "value"}, elements=[Accepting(key)]))
+
+    def test_the_headers_are_sent_whatever_the_parameters_are(self):
+        """Each request has parameters or form fields named as a header or a
+        part of the request line, which the service lists and an element
+        accepts. The service gets what the request itself carried."""
+
+        never = sorted(CoreConstants.EVIDENCE_NEVER_PASSED_ON)
+        names = [key.partition(".")[2] for key in never]
+        signed = {"Signature": "s", "Signature-Input": "i"}
+        fields = {"host": "other.example", "signature": "x",
+                  "signature-input": "y"}
+        cases = (
+            ("GET", {"host": "other.example"}, {}, {}),
+            ("GET", {"HOST": "other.example"}, {}, {}),
+            ("GET", {"signature": "x"}, {}, {}),
+            ("GET", {"signature-input": "y"}, {}, {}),
+            ("GET", {"signature-agent": "z"}, {}, {}),
+            ("GET", {"protocol": "ftp"}, {}, {}),
+            ("GET", fields, {}, signed),
+            ("POST", {}, fields, {}),
+            ("POST", {"request-method": "GET"}, {}, {}),
+            ("POST", {}, {}, {"Request-Method": "GET"}))
+        app = Flask(__name__)
+        for method, query, form, headers in cases:
+            with self.subTest(
+                    method=method, query=query, form=form, headers=headers):
+                with app.test_request_context(
+                        "/page", method=method, query_string=query,
+                        data=form, headers=dict(headers, Host="site.example")):
+                    evidence = webevidence(request)
+                evidence["server.request-method"] = method
+                own = Accepting(*never, "header.request-method")
+                sent = self.send(
+                    evidence, never + ["header.host"], elements=[own])
+                expected = {"host": "site.example", "protocol": "http",
+                            "request-method": method}
+                expected.update(
+                    {name.lower(): value for name, value in headers.items()
+                     if name != "Request-Method"})
+                self.assertEqual(expected, {
+                    name.lower(): value for name, value in sent.items()
+                    if name.lower() in names})
+
+    def test_an_element_still_gets_its_own_parameter(self):
+        seen = []
+
+        class Reading(Accepting):
+            def process_internal(self, flowdata):
+                seen.append(flowdata.evidence.get("query.host"))
+
+        sent = self.send({"query.host": "h", "header.host": "site.example"},
+                         elements=[Reading("query.host")])
+        self.assertEqual(["h"], seen)
+        self.assertEqual("site.example", sent["host"])
 
     def test_a_key_left_out_takes_no_precedence(self):
         sent = self.send({
