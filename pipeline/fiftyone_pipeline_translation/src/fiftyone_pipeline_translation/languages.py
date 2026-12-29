@@ -165,8 +165,9 @@ class Languages:
 
         """!
         The locale a fixed language means. A language of two letters is the
-        first locale of it in alphabetical order that has a translator. Text
-        that is neither is given as it is.
+        first locale of it in alphabetical order that has a translator, and so
+        is a locale of that language that has none. Text that is neither is
+        given as it is.
 
         @type language: string
         @param language: A locale such as "fr_FR" or "fr-FR", or a language
@@ -176,18 +177,16 @@ class Languages:
         @return: The locale, or the text given
         """
 
-        locale = validate_locale(language)
-        if locale:
-            return locale
-        match = _FIXED_REGEX.fullmatch(language)
+        match = _FIXED_REGEX.fullmatch(validate_locale(language) or language)
         if not match:
             return language
         name, country = match.groups()
-        if country:
-            return f"{name.lower()}_{country.upper()}"
+        given = f"{name.lower()}_{country.upper()}" if country else language
+        if given.lower() in self._translators:
+            return given
         return min(
             (locale for locale in self.available_locales
-             if locale.startswith(name.lower() + "_")), default=language)
+             if locale.startswith(name.lower() + "_")), default=given)
 
     def get_translator(self, locale):
 

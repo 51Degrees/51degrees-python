@@ -88,7 +88,7 @@ class TranslationEngineBase(FlowElement):
         @param fixed_language: Fixed language to translate to, being a locale
         such as "fr_FR" or "fr-FR", or a language such as "fr", in any letter
         case. A language is the first locale of it in alphabetical order that
-        has a source. If set, the evidence is never used, even where no source
+        has a source, and so is a locale with no source. If set, the evidence is never used, even where no source
         matches, and missing_translation_behavior then applies. Otherwise, or
         where it is blank, the language is resolved from the evidence.
 
