@@ -2532,11 +2532,22 @@ class _UnansweredSocket(socket.socket):
     one to a host that drops every packet. Systems differ in what a
     loopback listener with a full queue does with one more attempt, so the
     attempt is made here rather than left to the system. The socket is one
-    end of a pair whose buffer is full, so it never becomes ready to
-    write."""
+    end of a pair, and _SilentSelector never reports it as connected."""
 
     def connect_ex(self, address):
         return errno.EINPROGRESS
+
+
+class _SilentSelector(selectors.DefaultSelector):
+
+    """The system's selector, for which an unanswered attempt never becomes
+    ready to write. It is waited on for data instead, which the other end of
+    its pair never sends."""
+
+    def register(self, fileobj, events, data=None):
+        if isinstance(fileobj, _UnansweredSocket):
+            events = selectors.EVENT_READ
+        return super().register(fileobj, events, data)
 
 
 class _Unanswering:
@@ -2547,14 +2558,7 @@ class _Unanswering:
     def __init__(self, count):
         self._pairs = []
         for _ in range(count):
-            near, far = socket.socketpair()
-            near.setblocking(False)
-            try:
-                while True:
-                    near.send(FILLER)
-            except BlockingIOError:
-                pass
-            self._pairs.append((near, far))
+            self._pairs.append(socket.socketpair())
         self._unused = list(self._pairs)
 
     def socket(self, *args, **kwargs):
@@ -2586,10 +2590,15 @@ class _SocketModule:
         return getattr(socket, name)
 
 
+def _connecting_with(monkeypatch, make, selector=_SilentSelector):
+    """The default client connects with the sockets make gives it, and waits
+    for them with the selector."""
+    monkeypatch.setattr(directory, "socket", _SocketModule(make))
+    monkeypatch.setattr(directory.selectors, "DefaultSelector", selector)
+
+
 # The port an unanswering host is asked on, which no socket is opened for.
 UNANSWERED_PORT = 9
-# What fills an unanswered socket's buffer.
-FILLER = b"x" * 65536
 # The addresses an unanswering host resolves to.
 UNANSWERING_ADDRESSES = 3
 
@@ -2623,8 +2632,7 @@ def _fetch_in_thread(timer, url):
 def test_the_default_client_stops_connecting_to_unanswering_addresses(
         monkeypatch):
     unanswering = _Unanswering(UNANSWERING_ADDRESSES)
-    monkeypatch.setattr(directory, "socket",
-                        _SocketModule(unanswering.socket))
+    _connecting_with(monkeypatch, unanswering.socket)
     called = threading.Event()
     _resolving_to(monkeypatch, UNANSWERED_PORT, UNANSWERING_ADDRESSES,
                   called)
@@ -2807,7 +2815,7 @@ def _selector_that_moves(timer, waits):
     by as long as the wait may last, so no test waits in real time. Other
     waits are real ones. Each wait to read is added to waits."""
 
-    class Selector(selectors.DefaultSelector):
+    class Selector(_SilentSelector):
 
         def select(self, timeout=None):
             keys = list(self.get_map().values())
@@ -2828,9 +2836,8 @@ def _host_with(monkeypatch, timer, *kinds, port=443, refused=()):
     """A host with an address of each kind, after any refused addresses."""
     addresses = _Addresses(timer, *kinds)
     waits = []
-    monkeypatch.setattr(directory, "socket", _SocketModule(addresses.socket))
-    monkeypatch.setattr(directory.selectors, "DefaultSelector",
-                        _selector_that_moves(timer, waits))
+    _connecting_with(monkeypatch, addresses.socket,
+                     _selector_that_moves(timer, waits))
     _resolving_name_to(
         monkeypatch, *refused, *[LOOPBACK] * len(kinds), port=port)
     return addresses, waits
@@ -3079,9 +3086,7 @@ def test_an_attempt_to_connect_ends_when_the_next_address_is_tried(
             "http://agent.test:%d/keys" % port, {}, SHARED_LIMIT_SECONDS)
         far, = addresses.given_up()
         far.settimeout(HOLD_LIMIT_SECONDS)
-        # What filled the socket is read first, and then its end.
-        while far.recv(len(FILLER)):
-            pass
+        assert far.recv(1) == b""
         answer.close()
     finally:
         addresses.close()
@@ -3099,7 +3104,7 @@ def test_the_share_of_an_address_ends_in_real_time(monkeypatch):
     server, port = _answering_server()
     addresses = _Addresses(
         timer, SILENT, *[REFUSES] * (MANY_ADDRESSES - 2), ANSWERS)
-    monkeypatch.setattr(directory, "socket", _SocketModule(addresses.socket))
+    _connecting_with(monkeypatch, addresses.socket)
     _resolving_name_to(monkeypatch, *[LOOPBACK] * MANY_ADDRESSES, port=port)
     try:
         answer = UrllibHttpClient(timer).get(
