@@ -43,6 +43,10 @@ from flask import has_request_context, make_response, request, session
 from .evidence import HTTP_REQUEST_KEY
 from .messages import Messages
 
+# The parts of the request line, which are on the web request alone.
+_REQUEST_LINE_KEYS = (
+    "server.request-method", "server.request-path", "server.request-query")
+
 # How long the browser alone may keep a client-side response to a request
 # whose processing recorded no errors, unless the caller gives another time.
 CLIENT_SIDE_MAX_AGE_SECONDS = 1800
@@ -73,17 +77,56 @@ _FIELD_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9a-z-]+\Z")
 # 5.6.3.
 _OWS = " \t"
 
+# The scheme and authority of a request target in absolute form, RFC 9112
+# section 3.2.2, each in a group. An http or https target is in absolute form
+# without the two slashes as well, and then has no authority.
+_ABSOLUTE_FORM = re.compile(
+    r"(https?(?=:)|[a-z][a-z0-9+.-]*(?=://)):(?://([^/?#]*))?", re.IGNORECASE)
+
+def _request_target(request):
+
+    # The scheme and the authority, which is empty where the target has none,
+    # or None where the target is not in absolute form, and the rest of the request target as the server received
+    # it, or None for all three when the server does not say what that was.
+    raw = request.environ.get("RAW_URI") or request.environ.get("REQUEST_URI")
+    if not raw:
+        return None, None, None
+    absolute = _ABSOLUTE_FORM.match(raw)
+    if absolute is None:
+        return None, None, raw
+    return (absolute.group(1).lower(), absolute.group(2) or "",
+            raw[absolute.end():])
+
+def request_line_host(request):
+
+    """!
+    The host of the request line, with any port and without any user name,
+    or None when its target is not in absolute form. It is used rather than
+    the Host header, as RFC 9112 section 3.2.2 says. An http or https target
+    must have a host (RFC 9110 section 4.2.1), so one without gives an empty
+    host. A target of another scheme without one gives None.
+    """
+
+    scheme, authority, _ = _request_target(request)
+    if authority is None:
+        return None
+    host = authority.rpartition("@")[2]
+    return host if host or scheme in ("http", "https") else None
+
 def request_line_path(request):
 
     """!
-    The path of the request line as the server received it, when the server
-    says what that was, and otherwise the path Flask decoded.
+    The path of the request line as the server received it, or None when the
+    server does not say what that was, because the path Flask gives has been
+    decoded. The path of a target in absolute form is what comes after its
+    authority, or / when nothing does.
     """
 
-    raw = request.environ.get("RAW_URI") or request.environ.get("REQUEST_URI")
-    if raw:
-        return raw.split("?", 1)[0].split("#", 1)[0]
-    return request.path
+    _, authority, target = _request_target(request)
+    if target is None:
+        return None
+    path = target.split("?", 1)[0].split("#", 1)[0]
+    return path if path or authority is None else "/"
 
 def request_line_query(request):
 
@@ -94,11 +137,11 @@ def request_line_query(request):
     leaves undecoded.
     """
 
-    raw = request.environ.get("RAW_URI") or request.environ.get("REQUEST_URI")
-    if raw:
-        target = raw.split("#", 1)[0]
-        return target.split("?", 1)[1] if "?" in target else ""
-    return request.environ.get("QUERY_STRING", "")
+    _, _, target = _request_target(request)
+    if target is None:
+        return request.environ.get("QUERY_STRING", "")
+    target = target.split("#", 1)[0]
+    return target.split("?", 1)[1] if "?" in target else ""
 
 def webevidence(request):
 
@@ -118,6 +161,12 @@ def webevidence(request):
 
     for header in request.headers:
         webevidence["header." + header[0].lower()] = header[1]
+
+    # The host of a request target in absolute form replaces the Host header,
+    # whether or not the two are the same.
+    host = request_line_host(request)
+    if host is not None:
+        webevidence["header.host"] = host
 
     for cookieKey, cookieValue in request.cookies.items():
         webevidence["cookie." + cookieKey] = cookieValue
@@ -160,11 +209,14 @@ def webevidence(request):
     # evidence and shares what it finds. A read-only view of the parts above
     # and the method, path and query string of the request line, keyed as
     # evidence is. It leaves out the Cookie header, which cookies already
-    # cover. Evidence keeps it from every other element.
+    # cover. Evidence sets it aside, and an element that accepts the parts of
+    # the request line can read them from it.
     view = {key: value for key, value in webevidence.items()
             if key not in ("header.cookie", "server.host-ip")}
     view["server.request-method"] = request.method
-    view["server.request-path"] = request_line_path(request)
+    path = request_line_path(request)
+    if path is not None:
+        view["server.request-path"] = path
     view["server.request-query"] = request_line_query(request)
     webevidence[HTTP_REQUEST_KEY] = MappingProxyType(view)
 
@@ -201,7 +253,11 @@ def javascript_response(
     the web integration specification sets.
 
     The ETag is a weak entity tag, W/"...", hashed from the evidence the
-    request supplied that the pipeline's elements accept. A GET or HEAD
+    request supplied that the pipeline's elements accept, the method, path
+    and query of its request line included. So a GET and a HEAD for the same
+    address have ETags of their own where an element accepts the method, and
+    share one where none does. The path is not in it when the server gives the
+    request target in neither RAW_URI nor REQUEST_URI. A GET or HEAD
     request whose If-None-Match header matches it, by the weak comparison of
     RFC 9110 section 13.1.2, gets a 304 without being processed, so a
     browser keeps a good copy while processing fails. A request by any other
@@ -336,9 +392,9 @@ def _uses(pipeline, key):
 
     # Whether the key is evidence one of the pipeline's elements accepts,
     # which the pipeline's own evidence key filter says. An element in place
-    # of the pipeline is asked about its own evidence. The web request
-    # itself, which the usage sharing element reads, is evidence no element
-    # uses, whatever the filters accept.
+    # of the pipeline is asked about its own evidence. The web request itself
+    # is not evidence, whatever the filters accept, so it is never hashed as
+    # one value. _opaque_tag takes the request line from it.
     if key.lower() == HTTP_REQUEST_KEY:
         return False
     if key.startswith("header.") and \
@@ -352,11 +408,17 @@ def _opaque_tag(pipeline, evidence):
     # so a browser revalidating against another process, after a restart or
     # behind a load balancer, still matches.
     digest = hashlib.sha256()
-    for key in sorted(evidence):
+    # The parts of the request line are on the web request alone, so they are
+    # taken from there under their own keys.
+    web_request = evidence.get(HTTP_REQUEST_KEY) or {}
+    supplied = dict(evidence)
+    supplied.update((key, web_request[key]) for key in _REQUEST_LINE_KEYS
+                    if key in web_request)
+    for key in sorted(supplied):
         if _uses(pipeline, key):
             digest.update(key.encode("utf-8"))
             digest.update(b"\0")
-            digest.update(str(evidence[key]).encode("utf-8"))
+            digest.update(str(supplied[key]).encode("utf-8"))
             digest.update(b"\0")
     return digest.hexdigest()[:32]
 

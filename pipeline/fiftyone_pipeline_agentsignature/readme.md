@@ -29,7 +29,7 @@ signature against it. The result is one of five statuses.
 
 | Status | Meaning |
 | --- | --- |
-| Absent | The request carried neither a `Signature` nor a `Signature-Input` header. |
+| Absent | The request carried neither a `Signature` nor a `Signature-Input` header. An empty header counts as not sent. |
 | Invalid | The signature, or a header carrying it, is wrong. |
 | Unverified | The signature could not be checked, which is not evidence against the agent. |
 | Timeout | The key directory was still being fetched when the wait ran out. The fetch carries on, so a later request from the same agent finds the keys. |
@@ -44,8 +44,16 @@ that is an inner list tagged `web-bot-auth` whose label has a byte sequence in
 The evidence keys are `header.signature`, `header.signature-input` and
 `header.signature-agent`, with `header.host`, `header.protocol` and the
 request line under `server.request-method`, `server.request-path` and
-`server.request-query`. Their `query.` forms are read only when the
+`server.request-query`. In a pipeline, the request line comes from the web
+request that `webevidence` adds as `server.http-request` where the evidence
+does not have all three. Their `query.` forms are read only when the
 configuration trusts forwarded evidence.
+
+The request line has to be exactly as it was sent, so the WSGI server must
+give the request target as `RAW_URI` or `REQUEST_URI`. With a server that
+gives neither, such as Python's own `wsgiref`, a signature that covers the
+method, path, query, or target URI is Unverified with reason
+`ComponentUnavailable`.
 
 ## The flow element
 

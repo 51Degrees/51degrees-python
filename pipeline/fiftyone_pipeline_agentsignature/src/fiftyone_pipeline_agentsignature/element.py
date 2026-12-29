@@ -28,12 +28,14 @@ the request carries a Web Bot Auth signature.
 """
 
 import inspect
+from collections.abc import Mapping
 
 from fiftyone_pipeline_core.aspectproperty_value import AspectPropertyValue
 from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
     BasicListEvidenceKeyFilter
 from fiftyone_pipeline_core.elementdata_dictionary import \
     ElementDataDictionary
+from fiftyone_pipeline_core.evidence import HTTP_REQUEST_KEY
 from fiftyone_pipeline_core.flowelement import FlowElement
 
 from . import constants as c
@@ -188,7 +190,7 @@ class AgentSignatureElement(FlowElement):
         # A log entry about the request leaves out what the elements of the
         # Pipeline leave out of the text of an error.
         result = self._evaluator._evaluate_request(
-            flowdata.evidence.get,
+            _reader(flowdata.evidence),
             log_text=lambda text: flowdata._error_log_text(text, None))
         values = self._absent_values if result is ABSENT \
             else _values(result)
@@ -198,6 +200,25 @@ class AgentSignatureElement(FlowElement):
             flowdata.set_value(
                 c.DEVICE_ELEMENT_DATA_KEY, c.PROPERTY_IS_CRAWLER,
                 AspectPropertyValue(value=True))
+
+
+def _reader(evidence):
+
+    # Reads the evidence, with the request line taken from the web request
+    # where the evidence does not have all three of its parts. The three come
+    # from one place, so a signature is never checked against parts of two.
+    # No header is read from the web request, because the specification has
+    # each one read from the evidence alone.
+    if all(evidence.get(key) is not None for key in REQUEST_LINE_KEYS):
+        return evidence.get
+    web_request = getattr(
+        evidence, "get_unaccepted", dict)().get(HTTP_REQUEST_KEY)
+    if not isinstance(web_request, Mapping) or any(
+            web_request.get(key) is None for key in REQUEST_LINE_KEYS):
+        return evidence.get
+    request_line = {key: web_request[key] for key in REQUEST_LINE_KEYS}
+    return lambda key: request_line[key] if key in request_line \
+        else evidence.get(key)
 
 
 def _configuration_arguments(settings):

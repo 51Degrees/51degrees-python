@@ -771,9 +771,11 @@ class CloudRequestEngine(Engine):
 
         """!
         The evidence that makes the cache key, being what the engine accepts
-        without the sealed Human Confidence result and its page id. A request
-        with a sealed result never reaches the cache, and the cloud service
-        is never sent the page id or a blank result.
+        and each value it sends whose name the cloud service lists or starts
+        51D_. The reserved names, the sealed Human Confidence result, and its
+        page id are left out. A request with a sealed result never reaches the
+        cache, and the cloud service is never sent the page id or a blank
+        result.
 
         @type flowdata: FlowData
         @param flowdata: a FlowData that has some Evidence set
@@ -782,10 +784,24 @@ class CloudRequestEngine(Engine):
         @return: Returns a dictionary of evidence that has passed the filter
         """
 
-        return {
+        kept = {
             key: value
             for key, value in super().filter_evidence(flowdata).items()
             if str(key).lower() not in humanconfidence.REDEEM_EVIDENCE}
+        listed = {
+            humanconfidence.evidence_name(key)
+            for key in getattr(self.get_evidence_key_filter(), "list", ())}
+        left_out = {
+            humanconfidence.evidence_name(key)
+            for key in humanconfidence.REDEEM_EVIDENCE}.union(
+                Constants.RESERVED_EVIDENCE_SUFFIXES)
+        for key, value in self.sendable_evidence(flowdata.evidence).items():
+            name = humanconfidence.evidence_name(key)
+            if name not in left_out and (
+                    name in listed
+                    or name.startswith(Constants.ANSWER_NAME_START)):
+                kept[key] = value
+        return kept
 
     def get_engine_properties(self):
         """!
@@ -1377,12 +1393,14 @@ class CloudRequestEngine(Engine):
         # neither served from the cache nor stored in it. Nor is one to a
         # request with a value a log entry leaves out, a transaction kept for
         # its page included. is_cacheable keeps out every other response made
-        # for one visitor.
+        # for one visitor. A request that no cache key can be written for
+        # isn't cached either.
         if self.cache_in_use() is not None and (
                 humanconfidence.sealed_result_of(
                     flowdata.evidence) is not None
                 or self.bypasses_cache(flowdata.evidence)
-                or self._every_value(flowdata)):
+                or self._every_value(flowdata)
+                or not self._can_write_cache_key(flowdata)):
             self.process_internal(flowdata)
             result = None
         else:
@@ -1396,6 +1414,27 @@ class CloudRequestEngine(Engine):
 
         return result
 
+    def _can_write_cache_key(self, flowdata):
+
+        """!
+        Whether a cache key can be written for a request. Evidence your code
+        adds can hold a value JSON has no form for, such as bytes.
+
+        @type flowdata: FlowData
+        @param flowdata: the FlowData to process
+
+        @rtype: bool
+        @return: False if no cache key can be written
+        """
+
+        try:
+            json.dumps([
+                value for value in self.filter_evidence(flowdata).values()
+                if not isinstance(value, str)])
+        except (TypeError, ValueError, RecursionError):
+            return False
+        return True
+
     @staticmethod
     def bypasses_cache(evidence):
 
@@ -1404,9 +1443,8 @@ class CloudRequestEngine(Engine):
         holds, and its answer is not stored. A page iteration carries the
         session id and the sequence, and a server may supply the visitor's
         JA4 and HTTP/2 settings, so a request carrying any of them is made
-        for one visitor. The cache key is made from the evidence the engine
-        accepts, being the keys the service lists and the page scripts'
-        answers, but the engine sends evidence it does not accept, and the
+        for one visitor. The cache key is made from the evidence
+        filter_evidence gives, but the engine sends other evidence too, and the
         service lists neither the session id nor the sequence. Two iterations of one
         page that differ only in those would share a key, and the later one
         would be answered from the cache and never reach the service. So a

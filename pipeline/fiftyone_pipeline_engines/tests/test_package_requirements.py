@@ -81,8 +81,10 @@ IMPORTED_NAMES = (
 # behaves from a given version, though it imports no name for it, the
 # package it relies on and that version. An element that writes another's
 # data relies on core sharing the data and checking caches at build, and on
-# engines refusing a cache given once a pipeline is built. The Cloud Request
-# Engine relies on engines checking each key it holds its data under.
+# engines refusing a cache given once a pipeline is built. The agent signature
+# element also relies on core giving the request line only as the server
+# received it. The Cloud Request Engine relies on engines checking each key it
+# holds its data under.
 REQUIRED_VERSIONS = (
     ("pipeline/fiftyone_pipeline_agentsignature",
      "fiftyone_pipeline_core",

@@ -33,6 +33,7 @@ import threading
 from datetime import datetime
 
 import pytest
+from flask import Flask, request
 
 from fiftyone_pipeline_core.aspectproperty_value import AspectPropertyValue
 from fiftyone_pipeline_core.elementdata_dictionary import \
@@ -40,6 +41,7 @@ from fiftyone_pipeline_core.elementdata_dictionary import \
 from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.logger import Logger
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+from fiftyone_pipeline_core.web import webevidence
 
 from fiftyone_pipeline_agentsignature import (
     AgentSignatureConfiguration,
@@ -336,6 +338,219 @@ def test_a_verified_signature_gives_its_values():
     assert data.agentsignatureagent.value() == "https://signature-agent.test"
     assert data.agentsignaturenonce.value() == "a-nonce"
     assert isinstance(data.agentsignaturecreated.value(), datetime)
+
+
+# The request line of a web request.
+
+METHOD, PATH, QUERY = (
+    "server.request-method", "server.request-path", "server.request-query")
+SIGNED_LINE = [
+    ('"@method"', "GET"), ('"@path"', "/articles/r%C3%BCst"),
+    ('"@query"', "?a=1&b=%20"),
+    ('"@target-uri"',
+     "https://example.com/articles/r%C3%BCst?a=1&b=%20")]
+TARGET = "/articles/r%C3%BCst?a=1&b=%20"
+
+
+def web_evidence(signed, target=TARGET, base="https://example.com",
+                 **environ):
+    """The evidence webevidence takes from a Flask request that carries a
+    signature, whose server gives the target as it received it unless
+    environ says otherwise."""
+    with Flask(__name__).test_request_context(
+            target, base_url=base,
+            headers=[("Signature", signed.signature),
+                     ("Signature-Input", signed.signature_input),
+                     ("Signature-Agent", signed.signature_agent)],
+            environ_overrides=dict({"RAW_URI": target}, **environ)):
+        return webevidence(request)
+
+
+@pytest.mark.parametrize(
+    "component", [pytest.param(part, id=part[0].strip('"'))
+                  for part in SIGNED_LINE])
+def test_a_flask_request_has_its_request_line_checked(component):
+    signed = sign(extra_components=[component])
+    assert outcome(run(web_evidence(signed))) == ("Verified", "Verified")
+
+
+def test_a_flask_request_for_another_target_does_not_verify():
+    signed = sign(extra_components=SIGNED_LINE)
+    assert outcome(run(web_evidence(signed))) == ("Verified", "Verified")
+    for target in ("/articles/other?a=1&b=%20", "/articles/r%C3%BCst?a=2"):
+        assert outcome(run(web_evidence(signed, target))) == \
+            ("Invalid", "SignatureMismatch")
+
+
+@pytest.mark.parametrize("signed_path, target, base", [
+    ("/a/b", "/a%2Fb", "https://example.com"),
+    ("/a%2Fb", "/a%2Fb", "https://example.com"),
+    ("/a%20b", "/a%20b", "https://example.com"),
+    ("/plain", "/plain", "https://example.com"),
+    ("/app/page", "/page", "https://example.com/app")])
+def test_the_request_line_is_unavailable_where_the_server_does_not_give_it(
+        signed_path, target, base):
+    for component in (('"@path"', signed_path), ('"@method"', "GET"),
+                      ('"@query"', "?"),
+                      ('"@target-uri"', "https://example.com" + signed_path)):
+        evidence = web_evidence(sign(extra_components=[component]),
+                                target, base, RAW_URI="", REQUEST_URI="")
+        assert outcome(run(evidence)) == (
+            "Unverified", "ComponentUnavailable")
+    # A signature that covers none of it is checked as ever.
+    evidence = web_evidence(sign(), target, base, RAW_URI="", REQUEST_URI="")
+    assert outcome(run(evidence)) == ("Verified", "Verified")
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+@pytest.mark.parametrize("name", ["example.com", "[::1]"])
+def test_a_flask_request_with_an_empty_port_has_the_authority_without_it(
+        name, scheme):
+    address = scheme + "://" + name
+    signed = sign(host=name, extra_components=[
+        ('"@target-uri"', address + "/p")])
+    evidence = web_evidence(signed, "/p", address, HTTP_HOST=name + ":")
+    assert evidence["header.host"] == name + ":"
+    assert outcome(run(evidence)) == ("Verified", "Verified")
+
+
+@pytest.mark.parametrize("target, expected", [
+    ("http:///p", ("Unverified", "ComponentUnavailable")),
+    ("http:/p", ("Unverified", "ComponentUnavailable")),
+    ("HTTPS:p", ("Unverified", "ComponentUnavailable")),
+    ("https://user@/p", ("Unverified", "ComponentUnavailable")),
+    ("file:///p", ("Verified", "Verified"))])
+def test_an_http_target_with_no_host_has_no_authority(target, expected):
+    for signed in (sign(), sign(cover_authority=False, extra_components=[
+            ('"@target-uri"', "https://example.com/p")])):
+        assert outcome(run(web_evidence(signed, "/p", RAW_URI=target))) == \
+            expected
+
+
+def test_the_request_line_is_read_from_one_place():
+    signed = sign(extra_components=SIGNED_LINE)
+    evidence = web_evidence(signed)
+    whole = {METHOD: "GET", PATH: "/articles/r%C3%BCst",
+             QUERY: "a=1&b=%20"}
+
+    # The web request answers where the evidence lacks a part.
+    assert outcome(run(dict(evidence, **{PATH: "/other"}))) == \
+        ("Verified", "Verified")
+
+    # The evidence answers where it has all three.
+    other = web_evidence(signed, "/other")
+    assert outcome(run(dict(other, **whole))) == ("Verified", "Verified")
+
+    # Two places that each lack a part are not put together.
+    view = dict(evidence["server.http-request"])
+    del view[PATH]
+    assert outcome(run(dict(
+        evidence, **{"server.http-request": view,
+                     PATH: whole[PATH]}))) == \
+        ("Unverified", "ComponentUnavailable")
+
+
+@pytest.mark.parametrize("missing, expected", [
+    (("header.signature", "header.signature-input"),
+     ("Absent", "NoSignature")),
+    (("header.signature-agent",), ("Unverified", "NoAgent")),
+    (("header.host",), ("Unverified", "ComponentUnavailable")),
+])
+def test_no_header_is_read_from_the_web_request(missing, expected):
+    evidence = web_evidence(sign(extra_components=SIGNED_LINE[:1]))
+    for key in missing:
+        assert key in evidence["server.http-request"]
+        del evidence[key]
+    assert outcome(run(evidence)) == expected
+
+
+# A signature header that is empty once trimmed, which is read as one that was
+# not sent.
+
+EMPTY = [pytest.param("", id="no text"), pytest.param(" \t ", id="spaces")]
+
+
+def with_headers(prefix="header", **headers):
+    """A request with the headers given and no other signature header."""
+    evidence = {"header.host": "example.com", "header.protocol": "https"}
+    evidence.update((prefix + "." + name.replace("_", "-"), value)
+                    for name, value in headers.items())
+    return evidence
+
+
+@pytest.mark.parametrize("empty", EMPTY)
+@pytest.mark.parametrize("names", [
+    ("signature", "signature_input"), ("signature",), ("signature_input",)])
+def test_empty_signature_headers_are_absent(names, empty):
+    for prefix, settings in (
+            ("header", {}), ("query", {"trust_forwarded_evidence": True})):
+        flowdata = run(with_headers(prefix, **dict.fromkeys(names, empty)),
+                       **settings)
+        assert outcome(flowdata) == ("Absent", "NoSignature")
+        # Every value and message, and IsCrawler, is that of no header.
+        assert as_reference(flowdata) == as_reference(run(with_headers()))
+        assert is_crawler(flowdata) is False
+
+
+@pytest.mark.parametrize("text", ["\u00a0", "\x0b", "\x0c", "\u2003"])
+@pytest.mark.parametrize("names", [
+    ("signature", "signature_input"), ("signature",), ("signature_input",)])
+def test_only_spaces_and_tabs_are_trimmed_from_a_signature_header(names, text):
+    for prefix, settings in (
+            ("header", {}), ("query", {"trust_forwarded_evidence": True})):
+        flowdata = run(with_headers(prefix, **dict.fromkeys(names, text)),
+                       **settings)
+        assert outcome(flowdata) == ("Invalid", "Malformed")
+        assert is_crawler(flowdata) is False
+
+
+@pytest.mark.parametrize("empty", EMPTY)
+@pytest.mark.parametrize("name", ["signature", "signature_input"])
+def test_an_empty_signature_header_beside_a_good_one_is_malformed(
+        name, empty):
+    signed = sign()
+    headers = {"signature": signed.signature,
+               "signature_input": signed.signature_input,
+               "signature_agent": signed.signature_agent}
+    headers[name] = empty
+    for prefix, settings in (
+            ("header", {}), ("query", {"trust_forwarded_evidence": True})):
+        flowdata = run(with_headers(prefix, **headers), **settings)
+        assert outcome(flowdata) == ("Invalid", "Malformed")
+        assert is_crawler(flowdata) is False
+
+
+@pytest.mark.parametrize("signature_input", [
+    None, "", ",", sign().signature_input])
+def test_two_empty_lines_are_malformed(signature_input):
+    # The two lines are joined with a comma, so the value is not empty.
+    headers = {"signature": ","}
+    if signature_input is not None:
+        headers["signature_input"] = signature_input
+    flowdata = run(with_headers(**headers))
+    assert outcome(flowdata) == ("Invalid", "Malformed")
+    assert is_crawler(flowdata) is False
+
+
+@pytest.mark.parametrize("empty", EMPTY)
+def test_an_empty_signature_agent_is_the_same_as_none(empty):
+    for signed in (sign(agent=None), sign(),
+                   sign(agent=None,
+                        extra_components=[('"signature-agent"', "")])):
+        headers = {"signature": signed.signature,
+                   "signature_input": signed.signature_input}
+        flowdata = run(with_headers(signature_agent=empty, **headers))
+        assert outcome(flowdata) == ("Unverified", "NoAgent")
+        assert as_reference(flowdata) == \
+            as_reference(run(with_headers(**headers)))
+
+
+@pytest.mark.parametrize("empty", EMPTY)
+def test_empty_query_keys_leave_the_header_keys_read(empty):
+    evidence = dict(sign().evidence(), **{
+        "query.signature": empty, "query.signature-input": empty})
+    assert outcome(run(evidence, trust_forwarded_evidence=True)) == \
+        ("Verified", "Verified")
 
 
 # Setting IsCrawler.
