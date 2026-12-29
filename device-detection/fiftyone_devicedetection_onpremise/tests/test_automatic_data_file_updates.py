@@ -46,10 +46,9 @@ class DeviceDetectionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.port = 5689
-        cls._run_web_server(
-            cls.port,
-            cls._init_hash_file_archive()
-        )
+        # The server comes first, as the run ends here if its port is in use.
+        cls._run_web_server(cls.port)
+        cls.file_md5 = cls._init_hash_file_archive()
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -331,7 +330,7 @@ class DeviceDetectionTests(unittest.TestCase):
 
 
     @classmethod
-    def _run_web_server(cls, port, file_md5):
+    def _run_web_server(cls, port):
         app = Flask(__name__)
 
         @app.route("/")
@@ -343,7 +342,7 @@ class DeviceDetectionTests(unittest.TestCase):
             response = make_response(
                 send_from_directory("fixtures", "51Degrees-LiteV4.1.gz", as_attachment=True)
             )
-            response.headers["content-md5"] = file_md5
+            response.headers["content-md5"] = cls.file_md5
 
             return response
 

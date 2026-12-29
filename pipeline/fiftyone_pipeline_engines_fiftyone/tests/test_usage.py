@@ -370,22 +370,27 @@ class UsageTests(unittest.TestCase):
         what was queued first is sent once sending resumes.
         """
 
+        clock = self.manual_clock()
         usage, pipeline = self.back_off_pipeline(
             max_queue_size=4,
             failures_to_enter_recovery=1,
             initial_recovery_delay_seconds=2,
             max_recovery_delay_seconds=2)
         self.fail_sends(pipeline, 1)
+        self.wait_for(
+            lambda: clock.timers,
+            lambda: "The failed send did not start a pause.")
 
         kept = [self.process_unique(pipeline) for i in range(4)]
         dropped = [self.process_unique(pipeline) for i in range(6)]
         app.status = 200
+        clock.advance(2)
 
         self.wait_for(
             lambda: all(ip in client_ips(app.received) for ip in kept),
             lambda: "The evidence queued during the pause was not all sent. "
                 f"Sent: {client_ips(app.received)}")
-        sleep(0.5)
+        self.wait_until_sent(usage)
         for ip in dropped:
             self.assertNotIn(
                 ip, client_ips(app.received),
@@ -397,6 +402,7 @@ class UsageTests(unittest.TestCase):
         a message for each entry discarded.
         """
 
+        clock = self.manual_clock()
         usage, pipeline = self.back_off_pipeline(
             max_queue_size=4,
             failures_to_enter_recovery=1,
@@ -404,6 +410,9 @@ class UsageTests(unittest.TestCase):
             max_recovery_delay_seconds=2)
         usage._log = lambda level, message: self.logs.append((level, message))
         self.fail_sends(pipeline, 1)
+        self.wait_for(
+            lambda: clock.timers,
+            lambda: "The failed send did not start a pause.")
         self.logs.clear()
 
         for i in range(10):
