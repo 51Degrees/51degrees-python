@@ -23,28 +23,30 @@
 
 """
 The agent signature flow element, which adds the agent signature of each
-request to the flow data and sets IsCrawler in Device Detection's data where
-the request carries a Web Bot Auth signature.
+request to the flow data under its own data key.
 """
 
 import inspect
+from collections.abc import Mapping
 
 from fiftyone_pipeline_core.aspectproperty_value import AspectPropertyValue
 from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
     BasicListEvidenceKeyFilter
 from fiftyone_pipeline_core.elementdata_dictionary import \
     ElementDataDictionary
+from fiftyone_pipeline_core.evidence import HTTP_REQUEST_KEY
 from fiftyone_pipeline_core.flowelement import FlowElement
 
 from . import constants as c
 from .evaluator import (
     ABSENT,
+    FORWARDED_NOT_TRUSTED,
     REQUEST_LINE_KEYS,
     AgentSignatureConfiguration,
     AgentSignatureEvaluator,
 )
-from .log import LOG_GUARD
 from .messages import Messages
+from .scheme import GATEWAY_KEYS, SCHEME_KEYS
 
 # Each property, by its name in lower case, with its display name, type and
 # description.
@@ -102,27 +104,39 @@ class AgentSignatureEvidenceKeyFilter(BasicListEvidenceKeyFilter):
 
     """!
     Accepts the three signature headers, the host, the protocol and the
-    request line, and their 'query.' forms only where forwarded evidence is
-    trusted. The list names the header forms alone whatever the trust,
-    because a caller collects and forwards what the list names, so naming
-    the 'query.' forms would have it forward a signature a visitor typed
-    into the address of a page.
+    request line, which list names. It also accepts keys that list does not
+    name, because a caller learns from list what to send.
+
+    - The 'query.' forms of all eight where forwarded evidence is trusted,
+      and otherwise only those of Signature and Signature-Input, which say
+      that a signature was passed on.
+    - Without a fixed scheme, the scheme of the connection and the three
+      headers a gateway gives a scheme in.
+
+    unlisted_vary holds those headers where they count, for the Vary header.
     """
 
-    def __init__(self, trust_forwarded_evidence):
+    def __init__(self, trust_forwarded_evidence, fixed_scheme=None):
         keys = [c.EVIDENCE_SIGNATURE_KEY, c.EVIDENCE_SIGNATURE_INPUT_KEY,
                 c.EVIDENCE_SIGNATURE_AGENT_KEY, c.EVIDENCE_HOST_KEY,
                 c.EVIDENCE_PROTOCOL_KEY] + list(REQUEST_LINE_KEYS)
         super(AgentSignatureEvidenceKeyFilter, self).__init__(keys)
-        self._forwarded = frozenset(
+        unlisted = [
             c.EVIDENCE_QUERY_PREFIX + c.EVIDENCE_SEPARATOR +
             key.split(c.EVIDENCE_SEPARATOR, 1)[1]
-            for key in self.list) if trust_forwarded_evidence \
-            else frozenset()
+            for key in self.list] if trust_forwarded_evidence else [
+                c.EVIDENCE_QUERY_SIGNATURE_KEY,
+                c.EVIDENCE_QUERY_SIGNATURE_INPUT_KEY]
+        self.unlisted_vary = ()
+        if fixed_scheme is None:
+            unlisted.extend(SCHEME_KEYS)
+            if trust_forwarded_evidence:
+                self.unlisted_vary = GATEWAY_KEYS
+        self._unlisted = frozenset(unlisted)
 
     def filter_evidence_key(self, key):
         return super(AgentSignatureEvidenceKeyFilter, self) \
-            .filter_evidence_key(key) or key.lower() in self._forwarded
+            .filter_evidence_key(key) or key.lower() in self._unlisted
 
 
 class AgentSignatureElement(FlowElement):
@@ -132,17 +146,13 @@ class AgentSignatureElement(FlowElement):
     Web Bot Auth protocol, checks it against the key the agent publishes,
     and adds the outcome under the data key 'agent-signature'.
 
-    A request that carries a Web Bot Auth signature, verified or not, also
-    has IsCrawler set to true in Device Detection's data, so add the element
-    after Device Detection. In a pipeline with no Device Detection nothing
-    is set there, and that is not an error.
+    It leaves the data of every other element as it is, so it can go anywhere
+    in the pipeline.
 
     The settings are those of AgentSignatureConfiguration, given either as
     a configuration or by name, as a pipeline configuration file gives
     them. Names are matched without regard to case or underscores.
     """
-
-    shared_data_keys = (c.DEVICE_ELEMENT_DATA_KEY,)
 
     def __init__(self, configuration=None, **settings):
         """!
@@ -168,32 +178,51 @@ class AgentSignatureElement(FlowElement):
             for name, display, value_type, description in PROPERTIES}
         self._evaluator = AgentSignatureEvaluator(configuration)
         self._evidence_key_filter = AgentSignatureEvidenceKeyFilter(
-            configuration.trust_forwarded_evidence)
-        self._absent_values = _values(ABSENT)
+            configuration.trust_forwarded_evidence,
+            configuration.fixed_scheme)
+        # The values of the two answers that are the same for every request.
+        self._shared_values = {
+            result: _values(result)
+            for result in (ABSENT, FORWARDED_NOT_TRUSTED)}
 
     def get_evidence_key_filter(self):
         return self._evidence_key_filter
 
-    def on_registration(self, pipeline):
-        # Device Detection writes IsCrawler when it processes, so where it
-        # comes after this element it replaces the value set here.
-        elements = list(pipeline.flow_elements)
-        if self in elements and any(
-                str(e.datakey).lower() == c.DEVICE_ELEMENT_DATA_KEY
-                for e in elements[elements.index(self) + 1:]):
-            with LOG_GUARD:
-                pipeline.log("warning", Messages.IS_CRAWLER_POSITION)
+    def close(self):
+        """!
+        End the reading of the agent card registries. The pipeline calls
+        this when it is closed.
+        """
+        self._evaluator.close()
+        super(AgentSignatureElement, self).close()
 
     def process_internal(self, flowdata):
-        result = self._evaluator.evaluate(flowdata.evidence.get)
-        values = self._absent_values if result is ABSENT \
-            else _values(result)
+        # A log entry about the request leaves out what the elements of the
+        # Pipeline leave out of the text of an error.
+        result = self._evaluator._evaluate_request(
+            _reader(flowdata.evidence),
+            log_text=lambda text: flowdata._error_log_text(text, None))
+        values = self._shared_values.get(result) or _values(result)
         flowdata.set_element_data(ElementDataDictionary(self, values))
-        if result.web_bot_auth:
-            # Where the pipeline has no Device Detection this sets nothing.
-            flowdata.set_value(
-                c.DEVICE_ELEMENT_DATA_KEY, c.PROPERTY_IS_CRAWLER,
-                AspectPropertyValue(value=True))
+
+
+def _reader(evidence):
+
+    # Reads the evidence, with the request line taken from the web request
+    # where the evidence does not have all three of its parts. The three come
+    # from one place, so a signature is never checked against parts of two.
+    # No header is read from the web request, because the specification has
+    # each one read from the evidence alone.
+    if all(evidence.get(key) is not None for key in REQUEST_LINE_KEYS):
+        return evidence.get
+    web_request = getattr(
+        evidence, "get_unaccepted", dict)().get(HTTP_REQUEST_KEY)
+    if not isinstance(web_request, Mapping) or any(
+            web_request.get(key) is None for key in REQUEST_LINE_KEYS):
+        return evidence.get
+    request_line = {key: web_request[key] for key in REQUEST_LINE_KEYS}
+    return lambda key: request_line[key] if key in request_line \
+        else evidence.get(key)
 
 
 def _configuration_arguments(settings):

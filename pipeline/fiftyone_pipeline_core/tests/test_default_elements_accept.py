@@ -85,9 +85,13 @@ class DefaultElementsAcceptTests(unittest.TestCase):
         self.assertFalse(sequence.filter_evidence_key("query.other"))
 
         builder = JavascriptBuilderElement({})
-        self.assertTrue(builder.filter_evidence_key("query.anything"))
+        self.assertTrue(
+            builder.filter_evidence_key("query.fod-js-object-name"))
+        self.assertTrue(
+            builder.filter_evidence_key("query.fod-js-enable-cookies"))
         self.assertTrue(builder.filter_evidence_key("header.host"))
         self.assertTrue(builder.filter_evidence_key("header.protocol"))
+        self.assertFalse(builder.filter_evidence_key("query.anything"))
         self.assertFalse(builder.filter_evidence_key("header.x-query"))
         self.assertFalse(builder.filter_evidence_key("cookie.query"))
 

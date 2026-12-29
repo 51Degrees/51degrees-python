@@ -38,6 +38,7 @@ from .classes.constants import Constants
 
 
 unknown_value = AspectPropertyValue(value = Constants.UNKNOWN)
+no_value = AspectPropertyValue(no_value_message = "There is no value.")
 browser_value = AspectPropertyValue(value = Constants.ACCEPTCH_BROWSER_VALUE)
 platform_value = AspectPropertyValue(value = Constants.ACCEPTCH_PLATFORM_VALUE)
 hardware_value = AspectPropertyValue(value = Constants.ACCEPTCH_HARDWARE_VALUE)
@@ -49,6 +50,9 @@ class SetHeaderUACHTests(unittest.TestCase):
     # Test response header value to be set for UACH
     @parameterized.expand([
         ({"device" : { "setheaderbrowseraccept-ch": unknown_value}}, ""),
+        ({"device" : { "setheaderbrowseraccept-ch": no_value}}, ""),
+        # Only Unknown is left out, and this is text like any other.
+        ({"device" : { "setheaderbrowseraccept-ch": AspectPropertyValue(value = "noValue")}}, "noValue"),
         ({"device" : { "setheaderbrowseraccept-ch": browser_value}}, "SEC-CH-UA,SEC-CH-UA-Full-Version"),
         ({"device" : { "setheaderplatformaccept-ch": platform_value, "setheaderhardwareaccept-ch": hardware_value}}, "SEC-CH-UA-Model,SEC-CH-UA-Mobile,SEC-CH-UA-Arch,SEC-CH-UA-Platform,SEC-CH-UA-Platform-Version"),
         ({"device" : { "setheaderhardwareaccept-ch": hardware_value}}, "SEC-CH-UA-Model,SEC-CH-UA-Mobile,SEC-CH-UA-Arch"),

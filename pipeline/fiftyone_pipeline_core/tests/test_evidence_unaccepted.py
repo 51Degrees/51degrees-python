@@ -58,7 +58,7 @@ class UnacceptedEvidenceTests(unittest.TestCase):
 
     def test_the_web_request_is_added_and_set_aside(self):
         """No element reads server.http-request as evidence, even an element
-        that accepts every key, as the JavaScript builder does."""
+        that accepts every key."""
 
         pipeline = PipelineBuilder().add(ExampleFlowElement1()).build()
         app = Flask(__name__)

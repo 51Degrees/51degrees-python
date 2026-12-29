@@ -182,14 +182,37 @@ class ShareUsageProcessTests(unittest.TestCase):
         self.assertTrue(wait_until(lambda: len(sent) == 1))
         self.assertTrue(senders[0].startswith("Set"), senders)
 
+    @unittest.skipUnless(hasattr(os, "fork"), "needs os.fork")
+    def test_a_child_makes_its_own_thread_pool_where_one_was_set(self):
+        usage, pipeline, sent = self.build()
+        pool = share_usage.ThreadPoolExecutor(max_workers=1)
+        self.addCleanup(pool.shutdown)
+        # Its thread is running, and the child does not have it.
+        pool.submit(lambda: None).result(GUARD_SECONDS)
+        usage.thread_pool = pool
+
+        def sends():
+            self.process(pipeline, "agent")
+            return wait_until(lambda: len(sent) == 1) and \
+                usage.thread_pool is not pool
+
+        self.assertTrue(self.in_a_child(sends))
+        self.assertIs(pool, usage.thread_pool)
+
     def test_a_lookup_that_cannot_be_started_is_started_by_the_next_record(
             self):
+        entered = threading.Event()
         release = threading.Event()
         self.addCleanup(release.set)
-        with mock.patch.object(
-                share_usage, "host_address",
-                lambda: release.wait(3 * GUARD_SECONDS)):
+
+        def never_answers():
+            entered.set()
+            release.wait(3 * GUARD_SECONDS)
+
+        with mock.patch.object(share_usage, "host_address", never_answers):
             usage, pipeline, sent = self.build()
+            # The lookup is in the stand-in before the real one is put back.
+            self.assertTrue(entered.wait(GUARD_SECONDS))
         # What a child process does first, here with no fork.
         usage._after_fork()
         start = threading.Thread.start
@@ -219,7 +242,7 @@ class ShareUsageProcessTests(unittest.TestCase):
         held = []
 
         def record(thread):
-            # Only the threads of this element are looked at.
+            # Only the threads of usage sharing are looked at.
             timer = isinstance(thread, threading.Timer) and \
                 thread.function == usage._resume
             if timer or thread.name.startswith("ShareUsage"):

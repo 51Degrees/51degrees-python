@@ -34,7 +34,7 @@ import os
 import threading
 import time
 
-from .log import LOG_GUARD
+from .log import LOG_GUARD, trace_of
 
 LOGGER = logging.getLogger(__name__)
 
@@ -72,7 +72,8 @@ class SystemTimer:
     """
 
     def __init__(self):
-        self._condition = threading.Condition()
+        # Holds the condition once one has been made, under its name.
+        self._made = {}
         self._queue = []
         self._order = itertools.count()
         self._thread = None
@@ -80,9 +81,22 @@ class SystemTimer:
     def _after_fork(self):
         # A child process has none of its parent's threads, and none of the
         # parent's fetches to stop, so it starts again with nothing queued.
-        self._condition = threading.Condition()
+        self._made = {}
         self._queue = []
         self._thread = None
+
+    def _condition(self):
+        # Made at the first use in this process, neither when the timer is
+        # made nor straight after a fork. A server can replace the threading
+        # module's locks after both, as gunicorn does with preload and gevent
+        # workers, and the timer's thread needs a lock of the kind it runs
+        # with. setdefault is one step, so threads that come first at once
+        # are all given the same one, and none waits for another.
+        condition = self._made.get("condition")
+        if condition is None:
+            condition = self._made.setdefault(
+                "condition", threading.Condition())
+        return condition
 
     @staticmethod
     def monotonic():
@@ -121,7 +135,8 @@ class SystemTimer:
         @rtype: TimerHandle
         """
         handle = TimerHandle(callback)
-        with self._condition:
+        condition = self._condition()
+        with condition:
             heapq.heappush(self._queue, (
                 time.monotonic() + seconds, next(self._order), handle))
             if self._thread is None:
@@ -133,21 +148,22 @@ class SystemTimer:
                     daemon=True)
                 thread.start()
                 self._thread = thread
-            self._condition.notify()
+            condition.notify()
         return handle
 
     def _run(self):
+        condition = self._condition()
         while True:
-            with self._condition:
+            with condition:
                 while True:
                     if not self._queue:
-                        self._condition.wait()
+                        condition.wait()
                         continue
                     delay = self._queue[0][0] - time.monotonic()
                     if delay <= 0:
                         handle = heapq.heappop(self._queue)[2]
                         break
-                    self._condition.wait(delay)
+                    condition.wait(delay)
             try:
                 self._run_one(handle)
             except BaseException:  # noqa: B902
@@ -160,9 +176,10 @@ class SystemTimer:
     def _run_one(handle):
         try:
             handle.run()
-        except Exception:  # noqa: B902
+        except Exception as exception:  # noqa: B902
             with LOG_GUARD:
-                LOGGER.exception("A timed callback failed.")
+                LOGGER.error("A timed callback failed.\n%s",
+                             trace_of(exception))
 
 
 SYSTEM_TIMER = SystemTimer()

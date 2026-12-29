@@ -113,10 +113,10 @@ class ManualTimer:
                 self.waiting -= 1
 
 
-def wait_until(condition):
-    """Wait until condition() is true, for no longer than the hold limit,
-    and give its last answer."""
-    for _ in range(int(HOLD_LIMIT_SECONDS / POLL_SECONDS)):
+def wait_until(condition, limit_seconds=HOLD_LIMIT_SECONDS):
+    """Wait until condition() is true, for no longer than the limit, and give
+    its last answer."""
+    for _ in range(int(limit_seconds / POLL_SECONDS)):
         if condition():
             return True
         threading.Event().wait(POLL_SECONDS)

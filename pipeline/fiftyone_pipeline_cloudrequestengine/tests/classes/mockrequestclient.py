@@ -37,6 +37,9 @@ class MockRequestClient(RequestClient):
         # route, so a test can shape the answer it checks against.
         self.license_json_response = kwargs.get(
             "license_json_response", Constants.jsonResponse)
+        # The JSON text of the evidence keys the service lists.
+        self.evidence_keys = kwargs.get(
+            "evidence_keys", Constants.evidenceKeysResponse)
         # Every request made, as (type, url, content) tuples, so a test can
         # check where each credential travelled.
         self.requests = []
@@ -73,7 +76,7 @@ class MockRequestClient(RequestClient):
                 response.text = json.dumps(Constants.accessiblePropertiesResponse)
 
         elif "evidencekeys" in url:
-            response.text = Constants.evidenceKeysResponse
+            response.text = self.evidence_keys
 
         elif "resource_key.json" in url:
             response.text = Constants.jsonResponse

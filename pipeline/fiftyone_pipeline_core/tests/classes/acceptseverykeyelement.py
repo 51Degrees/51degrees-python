@@ -19,21 +19,28 @@
 # in the end user terms of the application under an appropriate heading,
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
- 
-def get_value_type(value):       
-    if type(value) is bool:
-        value_type = "bool"
-    elif type(value) is int:
-        value_type = "int"
-    if type(value) is str:
-        value_type = "string"
-    elif type(value) is float:
-        value_type = "double"
-    elif isinstance(type(value), list) :
-        value_type = "string[]"
-    return value_type
-	
-def is_same_type(value, expected_type):
-    valueType = get_value_type(value)
-    valid = False
-    valid = (valueType == expected_type)
+
+
+from fiftyone_pipeline_core.evidence_keyfilter import EvidenceKeyFilter
+from fiftyone_pipeline_core.flowelement import FlowElement
+
+
+class AcceptsEveryKeyFilter(EvidenceKeyFilter):
+
+    def filter_evidence_key(self, key):
+        return True
+
+
+class AcceptsEveryKeyElement(FlowElement):
+    """Accepts every evidence key and does nothing, so a pipeline holding it
+    keeps all the evidence a test adds."""
+
+    def __init__(self):
+        super(AcceptsEveryKeyElement, self).__init__()
+        self.datakey = "acceptseverykey"
+
+    def get_evidence_key_filter(self):
+        return AcceptsEveryKeyFilter()
+
+    def process_internal(self, flowdata):
+        pass
