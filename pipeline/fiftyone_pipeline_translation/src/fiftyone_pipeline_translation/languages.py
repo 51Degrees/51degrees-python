@@ -25,8 +25,10 @@ import re
 # Regex used to identify language locale codes in evidence, e.g. "fr_FR".
 _LOCALE_REGEX = re.compile(r"[a-z]{2}_[A-Z]{2}")
 
-# A locale or a language in any letter case, e.g. "fr-FR" or "fr".
-_FIXED_REGEX = re.compile(r"([a-z]{2})(?:[_-]([a-z]{2}))?", re.IGNORECASE)
+# A language tag in any letter case, e.g. "fr-FR", "fr" or "zh_Hans_CN", with
+# the country where it is a language and a country alone.
+_FIXED_REGEX = re.compile(
+    r"([a-z]{2})(?:[_-]([a-z]{2})|(?:[_-][a-z0-9]+)*)", re.IGNORECASE)
 
 
 def validate_locale(locale):
@@ -177,7 +179,11 @@ class Languages:
         @return: The locale, or the text given
         """
 
-        match = _FIXED_REGEX.fullmatch(validate_locale(language) or language)
+        # A tag is read whole, and in any other text the first locale is
+        # meant, such as in "fr_FR.UTF-8".
+        if not _FIXED_REGEX.fullmatch(language):
+            language = validate_locale(language) or language
+        match = _FIXED_REGEX.fullmatch(language)
         if not match:
             return language
         name, country = match.groups()

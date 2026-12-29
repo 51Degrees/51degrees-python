@@ -337,6 +337,9 @@ class MissingTranslationBehaviorTests(unittest.TestCase):
                 {}, MissingTranslationBehavior.ORIGINAL))
         for fixed, locale in (("es", "es_ES"), ("en", "en_GB"),
                               ("es_AR", "es_ES"), ("en-us", "en_GB"),
+                              ("es_Latn_AR", "es_ES"),
+                              ("fr_FR.UTF-8", "fr_FR"),
+                              ("es_AR.UTF-8", "es_ES"),
                               ("de_DE", "de_DE"), ("de", "de")):
             with self.subTest(fixed=fixed):
                 self.assertEqual(locale, languages.fixed_locale(fixed))
