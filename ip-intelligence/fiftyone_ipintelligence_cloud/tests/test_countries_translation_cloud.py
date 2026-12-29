@@ -31,6 +31,8 @@ import unittest
 from fiftyone_pipeline_core.aspectproperty_value import (
     AspectPropertyValue)
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+from fiftyone_pipeline_cloudrequestengine.clouddata import CloudData
+from fiftyone_pipeline_cloudrequestengine.cloudengine import CloudEngine
 from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import (
     CloudRequestEngine)
 
@@ -234,6 +236,34 @@ class CountriesTranslationCloudTests(unittest.TestCase):
         with self.assertRaises(Exception) as caught:
             data.get_weighted("notaproperty")
         self.assertEqual(str(missing.exception), str(caught.exception))
+
+    def test_data_of_the_callers_own_class_is_kept(self):
+
+        class OwnData(CloudData):
+            pass
+
+        class OwnEngine(IpIntelligenceCloud):
+            _data_class = CloudData
+
+        class OwnBase(CloudEngine):
+            def process_internal(self, flowdata):
+                super().process_internal(flowdata)
+                flowdata.set_element_data(
+                    OwnData(self, flowdata.get(self.datakey).contents))
+
+        class OwnIpEngine(IpIntelligenceCloud, OwnBase):
+            pass
+
+        for engine, expected in (
+                (IpIntelligenceCloud(), WeightedCloudData),
+                (OwnEngine(), CloudData), (OwnIpEngine(), OwnData)):
+            pipeline = (PipelineBuilder()
+                .add(CloudRequestEngine({
+                    "resource_key": "resource_key",
+                    "http_client": TranslatedRequestClient()}))
+                .add(engine)
+                .build())
+            self.assertIs(expected, type(process(pipeline).get("ip")))
 
     def test_a_weighted_read_after_a_failed_request_raises_as_get_does(self):
 

@@ -50,7 +50,9 @@ class WeightedCloudEngine(CloudEngine):
         super(WeightedCloudEngine, self).process_internal(flowdata)
 
         element_data = flowdata.get(self.datakey)
-        if type(element_data) is not self._data_class:
+        # Only the data the base class made, not a class of the caller's own.
+        if (type(element_data) is CloudData and
+                self._data_class is not CloudData):
             missing_property_service = element_data.missing_property_service
             element_data = self._data_class(self, element_data.contents)
             element_data.missing_property_service = missing_property_service

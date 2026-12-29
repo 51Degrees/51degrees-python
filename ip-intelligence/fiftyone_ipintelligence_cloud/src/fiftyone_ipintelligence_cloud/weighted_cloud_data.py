@@ -39,7 +39,8 @@ class WeightedCloudData(CloudData):
         Get a property as a list of weighted values, whether or not get
         gives it as one. The list is in the form get gives a weighted
         property in. A property with one value has a list of one, with a
-        weighting of 1, as the cloud gives none.
+        weighting of 1, as the cloud gives none. A value another element has
+        set is given, as get gives it.
         @type key: string
         @param key: The key of the property to retrieve, in any letter case
         @rtype: AspectPropertyValue
