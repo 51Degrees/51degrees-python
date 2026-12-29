@@ -54,6 +54,10 @@ class RecordingResults:
     getValueAsBool = read
     getValueAsInteger = read
 
+    def getValuesAsWeightedBoolList(self, target):
+        self.asked.append(target)
+        return Value([])
+
 
 class FakeElement:
     datakey = "ip"
@@ -80,6 +84,11 @@ class SwigDataIndexTests(unittest.TestCase):
         results = RecordingResults()
         SwigData(FakeElement(), results).get("notbuilt")
         self.assertEqual({"NotBuilt"}, set(results.asked))
+
+    def test_a_weighted_read_goes_by_the_build_time_index(self):
+        results = RecordingResults()
+        SwigData(FakeElement(), results).get_weighted("IsProxy")
+        self.assertEqual({1}, set(results.asked))
 
 
 if __name__ == "__main__":

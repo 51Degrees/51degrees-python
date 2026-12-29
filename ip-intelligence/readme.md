@@ -89,6 +89,16 @@ fails when the engine cannot read the format 51Degrees publishes.
 - `fiftyone_ipintelligence_shared` - code shared between the engines.
 - `fiftyone_ipintelligence_examples` - usage examples for both engines.
 
+## Weighted values
+
+A weighted property, such as `mcc`, is given as a list of `value` and
+`weighting`. With the on-premise engine, `get_weighted` gives any other
+property in the same form. A property with one value has a list of one:
+
+```python
+flowdata.ip.get_weighted("registeredname").value()[0]["weighting"]
+```
+
 ## Installation
 
 ### From PyPI

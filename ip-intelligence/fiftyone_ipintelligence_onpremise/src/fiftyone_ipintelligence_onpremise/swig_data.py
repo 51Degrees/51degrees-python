@@ -40,6 +40,14 @@ COORDINATE_QUANTUM = Decimal(1).scaleb(-COORDINATE_DECIMAL_PLACES)
 
 COORDINATE_PROPERTIES = ("latitude", "longitude")
 
+# The type each type of single value is read as for a list of weighted values.
+# Any other is read as weighted strings.
+WEIGHTED_TYPES = {
+    "bool": "weightedbool",
+    "int": "weightedint",
+    "double": "weighteddouble",
+    "single": "weighteddouble"}
+
 
 class OnPremiseMissingPropertyService(MissingPropertyService):
 
@@ -146,6 +154,38 @@ class SwigData(AspectData):
             raise Exception(RESULTS_CLOSED)
 
         return super(SwigData, self).get(key)
+
+    def get_weighted(self, key):
+
+        """!
+        Get a property as a list of weighted values, whether or not get
+        gives it as one. The list is in the form get gives a weighted
+        property in, and a property with one value has a list of one, with
+        the weighting the data file gives it. The ip and ipv6 properties,
+        which are not in the data file, have a weighting of 1.
+        @type key: string
+        @param key: The key of the property to retrieve, in any letter case
+        @rtype: AspectPropertyValue
+        @returns the weighted values, or the reason there are none
+        @raise Exception: where the property is missing, as get does, or the
+        results are closed
+        """
+
+        value = self.get(key)
+        key = key.lower()
+
+        if not value.has_value():
+            return value
+
+        if key in ("ip", "ipv6"):
+            return AspectPropertyValue(
+                value=[{"value": value.value(), "weighting": 1.0}])
+
+        property_type = self.flow_element.properties[key]["type"].lower()
+        if not property_type.startswith("weighted"):
+            property_type = WEIGHTED_TYPES.get(property_type, "weightedstring")
+
+        return self._read(key, property_type)
 
     @staticmethod
     def utf8_string_to_str(utf8_string):
@@ -281,12 +321,6 @@ class SwigData(AspectData):
 
         if this_property:
 
-            results = self.swig_results
-            # Read by the property's index from the engine's build-time
-            # table. A name outside the table is read by name, which gives
-            # the native no value message.
-            target = getattr(self.flow_element, "property_indexes", {}).get(
-                key, this_property["name"])
             property_type = this_property["type"].lower()
 
             # Mcc is weighted even though its metadata type is "string"
@@ -295,65 +329,85 @@ class SwigData(AspectData):
             if property_type == "string" and key == "mcc":
                 property_type = "weightedstring"
 
-            if property_type in ("weightedstring", "weightedwkbr", "weightedwkb"):
-                return self.weighted_list_to_value(
-                    results.getValuesAsWeightedUTF8StringList(target),
-                    convert=self.utf8_string_to_str)
+            return self._read(key, property_type)
 
-            if property_type == "weightedint":
-                return self.weighted_list_to_value(
-                    results.getValuesAsWeightedIntegerList(target))
+    def _read(self, key, property_type):
 
-            # Only the coordinates are rounded.
-            round_coordinate = (
-                self.round_coordinate if key in COORDINATE_PROPERTIES
-                else None)
+        """!
+        Read a property from the native results
+        @type key: string
+        @param key: The key of the property, in lower case
+        @type property_type: string
+        @param property_type: The type to read it as, in lower case
+        @rtype: AspectPropertyValue
+        """
 
-            if property_type in ("weighteddouble", "weightedsingle"):
-                return self.weighted_list_to_value(
-                    results.getValuesAsWeightedDoubleList(target),
-                    convert=round_coordinate)
+        results = self.swig_results
+        # Read by the property's index from the engine's build-time
+        # table. A name outside the table is read by name, which gives
+        # the native no value message.
+        target = getattr(self.flow_element, "property_indexes", {}).get(
+            key, self.flow_element.properties[key]["name"])
 
-            if property_type == "weightedbool":
-                return self.weighted_list_to_value(
-                    results.getValuesAsWeightedBoolList(target))
+        if property_type in ("weightedstring", "weightedwkbr", "weightedwkb"):
+            return self.weighted_list_to_value(
+                results.getValuesAsWeightedUTF8StringList(target),
+                convert=self.utf8_string_to_str)
 
-            if property_type in ("wkb", "wkbr"):
-                # WKB geometry properties (e.g. Areas) are exposed as their
-                # WKT string form. getValueAsString returns the WKT directly,
-                # matching the .NET binding. The weighted-WKT list getter
-                # (getValuesAsWeightedWKTStringList) is not used as it is not
-                # safely exposed through the Python SWIG wrapper.
-                return self.single_value(results.getValueAsString(target))
+        if property_type == "weightedint":
+            return self.weighted_list_to_value(
+                results.getValuesAsWeightedIntegerList(target))
 
-            if property_type == "ipaddress":
-                # IP address properties (e.g. IpRangeStart / IpRangeEnd) are
-                # read as their string form. This matches the .NET binding,
-                # which reads IP properties via getValueAsString rather than
-                # the lower-level getValueAsIpAddress accessor.
-                return self.single_value(results.getValueAsString(target))
+        # Only the coordinates are rounded.
+        round_coordinate = (
+            self.round_coordinate if key in COORDINATE_PROPERTIES
+            else None)
 
-            if property_type in ("string", "javascript"):
-                return self.single_value(
-                    results.getValueAsUTF8String(target),
-                    convert=self.utf8_string_to_str)
+        if property_type in ("weighteddouble", "weightedsingle"):
+            return self.weighted_list_to_value(
+                results.getValuesAsWeightedDoubleList(target),
+                convert=round_coordinate)
 
-            if property_type == "int":
-                return self.single_value(results.getValueAsInteger(target))
+        if property_type == "weightedbool":
+            return self.weighted_list_to_value(
+                results.getValuesAsWeightedBoolList(target))
 
-            if property_type in ("double", "single"):
-                return self.single_value(
-                    results.getValueAsDouble(target), convert=round_coordinate)
-
-            if property_type == "bool":
-                return self.single_value(results.getValueAsBool(target))
-
-            if property_type == "string[]":
-                value = results.getValues(target)
-                if value.hasValue():
-                    return AspectPropertyValue(value=list(value.getValue()))
-                return AspectPropertyValue(no_value_message=value.getNoValueMessage())
-
-            # Unknown type, fall back to string
-
+        if property_type in ("wkb", "wkbr"):
+            # WKB geometry properties (e.g. Areas) are exposed as their
+            # WKT string form. getValueAsString returns the WKT directly,
+            # matching the .NET binding. The weighted-WKT list getter
+            # (getValuesAsWeightedWKTStringList) is not used as it is not
+            # safely exposed through the Python SWIG wrapper.
             return self.single_value(results.getValueAsString(target))
+
+        if property_type == "ipaddress":
+            # IP address properties (e.g. IpRangeStart / IpRangeEnd) are
+            # read as their string form. This matches the .NET binding,
+            # which reads IP properties via getValueAsString rather than
+            # the lower-level getValueAsIpAddress accessor.
+            return self.single_value(results.getValueAsString(target))
+
+        if property_type in ("string", "javascript"):
+            return self.single_value(
+                results.getValueAsUTF8String(target),
+                convert=self.utf8_string_to_str)
+
+        if property_type == "int":
+            return self.single_value(results.getValueAsInteger(target))
+
+        if property_type in ("double", "single"):
+            return self.single_value(
+                results.getValueAsDouble(target), convert=round_coordinate)
+
+        if property_type == "bool":
+            return self.single_value(results.getValueAsBool(target))
+
+        if property_type == "string[]":
+            value = results.getValues(target)
+            if value.hasValue():
+                return AspectPropertyValue(value=list(value.getValue()))
+            return AspectPropertyValue(no_value_message=value.getNoValueMessage())
+
+        # Unknown type, fall back to string
+
+        return self.single_value(results.getValueAsString(target))
