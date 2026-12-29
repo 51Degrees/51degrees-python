@@ -37,7 +37,7 @@ from datetime import datetime, timedelta, timezone
 from . import constants as c
 from .directory import (
     DirectoryCache, DirectoryFetcher, UrllibHttpClient, WaitBudget,
-    WARNINGS_RESET_MINUTES, _after_fork, _loggable)
+    WARNINGS_RESET_MINUTES, _after_fork, _log_text, _loggable)
 from .keys import MAX_UNIX_SECONDS, MIN_UNIX_SECONDS
 from .log import LOG_GUARD
 from .messages import Messages
@@ -299,9 +299,9 @@ class AgentSignatureEvaluator:
             configuration.fetch_timeout_seconds,
             configuration.concurrency,
             timer)
-        # Each key id a shared secret was warned of for, as the warning
-        # writes it, and when the first of them was, in the timer's monotonic
-        # seconds, which setting the system clock does not move.
+        # Each key id a shared secret was warned of for, escaped and cut as
+        # for a warning, and when the first of them was, in the timer's
+        # monotonic seconds, which setting the system clock does not move.
         self._warned_key_ids = set()
         self._warned_since = 0
         self._warned_lock = threading.Lock()
@@ -327,6 +327,11 @@ class AgentSignatureEvaluator:
         it waits for no key directory
         @rtype: AgentSignatureResult
         """
+        return self._evaluate_request(evidence, stop_event)
+
+    def _evaluate_request(self, evidence, stop_event=None, log_text=None):
+        # log_text gives a text of the request as a log entry writes it, or
+        # is None where there is no FlowData to work it out with.
         get = _getter(evidence)
         source = self._find_source(get)
         signature = _value(get, source, c.EVIDENCE_SIGNATURE_NAME)
@@ -335,7 +340,7 @@ class AgentSignatureEvaluator:
         if signature is None and signature_input is None:
             return ABSENT
         return self._evaluate(
-            get, source, signature, signature_input, stop_event)
+            get, source, signature, signature_input, stop_event, log_text)
 
     def _find_source(self, get):
         # A visitor could otherwise put a signature, a host and a path in
@@ -350,7 +355,7 @@ class AgentSignatureEvaluator:
         return c.EVIDENCE_HEADER_PREFIX
 
     def _evaluate(self, get, source, signature_header, input_header,
-                  stop_event):
+                  stop_event, log_text):
         outcome = AgentSignatureResult(
             missing_message=Messages.NO_VALUE_DETAIL_NOT_SENT)
         signature_input = parse_dictionary(input_header)
@@ -361,15 +366,16 @@ class AgentSignatureEvaluator:
                 Messages.NO_VALUE_DETAIL_MALFORMED)
         web_bot_auth = carries_web_bot_auth(signature_input, signature)
         result = self._evaluate_signatures(
-            get, source, signature_input, signature, outcome, stop_event)
+            get, source, signature_input, signature, outcome, stop_event,
+            log_text)
         result.web_bot_auth = web_bot_auth
         return result
 
-    def _report_shared_secret(self, algorithm, key_id):
+    def _report_shared_secret(self, algorithm, key_id, log_text=None):
         # The protocol forbids shared secrets, so a signature made with one
-        # points at a misconfigured agent.
-        logged = _loggable(key_id)
-        log = self._logger.warning if self._is_warned_of(logged) \
+        # points at a misconfigured agent. The key id counts as it came, so
+        # what the entry leaves out changes no entry's level.
+        log = self._logger.warning if self._is_warned_of(_loggable(key_id)) \
             else self._logger.debug
         with LOG_GUARD:
             log(
@@ -377,7 +383,7 @@ class AgentSignatureEvaluator:
                 "using key id '%s'. The Web Bot Auth protocol forbids shared "
                 "secrets, so the signature was not verified. This points at a "
                 "misconfigured agent and is worth an operator's attention.",
-                algorithm, logged)
+                algorithm, _loggable(_log_text(log_text, key_id)))
 
     def _is_warned_of(self, key_id):
         # Whether this request is the one its key id is warned of for.
@@ -394,7 +400,7 @@ class AgentSignatureEvaluator:
             return True
 
     def _evaluate_signatures(self, get, source, signature_input, signature,
-                             outcome, stop_event):
+                             outcome, stop_event, log_text):
         candidates = build_candidates(signature_input, signature)
         if candidates is None:
             return outcome._fail(
@@ -433,7 +439,8 @@ class AgentSignatureEvaluator:
                 missing_message=Messages.NO_VALUE_DETAIL_NOT_SENT)
             attempt.agent = outcome.agent
             result = self._evaluate_candidate(
-                get, source, candidate, agents, attempt, stop_event, budget)
+                get, source, candidate, agents, attempt, stop_event, budget,
+                log_text)
             if result.status == c.STATUS_VERIFIED:
                 return result
             if first_tagged is None:
@@ -445,7 +452,7 @@ class AgentSignatureEvaluator:
             Messages.NO_VALUE_DETAIL_WRONG_TAG)
 
     def _evaluate_candidate(self, get, source, candidate, agents, outcome,
-                            stop_event, budget=None):
+                            stop_event, budget=None, log_text=None):
         outcome.key_id = candidate.key_id
         outcome.nonce = candidate.nonce
         outcome.algorithm = candidate.algorithm
@@ -510,14 +517,17 @@ class AgentSignatureEvaluator:
                 Messages.NO_VALUE_DETAIL_NOT_SENT)
         timer = self._configuration.timer
         started = timer.monotonic()
-        pending, entry = self._cache.lookup(agent, stop_event, budget)
+        pending, entry = self._cache.lookup(
+            agent, stop_event, budget, log_text)
         if pending:
+            waited = (timer.monotonic() - started) * 1000
             with LOG_GUARD:
                 self._logger.debug(
                     "The key directory at '%s' had not been fetched after "
                     "this request waited %.0fms for it, so this request "
-                    "reports the Timeout status.", _loggable(agent.key_url),
-                    (timer.monotonic() - started) * 1000)
+                    "reports the Timeout status.",
+                    _loggable(_log_text(log_text, agent.key_url)),
+                    waited)
             return outcome._fail(
                 c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING,
                 Messages.NO_VALUE_DETAIL_NOT_SENT)
@@ -547,7 +557,8 @@ class AgentSignatureEvaluator:
         if not supported:
             # Logged for each signature checked, whichever is reported.
             if algorithm == c.ALGORITHM_HMAC_SHA256:
-                self._report_shared_secret(algorithm, candidate.key_id)
+                self._report_shared_secret(
+                    algorithm, candidate.key_id, log_text)
             return outcome._fail(
                 c.STATUS_UNVERIFIED, c.REASON_UNSUPPORTED_ALGORITHM,
                 Messages.NO_VALUE_DETAIL_NOT_SENT)

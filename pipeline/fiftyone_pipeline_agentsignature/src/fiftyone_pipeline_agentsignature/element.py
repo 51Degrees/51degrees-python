@@ -187,7 +187,11 @@ class AgentSignatureElement(FlowElement):
                 pipeline.log("warning", Messages.IS_CRAWLER_POSITION)
 
     def process_internal(self, flowdata):
-        result = self._evaluator.evaluate(_reader(flowdata.evidence))
+        # A log entry about the request leaves out what the elements of the
+        # Pipeline leave out of the text of an error.
+        result = self._evaluator._evaluate_request(
+            _reader(flowdata.evidence),
+            log_text=lambda text: flowdata._error_log_text(text, None))
         values = self._absent_values if result is ABSENT \
             else _values(result)
         flowdata.set_element_data(ElementDataDictionary(self, values))

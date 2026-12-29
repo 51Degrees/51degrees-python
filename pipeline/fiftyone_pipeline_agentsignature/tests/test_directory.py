@@ -835,7 +835,7 @@ def test_a_fetch_thread_carries_on_whatever_its_job_and_the_log_raise(
     def raising(*args, **kwargs):
         raise log_raises("the logger failed")
 
-    monkeypatch.setattr(directory.LOGGER, "exception", raising)
+    monkeypatch.setattr(directory.LOGGER, "error", raising)
     runner = directory._FetchRunner(1, 1)
     held = threading.Event()
     done = threading.Event()

@@ -633,6 +633,31 @@ class FlowData:
         self._write_head(head)
 
 
+    def _error_log_text(self, text, error):
+
+        """!
+        The text of an error as it is kept and logged. Each element of the
+        Pipeline can change it, whichever element the error is of.
+
+        @type text: string
+        @param text: the traceback, the text set_error was given, or part of
+        another log entry about the request
+        @type error: Exception
+        @param error: the error, or None for another log entry
+        @rtype: string
+        @return: the text to keep and log
+        """
+
+        for flow_element in self.pipeline.flow_elements:
+            try:
+                changed = flow_element.error_log_text(text, self, error)
+            except Exception:
+                # The text stays as it was before this element.
+                continue
+            if isinstance(changed, str):
+                text = changed
+        return text
+
     def set_error(self, flow_error):
     
         """!
@@ -647,13 +672,25 @@ class FlowData:
         if self.processed:
             raise Exception(Messages.FLOW_DATA_FINISHED.format("an error"))
 
+        given = getattr(flow_error, "exception_traceback", None)
+        if not isinstance(given, str):
+            given = ""
+        text = self._error_log_text(
+            given, getattr(flow_error, "exception_instance", None))
+        if text != given:
+            try:
+                flow_error.exception_traceback = text
+            except Exception:
+                # An error of the caller's own that can't be written to is
+                # kept as it is. The log entry has the changed text.
+                pass
         self.errors[flow_error.flow_element] = flow_error
 
         log_message = "Error occurred during processing"
 
         if flow_error.flow_element:
             
-            log_message = log_message + " of " + flow_error.flow_element + ". \n" + flow_error.exception_traceback
+            log_message = log_message + " of " + flow_error.flow_element + ". \n" + text
 
         self.pipeline.log("error", log_message)
 
