@@ -449,12 +449,11 @@ def test_a_fetch_that_finds_the_queue_full_reads_directory_unavailable(
             (c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING),
             (c.STATUS_TIMEOUT, c.REASON_DIRECTORY_PENDING),
             (c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)]
-        # The one that found no place was not tried, so it is no warning. The
-        # request asks for it twice, as the failure is not remembered.
+        # The one that found no place was not tried, so it is no warning.
         assert [(record.levelname, origins[2] in record.getMessage())
                 for record in caplog.records
                 if "could not be read because" in record.getMessage()] == [
-                    ("DEBUG", True)] * 2
+                    ("DEBUG", True)]
     finally:
         for route in routes:
             route.release()

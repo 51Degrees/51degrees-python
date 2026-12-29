@@ -214,11 +214,10 @@ def test_a_fetch_with_no_place_leaves_a_value_out_of_the_address(
     monkeypatch.setattr(site.element._evaluator._cache._runner, "submit",
                         lambda job: False)
     assert site.ask(address_of(value)) == c.REASON_DIRECTORY_UNAVAILABLE
-    # The first fetch, and the one asked for again as none was remembered.
-    entries = site.entries()
-    assert [level for level, _ in entries] == ["DEBUG"] * 2
-    assert all(shown_address(text) == address_of(HIDDEN) and
-               directory.QUEUE_FULL in text for _, text in entries)
+    (level, text), = site.entries()
+    assert level == "DEBUG"
+    assert shown_address(text) == address_of(HIDDEN)
+    assert directory.QUEUE_FULL in text
 
 
 @each_place

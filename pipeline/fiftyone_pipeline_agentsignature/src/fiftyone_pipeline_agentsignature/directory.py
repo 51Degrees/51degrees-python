@@ -1679,18 +1679,25 @@ class _Slot:
         self._current = None
         self._last_success = None
 
-    def _current_future(self, start, log_text=None):
+    def _current_future(self):
+        with self._lock:
+            return self._current
+
+    def _current_or_start(self, log_text):
+        # The current fetch, and whether this call started it.
         refused = None
+        started = False
         # Worked out with the lock free, as an element can wait.
         logged_url = self._logged_url(log_text) \
-            if start and self._current is None else None
+            if self._current is None else None
         with self._lock:
-            if self._current is None and start:
+            if self._current is None:
+                started = True
                 self._current, refused = self._cache._start(
                     self._url, self._type, self, logged_url)
             current = self._current
         self._report_refused(refused, logged_url)
-        return current
+        return current, started
 
     def _logged_url(self, log_text):
         # The address as a log entry gives it, or None to give it as it is.
@@ -1705,13 +1712,14 @@ class _Slot:
 
     def resolve(self, stop_event, budget=None, log_text=None):
         cache = self._cache
-        if self._current_future(False) is None and \
+        if self._current_future() is None and \
                 stop_event is not None and stop_event.is_set():
             # The request has been abandoned, so a fetch started for it
             # would be work nobody waits for.
             return None
-        future = self._current_future(True, log_text)
-        if not future.done():
+        future, started = self._current_or_start(log_text)
+        if started or not future.done():
+            # The request that starts a fetch answers from it, whatever its age.
             return self._wait(future, stop_event, budget)
         entry = future.result()
         self._remember(entry)
@@ -1731,7 +1739,7 @@ class _Slot:
         if self._still_usable(known):
             return known
         return self._wait(
-            self._current_future(True, log_text), stop_event, budget)
+            self._current_or_start(log_text)[0], stop_event, budget)
 
     def _wait(self, future, stop_event, budget=None):
         # A set of keys already held answers at once, so a request that
