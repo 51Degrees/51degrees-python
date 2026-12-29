@@ -26,6 +26,22 @@ from cachetools import LRUCache
 import threading
 import time
 
+class _TimeShared(float):
+    """!
+    When evidence was shared, as time.time gives it, with the time on the
+    clock that the interval is measured with.
+    """
+
+    def __new__(cls):
+        value = super().__new__(cls, time.time())
+        value.elapsed = time.monotonic()
+        return value
+
+    def __reduce__(self):
+        # A copy is a plain float, as another process has a clock of its own.
+        return float, (float(self),)
+
+
 class ShareUsageTracker(Tracker):
     """!
     The ShareUsageTracker is used by the ShareUsageElement to determine
@@ -80,7 +96,12 @@ class ShareUsageTracker(Tracker):
 
         """
 
-        difference = time.time() - value
+        # Setting the time of the system doesn't change the interval. A value
+        # that something else gives has only the time of the system.
+        if isinstance(value, _TimeShared):
+            difference = time.monotonic() - value.elapsed
+        else:
+            difference = time.time() - value
 
         if difference >= self.interval:
             self.set_cache_value(key, value)
@@ -114,4 +135,4 @@ class ShareUsageTracker(Tracker):
         """
         
         with self._lock:
-            self.cache.__setitem__(cachekey, time.time())
+            self.cache.__setitem__(cachekey, _TimeShared())
