@@ -93,6 +93,7 @@ def _read_sequence(value):
 # added to the usage data being sent.
 SHARE_USAGE_MAX_EVIDENCE_LENGTH = 10000
 
+# Kept because it is a public name. A message no longer carries it.
 SHARE_USAGE_VERSION = '1.1'
 
 # The default number of seconds to wait for the server connection before failing the request when sending usage data
@@ -144,8 +145,7 @@ def devices_message(entries):
     The text of one message, being the queued Device entries inside the
     Devices element.
     """
-    return (f'<Devices version="{SHARE_USAGE_VERSION}">'
-            f'{"".join(entries)}</Devices>')
+    return f'<Devices>{"".join(entries)}</Devices>'
 
 
 class ShareUsage(Engine):
