@@ -470,6 +470,51 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
                 self.assertEqual(["first", "second", "first"], answers)
                 self.assertEqual(2, client.data_requests)
 
+    def test_a_value_is_part_of_the_cache_key_by_its_name(self):
+        """Which values are part of the cache key, as the number of requests
+        that three requests with two values send."""
+
+        keys = json.dumps(["query.User-Agent", "query.kept",
+                           "query.dotted.name", "query.resource",
+                           "server.request-path"])
+        for key, count in (
+                ("query.kept", 2), ("header.kept", 2), ("Header.KEPT", 2),
+                ("server.kept", 2), ("kept", 2), ("own.kept", 2),
+                ("header.dotted.name", 2),
+                ("header.51D_x", 2), ("server.51d_x", 2),
+                ("header.other", 1), ("cookie.kept", 1),
+                ("header.resource", 1), ("header.license", 1),
+                ("header.x51D_x", 1), ("query.request-path", 1)):
+            with self.subTest(key=key):
+                client = CountingClient('{"device": {"ismobile": true}}')
+                client.evidence_keys = keys
+                _, pipeline = self.pipeline_for(
+                    client, BasicDictionaryCache())
+                for value in ("first", "second", "first"):
+                    self.answer_for(pipeline, ((key, value),))
+                self.assertEqual(count, client.data_requests)
+
+    def test_a_value_json_cannot_write_is_answered_each_time(self):
+        """A request with a value JSON has no form for is answered by the
+        cloud service each time, and one with a number or a list is
+        answered from the cache."""
+
+        loop = []
+        loop.append(loop)
+        for key, value, count in (
+                ("header.kept", b"bytes", 3), ("header.kept", object(), 3),
+                ("header.kept", loop, 3), ("query.kept", b"bytes", 3),
+                ("header.kept", 1, 2), ("header.kept", ["a", "b"], 2)):
+            with self.subTest(key=key, value=type(value)):
+                client = CountingClient('{"device": {"ismobile": true}}')
+                client.evidence_keys = json.dumps(
+                    ["query.User-Agent", "query.kept"])
+                _, pipeline = self.pipeline_for(
+                    client, BasicDictionaryCache())
+                for evidence in (((key, value),), ((key, value),), (), ()):
+                    self.answer_for(pipeline, evidence)
+                self.assertEqual(count, client.data_requests)
+
     def test_the_engine_accepts_every_51d_query_and_cookie_value(self):
         """The engine accepts a query or cookie value whose name starts
         51D_, in any letter case, the bare name 51D_ included, beside the
