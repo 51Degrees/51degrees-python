@@ -266,23 +266,17 @@ name. It lists the platform names it lets through, so a new one is added
 there, and the names only CI uses, which have no prefix because no customer
 sets them.
 
-Two names are CI only. `CLOUD_STAGING_ENDPOINT`, an organization variable,
-is the staging cloud's API base, ending `/api/v4/`, and
-`RESOURCE_KEY_BESPOKE_STAGING`, an organization secret, is a Bespoke key the
-staging cloud knows. Only
-[`.github/workflows/cloud-human-confidence.yml`](.github/workflows/cloud-human-confidence.yml)
-sets them, for the Human Confidence tests marked `staging`, which check what
-the production cloud does not serve yet. common-ci passes on only
-`_51DEGREES_` names and its own list of CI secrets, so in the shared
-integration tests those tests skip. A staging test never falls back to
-`_51DEGREES_CLOUD_ENDPOINT` or a default address.
+`CLOUD_STAGING_ENDPOINT`, an organization variable, is CI only. It is the
+staging cloud's API base, ending `/api/v4/`. Only
+[`.github/workflows/cloud-51did.yml`](.github/workflows/cloud-51did.yml)
+reads it, and gives it to the 51Did tests as `_51DEGREES_CLOUD_ENDPOINT`.
 
 `_51DEGREES_RESOURCE_KEY` is the name a person running a cloud example sets.
 The tests that call the cloud service read `_51DEGREES_RESOURCE_KEY_BESPOKE`,
 and a test of an example gives the example that key under
-`_51DEGREES_RESOURCE_KEY`. The Basic Human Confidence test, which calls the
-staging cloud, and the 51Did tier test read `_51DEGREES_RESOURCE_KEY_BASIC`,
-an organization secret, and skip naming it when it is not set. Cloud tests
+`_51DEGREES_RESOURCE_KEY`. The Basic Human Confidence test and the 51Did
+tier test read `_51DEGREES_RESOURCE_KEY_BASIC`, an organization secret, and
+skip naming it when it is not set. Cloud tests
 and examples call the service `_51DEGREES_CLOUD_ENDPOINT` names, or the
 public one when it is not set.
 
