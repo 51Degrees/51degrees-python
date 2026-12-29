@@ -47,6 +47,8 @@ import sys
 import sysconfig
 import unittest
 
+import pytest
+
 DATA_FILE = os.path.join(
     os.path.dirname(__file__), "..", "..", "..", "cxx", "data",
     "device-detection", "51Degrees-LiteV4.1.hash")
@@ -63,16 +65,13 @@ ROUNDS = 5
 
 # The most times the threads may stop to wait in 1,000 lookups. On Python
 # 3.14t it was at most 1.4, in 160 runs on 4 processors, alone and shared with
-# up to 32 busy processes. With one lock held for half of the lookups it was at
-# least 370 alone, 250 beside 8 busy processes, and 12 beside 32. On 3.13t it
-# was 964 to 3,345 with no such lock, as threads wait for the interpreter's own
-# locks there, so it shows nothing about the lookups.
+# up to 32 busy processes. On 3.13t threads wait for the interpreter's own
+# locks, so it shows nothing about the lookups there.
 MAXIMUM_WAITS = 4
 
 # The most CPU time a lookup may take on a thread, as a multiple of the CPU
 # time it takes in a process. In the same runs it was at most 1.3 on 3.14t, and
-# at most 1.47 in 160 runs on 3.13t. With threads that spin while they wait for
-# half of the lookups it was at least 2.09.
+# at most 1.47 in 160 runs on 3.13t.
 MAXIMUM_CPU_TIME = 1.9
 
 FREE_THREADED = sysconfig.get_config_var("Py_GIL_DISABLED") == 1
@@ -249,6 +248,22 @@ def cpu_quota():
         return None if quota == "max" else int(quota) / int(period)
     except (OSError, ValueError):
         return None
+
+
+@pytest.fixture(scope="module", autouse=True)
+def print_measured(request):
+    """Prints both measured values on every run, whether or not it passes."""
+    yield
+    measured = getattr(ThreadsScaleTests, "measured", None)
+    reporter = request.config.pluginmanager.get_plugin("terminalreporter")
+    capture = request.config.pluginmanager.get_plugin("capturemanager")
+    if measured is None or reporter is None or capture is None:
+        return
+    with capture.global_and_fixture_disabled():
+        reporter.write_line(
+            "\n%.2f waits in 1,000 lookups on %d threads, and %.2f times the "
+            "CPU time of a lookup in a process" % (
+                measured["waits"], THREADS, measured["cpu_time"]))
 
 
 @unittest.skipUnless(FREE_THREADED, "Python is not a free-threaded build")
