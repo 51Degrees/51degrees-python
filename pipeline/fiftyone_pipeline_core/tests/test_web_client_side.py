@@ -275,6 +275,60 @@ class ClientSideCacheTests(unittest.TestCase):
         self.assertEqual(first.headers["ETag"], again.headers["ETag"])
         self.assertNotEqual(first.headers["ETag"], other.headers["ETag"])
 
+    def test_the_etag_covers_the_request_line_an_element_accepts(self):
+        """The method, path and query of the request line are in the ETag
+        when an element accepts them, and are not when none does."""
+
+        def requests_of(keys):
+            pipeline = PipelineBuilder({
+                "add_javascript_builder": False,
+                "use_setheader_properties": False,
+            }).add(Listed(keys)).build()
+            app = Flask(__name__)
+
+            @app.route("/<path:path>")
+            def answer(path):
+                return web._client_side_response(
+                    pipeline, request, lambda _: "answer", "text/plain", 60)
+
+            return app.test_client()
+
+        targets = (("GET", "/a"), ("HEAD", "/a"), ("GET", "/b"),
+                   ("GET", "/a?x=1"), ("GET", "/a?x=2"))
+        client = requests_of([
+            "server.request-method", "server.request-path",
+            "server.request-query"])
+        etags = {}
+        for method, target in targets:
+            etags[method, target] = client.open(
+                target, method=method).headers["ETag"]
+        self.assertEqual(len(targets), len(set(etags.values())))
+        for method, target in targets:
+            for made_for, etag in etags.items():
+                with self.subTest(
+                        method=method, target=target, made_for=made_for):
+                    response = client.open(
+                        target, method=method,
+                        headers={"If-None-Match": etag})
+                    self.assertEqual(
+                        304 if made_for == (method, target) else 200,
+                        response.status_code)
+
+        # With a server that does not give the request target the method and
+        # the query are still in the ETag, and the path is not.
+        without = {
+            (method, target): client.open(
+                target, method=method, environ_overrides={
+                    "RAW_URI": "", "REQUEST_URI": ""}).headers["ETag"]
+            for method, target in targets}
+        self.assertEqual(without["GET", "/a"], without["GET", "/b"])
+        self.assertEqual(len(targets) - 1, len(set(without.values())))
+
+        client = requests_of(["header.user-agent"])
+        self.assertEqual(1, len({
+            client.open(target, method=method).headers["ETag"]
+            for method, target in targets}))
+
     def test_the_etag_is_the_same_in_every_process(self):
         """Python seeds the hash of a string afresh in each process, so the
         two processes are given different seeds."""

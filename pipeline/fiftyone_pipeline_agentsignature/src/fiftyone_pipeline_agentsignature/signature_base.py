@@ -118,7 +118,7 @@ def build_signature_base(components, signature_params, resolve):
 def build_authority(host, scheme):
     """!
     The '@authority' value of RFC 9421 section 2.2.3, being the host in lower
-    case without the default port of the scheme.
+    case without the default port of the scheme or an empty port.
 
     @rtype: str
     @return: The authority, or None when there is no host, it is only
@@ -134,6 +134,8 @@ def build_authority(host, scheme):
     # closing bracket, so the port separator is looked for after it.
     bracket = authority.rfind("]")
     separator = authority.find(":", bracket if bracket >= 0 else 0)
-    if separator >= 0 and authority[separator:] == default_port:
+    # RFC 3986 section 6.2.3 and RFC 9110 section 4.2.3 give an address with
+    # an empty port the same normal form as one with no port.
+    if separator >= 0 and authority[separator:] in (":", default_port):
         authority = authority[:separator]
     return authority
