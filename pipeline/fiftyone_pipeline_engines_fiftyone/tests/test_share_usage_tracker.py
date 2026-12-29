@@ -20,6 +20,9 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
+import copy
+import pickle
+import time
 import unittest
 from unittest import mock
 
@@ -27,7 +30,7 @@ from fiftyone_pipeline_engines_fiftyone.share_usage_tracker import \
     ShareUsageTracker
 
 # The tracker reads the time through this name.
-TIME = "fiftyone_pipeline_engines_fiftyone.share_usage_tracker.time.time"
+TIME = "fiftyone_pipeline_engines_fiftyone.share_usage_tracker.time.monotonic"
 
 INTERVAL_SECONDS = 60
 START = 1000000.0
@@ -77,6 +80,35 @@ class ShareUsageTrackerTests(unittest.TestCase):
         self.assertFalse(self.share_at(tracker, "a", 30))
 
         self.assertTrue(self.track_at(tracker, "a", INTERVAL_SECONDS))
+
+    def test_setting_the_time_of_the_system_changes_nothing(self):
+        system = "fiftyone_pipeline_engines_fiftyone.share_usage_tracker" \
+            ".time.time"
+        for change in (-10 * INTERVAL_SECONDS, 10 * INTERVAL_SECONDS):
+            tracker = ShareUsageTracker(interval=INTERVAL_SECONDS)
+            with mock.patch(system, return_value=START):
+                self.assertTrue(self.share_at(tracker, "a", 0))
+                self.assertEqual(START, tracker.get_cache_value("a"))
+            with mock.patch(system, return_value=START + change):
+                self.assertFalse(
+                    self.track_at(tracker, "a", INTERVAL_SECONDS - 1))
+                self.assertTrue(self.track_at(tracker, "a", INTERVAL_SECONDS))
+
+    def test_a_time_from_a_subclass_is_the_time_of_the_system(self):
+        tracker = ShareUsageTracker(interval=INTERVAL_SECONDS)
+
+        self.assertFalse(tracker.match("a", time.time()))
+        self.assertTrue(tracker.match("a", time.time() - INTERVAL_SECONDS))
+
+    def test_a_copy_of_the_time_shared_is_a_plain_float(self):
+        tracker = ShareUsageTracker(interval=INTERVAL_SECONDS)
+        self.assertTrue(self.share_at(tracker, "a", 0))
+        value = tracker.get_cache_value("a")
+
+        for copied in (copy.copy(value), copy.deepcopy(value),
+                       pickle.loads(pickle.dumps(value))):
+            self.assertIs(float, type(copied))
+            self.assertEqual(value, copied)
 
 
 if __name__ == '__main__':
