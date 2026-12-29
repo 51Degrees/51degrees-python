@@ -118,6 +118,7 @@ PROPERTY_IS_CRAWLER = "IsCrawler"
 DIRECTORY_PATH = "/.well-known/http-message-signatures-directory"
 DIRECTORY_MEDIA_TYPE = "application/http-message-signatures-directory+json"
 JSON_MEDIA_TYPE = "application/json"
+TEXT_MEDIA_TYPE = "text/plain"
 
 # The 'Signature-Agent' member types. 'directory' is the default.
 AGENT_TYPE_DIRECTORY = "directory"
@@ -162,6 +163,13 @@ DEFAULT_TRUST_FORWARDED_EVIDENCE = False
 # The most bytes read from a key directory or an agent card, whose address
 # the sender of the request chooses.
 DEFAULT_MAX_RESPONSE_BYTES = 256 * 1024
+# How long a registry and each card it lists are kept for, from the end of
+# their own fetch.
+REGISTRY_LIFETIME_SECONDS = 60 * 60
+# How long after its time limit the HTTP client has to end the fetch of a
+# registry or an agent card. Where it is still running then, the read of that
+# registry ends.
+FETCH_END_SECONDS = 1
 # The longest period any period setting may be given.
 MAXIMUM_PERIOD_SECONDS = 365 * 24 * 60 * 60
 

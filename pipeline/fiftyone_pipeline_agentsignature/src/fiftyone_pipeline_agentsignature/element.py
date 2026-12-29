@@ -204,6 +204,14 @@ class AgentSignatureElement(FlowElement):
             with LOG_GUARD:
                 pipeline.log("warning", Messages.IS_CRAWLER_POSITION)
 
+    def close(self):
+        """!
+        End the reading of the agent card registries. The pipeline calls
+        this when it is closed.
+        """
+        self._evaluator.close()
+        super(AgentSignatureElement, self).close()
+
     def process_internal(self, flowdata):
         # A log entry about the request leaves out what the elements of the
         # Pipeline leave out of the text of an error.

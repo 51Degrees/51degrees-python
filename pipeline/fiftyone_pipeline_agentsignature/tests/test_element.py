@@ -299,8 +299,8 @@ def test_settings_are_matched_without_regard_to_case_or_underscores():
 
 
 def test_an_unknown_setting_is_refused():
-    with pytest.raises(ValueError, match="'registry'"):
-        AgentSignatureElement(registry="https://example.com")
+    with pytest.raises(ValueError, match="'directory'"):
+        AgentSignatureElement(directory="https://example.com")
 
 
 def test_a_period_out_of_range_is_refused_when_the_element_is_built():

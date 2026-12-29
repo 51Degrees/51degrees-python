@@ -55,6 +55,7 @@ from .constants import (
     DIRECTORY_MEDIA_TYPE,
     JSON_MEDIA_TYPE,
     TAG_DIRECTORY,
+    TEXT_MEDIA_TYPE,
 )
 from .keys import AgentCard, KeyDirectory
 from .log import LOG_GUARD, trace_of, type_of
@@ -986,6 +987,29 @@ class DirectoryFetcher:
         finally:
             response.close()
 
+    def fetch_registry(self, url, deadline, attempt):
+        """!
+        Fetch a registry of agent cards and read the addresses it lists.
+
+        @rtype: tuple
+        @return: The addresses and None, or None and why the registry could
+        not be read
+        """
+        response = self._send(
+            url, None, TEXT_MEDIA_TYPE, deadline, attempt)
+        try:
+            if response.status != HTTP_OK:
+                return None, "the response status was %d" % response.status
+            if _was_redirected(response, url):
+                return None, "the request was redirected"
+            body = self._read_body(response, deadline)
+            if body is None:
+                return None, "the document was too long to read"
+            return parse_registry(
+                body.decode("utf-8-sig", errors="replace")), None
+        finally:
+            response.close()
+
     def _fetch_card_and_keys(self, url, deadline, attempt):
         card, reason = self.fetch_card(url, deadline, attempt)
         if card is None:
@@ -1098,7 +1122,7 @@ class DirectoryFetcher:
             # up no address. The address counts as it came, so what the entry
             # leaves out changes no entry's level.
             log = self._logger.warning \
-                if tried and self._is_warned_of(kind, _loggable(url)) \
+                if tried and self.is_warned_of(kind, _loggable(url)) \
                 else self._logger.debug
             with LOG_GUARD:
                 log("The key directory at '%s' could not be read because %s. "
@@ -1108,9 +1132,11 @@ class DirectoryFetcher:
         return DirectoryEntry.failed(self._clock(), reason, url, tried,
                                      own_reason)
 
-    def _is_warned_of(self, agent_type, address):
-        # Whether this failure is the one its address and kind of document
-        # are warned of for.
+    def is_warned_of(self, agent_type, address):
+        """!
+        Whether this failure is the one its address and kind of document are
+        warned of for.
+        """
         key = (agent_type, address)
         now = self._timer.monotonic()
         with self._warned_lock:
@@ -1144,6 +1170,26 @@ def _raised(exception):
     # Why a fetch that raised failed, by the type of what it raised.
     return SHORT_BODY if str(exception) == SHORT_BODY \
         else "it raised " + type_of(exception)
+
+
+def parse_registry(text):
+    """!
+    The addresses of the agent cards a registry lists, one to a line. What
+    follows a '#' is a comment. The registry chooses the addresses, so a line
+    that is not one that may be fetched is left out.
+    """
+    lines = (line.split("#", 1)[0].strip() for line in text.split("\n"))
+    return [line for line in lines if is_safe_url(line)]
+
+
+def _shown_address(address):
+    # A configured address as a log shows it, without any user information,
+    # query, or fragment.
+    shown = re.split("[?#]", str(address), maxsplit=1)[0]
+    scheme, separator, rest = shown.rpartition("://")
+    authority, slash, path = rest.partition("/")
+    return "".join((scheme, separator, authority.rpartition("@")[2],
+                    slash, path))
 
 
 def _loggable(text):
