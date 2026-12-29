@@ -29,9 +29,11 @@ including its invalid character and length rules.
 import re
 import unittest
 import xml.etree.ElementTree as ElementTree
+from unittest import mock
 
 from fiftyone_pipeline_core.logger import Logger
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+from fiftyone_pipeline_engines_fiftyone import share_usage
 from fiftyone_pipeline_engines_fiftyone.share_usage import (
     SHARE_USAGE_MAX_EVIDENCE_LENGTH, ShareUsage, ShareUsageData)
 
@@ -93,6 +95,68 @@ class ShareUsageRecordTests(unittest.TestCase):
         self.assertRegex(
             device.find("DateSent").text,
             re.compile(r"\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\Z"))
+
+    def test_a_whole_message(self):
+        """Two records in one message. The first carries the values that do
+        not change, and the second leaves them out."""
+
+        element = ShareUsage(requested_package_size=1000)
+        self.addCleanup(element.close)
+        element.process_id = "8f1f3a0e-6b1c-4c1e-9d6b-0c6f6f3f7a55"
+        element._server_ip = "192.0.2.1"
+        with mock.patch.multiple(
+                share_usage,
+                version=lambda name: "4.6.3",
+                fiftyone_packages=lambda elements: [
+                    ("fiftyone_pipeline_core", "4.6.3")]), \
+                mock.patch.multiple(
+                    share_usage.platform,
+                    system=lambda: "Linux", release=lambda: "6.8",
+                    python_version=lambda: "3.14.0"):
+            pipeline = PipelineBuilder({
+                "add_javascript_builder": False,
+                "use_setheader_properties": False}).add(element).build()
+            for number, agent in ((1, "Mozilla/5.0 <&"), (2, "curl/8.0")):
+                data = ShareUsageData()
+                data.pipeline = pipeline
+                data.session_id = "session"
+                data.sequence = number
+                data.client_ip = "203.0.113.5"
+                data.try_add("header.user-agent", agent)
+                element.add_to_share_usage(data)
+        message = re.sub(
+            r"<DateSent>[^<]*</DateSent>",
+            "<DateSent>2027-01-04T09:00:00</DateSent>",
+            share_usage.devices_message(element.share_data))
+        self.assertEqual(
+            "<Devices>"
+            "<Device>"
+            "<ProcessId>8f1f3a0e-6b1c-4c1e-9d6b-0c6f6f3f7a55</ProcessId>"
+            "<Version>4.6.3</Version>"
+            "<Product>Pipeline</Product>"
+            "<FlowElement>fiftyone_pipeline_engines_fiftyone.share_usage"
+            ".ShareUsage</FlowElement>"
+            '<Package Name="fiftyone_pipeline_core">4.6.3</Package>'
+            "<Language>Python</Language>"
+            "<LanguageVersion>3.14.0</LanguageVersion>"
+            "<ServerIP>192.0.2.1</ServerIP>"
+            "<Platform>Linux 6.8</Platform>"
+            "<SessionId>session</SessionId>"
+            "<Sequence>1</Sequence>"
+            "<ClientIP>203.0.113.5</ClientIP>"
+            "<DateSent>2027-01-04T09:00:00</DateSent>"
+            '<header Name="user-agent">Mozilla/5.0 &lt;&amp;</header>'
+            "</Device>"
+            "<Device>"
+            "<ProcessId>8f1f3a0e-6b1c-4c1e-9d6b-0c6f6f3f7a55</ProcessId>"
+            "<SessionId>session</SessionId>"
+            "<Sequence>2</Sequence>"
+            "<ClientIP>203.0.113.5</ClientIP>"
+            "<DateSent>2027-01-04T09:00:00</DateSent>"
+            '<header Name="user-agent">curl/8.0</header>'
+            "</Device>"
+            "</Devices>",
+            message)
 
     def test_registered_to_too_many_pipelines_logs_a_warning(self):
         logged = []

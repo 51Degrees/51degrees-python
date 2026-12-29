@@ -58,7 +58,6 @@ testHost = "127.0.0.1"
 testPort = 5000
 testEndpoint = f"http://{testHost}:{testPort}"
 
-shareUsageVersion = "1.1"
 
 # The numbers the specification gives, written out here rather than read
 # from the element, so that a test fails when the element does not keep to
@@ -631,7 +630,7 @@ class UsageTests(unittest.TestCase):
 
         self.wait_for(lambda: app.received, lambda: "No usage was received")
         self.assertGreater(len(app.received[0]), 0)
-        self.assertRegex(app.received[0], f"^<Devices version=\"{shareUsageVersion}\"><Device>.*")
+        self.assertRegex(app.received[0], "^<Devices><Device>.*")
         self.assertRegex(app.received[0], ".*</Device></Devices>$")
         self.assertIn("<Language>Python</Language>", app.received[0])
         self.assertIn(f"<LanguageVersion>{platform.python_version()}</LanguageVersion>", app.received[0])
