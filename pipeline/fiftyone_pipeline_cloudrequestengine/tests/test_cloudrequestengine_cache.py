@@ -24,8 +24,9 @@
 A cache never stores or serves a Cloud Request Engine response made for one
 visitor. That is a response holding a 51Did, being a top-level member named
 fodid in any case, a sealed Human Confidence result, or a browser test, and a
-response to a request carrying a session id, a sequence, a JA4 or HTTP/2
-settings, under any prefix in any letter case. The cache key holds
+response to a request carrying a session id, a sequence, a JA4, HTTP/2
+settings, a transaction, or a challenge, under any prefix in any letter case, or
+to one with a transaction kept for its page. The cache key holds
 every query and cookie value whose name starts 51D_, so two requests that
 differ only in one share no answer.
 """
@@ -521,6 +522,8 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
                     self.assertEqual(4, client.data_requests)
                     self.answer_for(pipeline, [])
                     self.assertEqual(4, client.data_requests)
+                    self.answer_for(pipeline, both)
+                    self.assertEqual(5, client.data_requests)
 
     def test_a_blank_humanconfidence_and_the_page_id_are_not_in_the_key(self):
         client = CountingClient('{"device": {}}')

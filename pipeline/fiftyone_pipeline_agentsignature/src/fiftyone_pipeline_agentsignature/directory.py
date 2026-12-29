@@ -43,6 +43,7 @@ import socket
 import ssl
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 import weakref
 from collections import OrderedDict, deque
@@ -1184,12 +1185,23 @@ def parse_registry(text):
 
 def _shown_address(address):
     # A configured address as a log shows it, without any user information,
-    # query, or fragment.
-    shown = re.split("[?#]", str(address), maxsplit=1)[0]
-    scheme, separator, rest = shown.rpartition("://")
-    authority, slash, path = rest.partition("/")
-    return "".join((scheme, separator, authority.rpartition("@")[2],
-                    slash, path))
+    # query, or fragment. One that is no address, and has an "@", gives no more
+    # than its scheme.
+    address = str(address)
+    try:
+        parts = urllib.parse.urlsplit(address)
+        parses = parts.scheme in ("http", "https") and parts.hostname
+        # Raises where the port is not a number.
+        parts.port
+    except ValueError:
+        parses = False
+    if parses:
+        return "%s://%s%s" % (
+            parts.scheme, parts.netloc.rpartition("@")[2], parts.path)
+    if "@" in address:
+        scheme = re.match("[A-Za-z][A-Za-z0-9+.-]*://", address)
+        return (scheme.group() if scheme else "") + "..."
+    return re.split("[?#]", address, maxsplit=1)[0]
 
 
 def _loggable(text):
