@@ -294,6 +294,52 @@ class MissingTranslationBehaviorTests(unittest.TestCase):
             fixed_language="fr_FR",
             **options)
 
+    def test_a_fixed_language_never_uses_the_evidence(self):
+        for fixed, translation in (
+                ("fr_FR", "Allemagne"), ("fr-FR", "Allemagne"),
+                ("FR-fr", "Allemagne"), ("fr", "Allemagne"),
+                ("FR", "Allemagne"), ("de", "Germany"),
+                ("French", "Germany"), ("de, fr", "Germany")):
+            with self.subTest(fixed=fixed):
+                engine = TranslationEngineBase(
+                    source_element_data_key="source",
+                    translations=[("Names", "NamesTranslated")],
+                    sources=FR_SOURCE,
+                    fixed_language=fixed)
+                for key in ("query.translation", "query.accept-language",
+                            "header.accept-language"):
+                    self.assertFalse(engine.get_evidence_key_filter()
+                                     .filter_evidence_key(key), key)
+                self.assertEqual(
+                    translation, self._first_name(engine, "fr"))
+
+    def test_a_blank_fixed_language_leaves_the_language_to_the_evidence(self):
+        for fixed in (None, "", " "):
+            with self.subTest(fixed=fixed):
+                engine = TranslationEngineBase(
+                    source_element_data_key="source",
+                    translations=[("Names", "NamesTranslated")],
+                    sources=FR_SOURCE,
+                    fixed_language=fixed)
+                self.assertEqual(
+                    "Allemagne", self._first_name(engine, "fr"))
+
+    def _first_name(self, engine, accept_language):
+        flowdata = self._pipeline_with(engine).create_flowdata()
+        flowdata.evidence.add("header.accept-language", accept_language)
+        flowdata.process()
+        return flowdata.translation.namestranslated.value()[0]
+
+    def test_a_fixed_language_is_the_first_locale_that_has_a_source(self):
+        languages = Languages()
+        for locale in ("es_MX", "fr_FR", "es_ES", "en_GB"):
+            languages.add_language(locale, Translator(
+                {}, MissingTranslationBehavior.ORIGINAL))
+        for fixed, locale in (("es", "es_ES"), ("en", "en_GB"),
+                              ("de_DE", "de_DE"), ("de", "de")):
+            with self.subTest(fixed=fixed):
+                self.assertEqual(locale, languages.fixed_locale(fixed))
+
     def test_from_value_names_each_member(self):
         for text, member in BEHAVIOR_TEXTS.items():
             with self.subTest(text):

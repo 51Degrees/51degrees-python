@@ -25,6 +25,9 @@ import re
 # Regex used to identify language locale codes in evidence, e.g. "fr_FR".
 _LOCALE_REGEX = re.compile(r"[a-z]{2}_[A-Z]{2}")
 
+# A locale or a language in any letter case, e.g. "fr-FR" or "fr".
+_FIXED_REGEX = re.compile(r"([a-z]{2})(?:[_-]([a-z]{2}))?", re.IGNORECASE)
+
 
 def validate_locale(locale):
 
@@ -157,6 +160,49 @@ class Languages:
                         return locale
 
         return None
+
+    def fixed_locale(self, language):
+
+        """!
+        The locale a fixed language means. A language of two letters is the
+        first locale of it in alphabetical order that has a translator. Text
+        that is neither is given as it is.
+
+        @type language: string
+        @param language: A locale such as "fr_FR" or "fr-FR", or a language
+        such as "fr", in any letter case
+
+        @rtype: string
+        @return: The locale, or the text given
+        """
+
+        locale = validate_locale(language)
+        if locale:
+            return locale
+        match = _FIXED_REGEX.fullmatch(language)
+        if not match:
+            return language
+        name, country = match.groups()
+        if country:
+            return f"{name.lower()}_{country.upper()}"
+        return min(
+            (locale for locale in self.available_locales
+             if locale.startswith(name.lower() + "_")), default=language)
+
+    def get_translator(self, locale):
+
+        """!
+        Get the translator and locale for exactly the locale supplied, in any
+        letter case.
+
+        @type locale: string
+        @param locale: A locale code (e.g. "fr_FR")
+
+        @return: A (translator, locale) tuple, or None if there is none.
+        """
+
+        entry = self._translators.get(locale.lower())
+        return None if entry is None else (entry[1], entry[0])
 
     def try_get_translator(self, language):
 
