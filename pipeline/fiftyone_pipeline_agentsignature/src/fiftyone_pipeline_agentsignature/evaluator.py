@@ -763,6 +763,9 @@ class _ComponentResolver:
         self._trust_forwarded_evidence = trust_forwarded_evidence
         # Reads a header as a dictionary, once for the request.
         self._read = read
+        # Each header as it was read, and without the space around it.
+        self._headers = {}
+        self._trimmed = {}
 
     def resolve(self, name, component):
         if not name:
@@ -794,7 +797,9 @@ class _ComponentResolver:
             member = dictionary.get(label) if dictionary is not None \
                 else None
             return serialize(member) if member is not None else None
-        return trim(header)
+        if name not in self._trimmed:
+            self._trimmed[name] = trim(header)
+        return self._trimmed[name]
 
     @cached_property
     def _scheme(self):
@@ -804,14 +809,17 @@ class _ComponentResolver:
             self._get, self._source, self._fixed_scheme,
             self._trust_forwarded_evidence)
 
+    @cached_property
+    def _authority(self):
+        host = self._header(c.EVIDENCE_HOST_NAME)
+        return build_authority(host, self._scheme) \
+            if host is not None else None
+
     def _derived(self, name, component):
         if component.has_parameter("req"):
             return None
         if name == "@authority":
-            host = self._header(c.EVIDENCE_HOST_NAME)
-            if host is None:
-                return None
-            return build_authority(host, self._scheme)
+            return self._authority
         if name == "@scheme":
             return self._scheme
         if name == "@method":
@@ -836,13 +844,11 @@ class _ComponentResolver:
 
     def _target_uri(self):
         scheme = self._scheme
-        host = self._header(c.EVIDENCE_HOST_NAME)
+        authority = self._authority
         path = self._request_line(c.EVIDENCE_REQUEST_PATH_KEY)
         query = self._request_line(c.EVIDENCE_REQUEST_QUERY_KEY)
-        if scheme is None or host is None or path is None or query is None:
-            return None
-        authority = build_authority(host, scheme)
-        if authority is None:
+        if scheme is None or authority is None or path is None or \
+                query is None:
             return None
         # The evidence holds the query without its '?', so a request with no
         # query and one with an empty query look the same. The common case
@@ -851,7 +857,9 @@ class _ComponentResolver:
             ("?" + query if query else "")
 
     def _header(self, name):
-        return _value(self._get, self._source, name)
+        if name not in self._headers:
+            self._headers[name] = _value(self._get, self._source, name)
+        return self._headers[name]
 
     def _request_line(self, key):
         if self._source == c.EVIDENCE_HEADER_PREFIX:
