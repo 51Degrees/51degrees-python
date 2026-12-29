@@ -100,10 +100,14 @@ class ShareUsageRecordTests(unittest.TestCase):
         """Two records in one message. The first carries the values that do
         not change, and the second leaves them out."""
 
-        element = ShareUsage(requested_package_size=1000)
-        self.addCleanup(element.close)
+        # The element looks the address up on a thread of its own, so the
+        # lookup has to end while it is replaced.
+        with mock.patch.object(
+                share_usage, "host_address", lambda: "192.0.2.1"):
+            element = ShareUsage(requested_package_size=1000)
+            self.addCleanup(element.close)
+            self.assertTrue(element._server_ip_found.wait(60))
         element.process_id = "8f1f3a0e-6b1c-4c1e-9d6b-0c6f6f3f7a55"
-        element._server_ip = "192.0.2.1"
         with mock.patch.multiple(
                 share_usage,
                 version=lambda name: "4.6.3",
