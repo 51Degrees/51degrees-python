@@ -470,7 +470,8 @@ class JavascriptBuilderElement(FlowElement):
     def _accepted_query_evidence(self, flowdata):
         """!
         The query evidence that a FlowElement in the pipeline accepts,
-        without the names in EXCLUDED_PARAMETERS. The elements are asked one
+        without the names in EXCLUDED_PARAMETERS and those in
+        Constants.EVIDENCE_NEVER_PASSED_ON. The elements are asked one
         by one. An element whose filter raises, as a Cloud Request Engine's
         does while its list of keys can't be fetched, accepts nothing and is
         not asked again for this script, and the others still count. One
@@ -499,6 +500,7 @@ class JavascriptBuilderElement(FlowElement):
             key: value for key, value in flowdata.evidence.get_all().items()
             if str(key).lower().startswith("query.")
             and str(key).lower() not in EXCLUDED_PARAMETERS
+            and str(key).lower() not in Constants.EVIDENCE_NEVER_PASSED_ON
             and accepted(key)}
         if not_read:
             self._log(

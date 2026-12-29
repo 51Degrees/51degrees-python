@@ -23,6 +23,8 @@
 from fiftyone_pipeline_core.basiclist_evidence_keyfilter import BasicListEvidenceKeyFilter
 from fiftyone_pipeline_core.javascriptbuilder import JavascriptBuilderElement
 
+from ._passed_on import is_passed_on, passed_on_value
+
 # Cookies, session values and query string parameters whose names start with
 # this are the ones 51Degrees sets, and are shared.
 FIFTYONE_PREFIX = "51d_"
@@ -87,7 +89,10 @@ class ShareUsageEvidenceKeyFilter(BasicListEvidenceKeyFilter):
     the other settings. Headers are shared unless they are blocked, and
     session values only when their names start with 51D_. Any other
     evidence is shared. The evidence that is never shared, which
-    NEVER_SHARED_KEYS names, is left out of all of these.
+    NEVER_SHARED_KEYS and the core package's EVIDENCE_NEVER_PASSED_ON name,
+    is left out of all of these, and so are the Authorization and
+    Proxy-Authorization headers. The Referer header is shared without its
+    query string.
     """
 
     def __init__(
@@ -142,7 +147,8 @@ class ShareUsageEvidenceKeyFilter(BasicListEvidenceKeyFilter):
     def filter_evidence(self, evidence_key_object, pipeline=None):
 
         """!
-        The evidence to share, from a dictionary of evidence.
+        The evidence to share, from a dictionary of evidence, each with the
+        value that is shared.
 
         @type evidence_key_object: dict
         @param evidence_key_object: evidence keys and values
@@ -153,7 +159,8 @@ class ShareUsageEvidenceKeyFilter(BasicListEvidenceKeyFilter):
         @return: the evidence to share
         """
 
-        return {key: value for key, value in evidence_key_object.items()
+        return {key: passed_on_value(key, value)
+                for key, value in evidence_key_object.items()
                 if self.filter_evidence_key(key, pipeline)}
 
     def filter_evidence_key(self, key, pipeline=None):
@@ -177,6 +184,9 @@ class ShareUsageEvidenceKeyFilter(BasicListEvidenceKeyFilter):
 
         if any(key == never_shared or key.endswith("." + never_shared)
                 for never_shared in NEVER_SHARED_KEYS):
+            return False
+
+        if not is_passed_on(key):
             return False
 
         # The prefix is everything before the first dot and the field

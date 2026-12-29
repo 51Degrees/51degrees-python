@@ -44,6 +44,7 @@ from fiftyone_pipeline_core.keymask import mask_licence_keys_in_text
 from fiftyone_pipeline_engines.engine import Engine
 from fiftyone_pipeline_engines.aspectdata_dictionary import AspectDataDictionary
 
+from ._passed_on import is_passed_on, passed_on_value
 from .requestclient import RequestClient
 from .cloudrequestexception import CloudRequestException
 from .constants import Constants
@@ -231,41 +232,49 @@ def is_accepted(key, pipeline):
     return False
 
 
-def is_sent(key, pipeline):
+def is_sent(key, pipeline, accepted=False):
 
     """!
-    Whether the request to the cloud service carries an evidence key, by the
-    rules the specification gives for the request, compared without regard to
+    Whether an evidence key can be sent to the cloud service, by the rules
+    the specification gives for the request, compared without regard to
     letter case. They leave out the web request view, the keys in
-    Constants.NEVER_SENT_EVIDENCE, the keys in
+    Constants.NEVER_SENT_EVIDENCE, those in the core package's
+    EVIDENCE_NEVER_PASSED_ON, the Authorization, Proxy-Authorization, and
+    Request-Method headers, the keys in
     Constants.SENT_IF_ACCEPTED_EVIDENCE that no element accepts, the cookies
     whose names do not start 51D_, and the parameters whose names do not
     start 51D_ and that no element accepts. Every other key is sent, whether
     or not the service lists it. They are the rules usage sharing applies
-    whatever its configuration, apart from the keys sent where accepted. See
+    whatever its configuration, apart from the keys sent where accepted. The
+    engine also leaves out the keys in Constants.CONNECTION_EVIDENCE that it
+    does not accept itself, and the query string of the Referer header. See
     https://github.com/51Degrees/specifications/blob/3e83bc71b118402bc37299dd5de10366f23b1d05/pipeline-specification/pipeline-elements/cloud-request-engine.md#processing
 
     @type key: string
     @param key: an evidence key
     @type pipeline: Pipeline
     @param pipeline: the pipeline processing the request
+    @type accepted: bool
+    @param accepted: True where the caller knows that an element of the
+    pipeline accepts the key, so none is asked
     @rtype: bool
-    @return: True if the request carries the key
+    @return: True if the key can be sent
     """
 
     key = str(key)
     lower = key.lower()
-    if lower == HTTP_REQUEST_KEY or \
+    if lower in (HTTP_REQUEST_KEY, Constants.REQUEST_METHOD_HEADER) or \
+            not is_passed_on(lower) or \
             _is_named(lower, Constants.NEVER_SENT_EVIDENCE):
         return False
     if _is_named(lower, Constants.SENT_IF_ACCEPTED_EVIDENCE) and \
-            not is_accepted(key, pipeline):
+            not (accepted or is_accepted(key, pipeline)):
         return False
     prefix, separator, _ = lower.partition(Constants.EVIDENCE_SEPERATOR)
     if separator and prefix == Constants.EVIDENCE_COOKIE_PREFIX:
         return is_answer_key(key)
     if separator and prefix == Constants.EVIDENCE_QUERY_PREFIX:
-        return is_answer_key(key) or is_accepted(key, pipeline)
+        return is_answer_key(key) or accepted or is_accepted(key, pipeline)
     return True
 
 
@@ -771,11 +780,10 @@ class CloudRequestEngine(Engine):
 
         """!
         The evidence that makes the cache key, being what the engine accepts
-        and each value it sends whose name the cloud service lists or starts
-        51D_. The reserved names, the sealed Human Confidence result, and its
-        page id are left out. A request with a sealed result never reaches the
-        cache, and the cloud service is never sent the page id or a blank
-        result.
+        and sends, as _sends and _names_left_out say, and each value it sends
+        whose name the cloud service lists or starts 51D_. The reserved names
+        are left out, and each value is the one that is sent. A request with a
+        sealed result never reaches the cache.
 
         @type flowdata: FlowData
         @param flowdata: a FlowData that has some Evidence set
@@ -784,17 +792,16 @@ class CloudRequestEngine(Engine):
         @return: Returns a dictionary of evidence that has passed the filter
         """
 
+        left_out = self._names_left_out(flowdata.evidence).union(
+            Constants.RESERVED_EVIDENCE_SUFFIXES)
         kept = {
-            key: value
+            key: passed_on_value(key, value)
             for key, value in super().filter_evidence(flowdata).items()
-            if str(key).lower() not in humanconfidence.REDEEM_EVIDENCE}
+            if humanconfidence.evidence_name(key) not in left_out
+            and self._sends(key, flowdata.pipeline)}
         listed = {
             humanconfidence.evidence_name(key)
             for key in getattr(self.get_evidence_key_filter(), "list", ())}
-        left_out = {
-            humanconfidence.evidence_name(key)
-            for key in humanconfidence.REDEEM_EVIDENCE}.union(
-                Constants.RESERVED_EVIDENCE_SUFFIXES)
         for key, value in self.sendable_evidence(flowdata.evidence).items():
             name = humanconfidence.evidence_name(key)
             if name not in left_out and (
@@ -802,6 +809,54 @@ class CloudRequestEngine(Engine):
                     or name.startswith(Constants.ANSWER_NAME_START)):
                 kept[key] = value
         return kept
+
+    def _names_left_out(self, evidence):
+
+        """!
+        The names, in lower case, whose evidence is left out of a request
+        that redeems no sealed result, under any prefix. They are the page
+        id and the sealed result's own name. Where any evidence of that name
+        is not blank, the transaction and the challenge are left out too. The
+        request and the cache key both ask this.
+
+        @type evidence: Evidence
+        @param evidence: The flow data's Evidence
+        @rtype: set
+        @return: The names left out
+        """
+
+        names = {
+            humanconfidence.evidence_name(humanconfidence.PAGE_EVIDENCE),
+            humanconfidence.SEALED_RESULT_NAME}
+        if any(humanconfidence.evidence_name(key)
+               == humanconfidence.SEALED_RESULT_NAME
+               and not humanconfidence.is_blank(value)
+               for source in self._evidence_sources(evidence)
+               for key, value in source.items()):
+            names |= humanconfidence.TRANSACTION_SUFFIXES
+        return names
+
+    def _sends(self, key, pipeline):
+
+        """!
+        Whether this engine's request carries an evidence key, which is what
+        is_sent says of it, apart from the keys in
+        Constants.CONNECTION_EVIDENCE that this engine does not accept. The
+        request and the cache key both ask this.
+
+        @type key: string
+        @param key: an evidence key
+        @type pipeline: Pipeline
+        @param pipeline: the pipeline processing the request
+        @rtype: bool
+        @return: True if the request carries the key
+        """
+
+        accepted = self.filter_evidence_key(key)
+        if str(key).lower() in Constants.CONNECTION_EVIDENCE and \
+                not accepted:
+            return False
+        return is_sent(key, pipeline, accepted)
 
     def get_engine_properties(self):
         """!
@@ -1290,36 +1345,20 @@ class CloudRequestEngine(Engine):
         sealed = humanconfidence.sealed_result_of(flowdata.evidence)
         transaction = None
         not_sent = None
-        left_out = {
-            humanconfidence.evidence_name(humanconfidence.PAGE_EVIDENCE)}
+        # Only a query.humanconfidence that is not blank is the sealed result.
+        # A value under a header, a cookie, or any other key is not sent.
+        left_out = self._names_left_out(flowdata.evidence)
         if sealed is not None:
             # Taken whether or not it is used, so it is used once.
             transaction = self._transaction_of(flowdata)
-            left_out |= humanconfidence.TRANSACTION_SUFFIXES
             if self.license_key == "":
                 not_sent = humanconfidence.NOT_REDEEMED_NO_LICENSE_KEY
             elif transaction is None:
                 not_sent = humanconfidence.NOT_REDEEMED_NO_TRANSACTION
             if not_sent is not None:
                 transaction = None
-                left_out.add(humanconfidence.evidence_name(
-                    humanconfidence.SEALED_RESULT_EVIDENCE))
-        elif any(humanconfidence.evidence_name(key)
-                 == humanconfidence.SEALED_RESULT_NAME
-                 and not humanconfidence.is_blank(value)
-                 for source in self._evidence_sources(flowdata.evidence)
-                 for key, value in source.items()):
-            # Only a query.humanconfidence that is not blank is the sealed
-            # result. A value under a header, a cookie or any other key is
-            # not sent, nor is a transaction or challenge from the request,
-            # so the service can't redeem it with a transaction the request
-            # chose.
-            left_out |= humanconfidence.TRANSACTION_SUFFIXES
-            left_out.add(humanconfidence.SEALED_RESULT_NAME)
-        else:
-            # A value that is empty or only white space is no sealed result
-            # and is not sent, so the request is the same as one without it.
-            left_out.add(humanconfidence.SEALED_RESULT_NAME)
+            else:
+                left_out.discard(humanconfidence.SEALED_RESULT_NAME)
 
         try:
             self._hidden.values = self._every_value(flowdata)
@@ -1449,7 +1488,7 @@ class CloudRequestEngine(Engine):
         page that differ only in those would share a key, and the later one
         would be answered from the cache and never reach the service. So a
         request carrying any of Constants.UNCACHED_EVIDENCE_NAMES, under any
-        prefix and in any letter case, bypasses the cache, and every other
+        prefix and in any letter case, bypasses the cache. Every other
         request is cached as before.
 
         @type evidence: Evidence
@@ -1461,9 +1500,8 @@ class CloudRequestEngine(Engine):
 
         for source in CloudRequestEngine._evidence_sources(evidence):
             for key in source:
-                name = str(key).partition(Constants.EVIDENCE_SEPERATOR)
-                name = (name[2] if name[1] else name[0]).lower()
-                if name in Constants.UNCACHED_EVIDENCE_NAMES:
+                if humanconfidence.evidence_name(key) in \
+                        Constants.UNCACHED_EVIDENCE_NAMES:
                     return True
         return False
 
@@ -1579,7 +1617,7 @@ class CloudRequestEngine(Engine):
         an earlier one, and a replacement by a key other than a query key
         is logged as a warning.
 
-        The engine sends the evidence in the flow data that is_sent lets
+        The engine sends the evidence in the flow data that _sends lets
         through, including values no element in the pipeline accepts, because
         what the cloud service uses changes over time and knowing about the
         other evidence is important to continued optimization. The reserved
@@ -1632,7 +1670,8 @@ class CloudRequestEngine(Engine):
 
         """!
         The evidence the engine sends, being every value in the flow data
-        that is_sent lets through, whether an element accepted it or not.
+        that _sends lets through, whether an element accepted it or not. The
+        Referer header is sent without its query string.
         The reserved names are left out by add_query_data, which warns as it
         does so. An accepted value wins over a set aside one of the same
         key.
@@ -1645,8 +1684,8 @@ class CloudRequestEngine(Engine):
         pipeline = evidence.flowdata.pipeline
         for source in self._evidence_sources(evidence):
             for key, value in source.items():
-                if is_sent(key, pipeline):
-                    sendable[key] = value
+                if self._sends(key, pipeline):
+                    sendable[key] = passed_on_value(key, value)
         return sendable
 
     def add_query_data(self, query_data, all_evidence, evidence):

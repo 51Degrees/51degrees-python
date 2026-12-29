@@ -30,12 +30,14 @@ import re
 import unittest
 from types import MappingProxyType
 from unittest import mock
+from urllib.parse import urlencode
 
 import requests
 from flask import Flask, request
 
 from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
     BasicListEvidenceKeyFilter
+from fiftyone_pipeline_core.constants import Constants
 from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_pipeline_core.web import webevidence
@@ -64,6 +66,14 @@ class UserAgentElement(FlowElement):
 
     def get_evidence_key_filter(self):
         return BasicListEvidenceKeyFilter(["header.user-agent"])
+
+
+class QueryElement(UserAgentElement):
+    """Accepts one parameter and those that are never passed on."""
+
+    def get_evidence_key_filter(self):
+        return BasicListEvidenceKeyFilter(
+            ["query.campaign"] + list(Constants.EVIDENCE_NEVER_PASSED_ON))
 
 
 def usage_element(**settings):
@@ -136,6 +146,81 @@ class ShareUsageAcceptsNoEvidenceTests(unittest.TestCase):
 
         self.assertEqual(accepted[0], accepted[1])
         self.assertNotIn("header.if-none-match", accepted[1])
+
+    def test_what_is_never_passed_on_is_not_shared_from_either_place(self):
+        """The Referer header is shared without its query string, so two
+        requests that differ only there are one record. The credentials and
+        the query keys that are never passed on are not shared."""
+
+        names = [key.partition(".")[2]
+                 for key in sorted(Constants.EVIDENCE_NEVER_PASSED_ON)]
+        for share_all in (False, True):
+            for from_request in (False, True):
+                with self.subTest(
+                        share_all=share_all, from_request=from_request):
+                    usage = usage_element(share_all=share_all)
+                    pipeline = PipelineBuilder(NO_DEFAULT_ELEMENTS) \
+                        .add(QueryElement()).add(usage).build()
+                    self.addCleanup(pipeline.close)
+                    for page in ("first?q=1", "first?q=2", "second?q=3"):
+                        # No value but the page is in any other key.
+                        evidence = request_evidence({
+                            "Authorization": "Basic secret-" + page[-1],
+                            "Proxy-Authorization": "Basic secret",
+                            "Referer": "https://example.com/" + page,
+                        }, "/?" + urlencode(
+                            [(name, "secret-" + page[-1]) for name in names]
+                            + [("campaign", "spring")]))
+                        view = dict(evidence.pop("server.http-request"))
+                        flowdata = pipeline.create_flowdata()
+                        if from_request:
+                            flowdata.evidence.add(
+                                "server.http-request", MappingProxyType(view))
+                        else:
+                            flowdata.evidence.add_from_dict(evidence)
+                        flowdata.process()
+                    self.assertEqual(2, len(usage.share_data))
+                    shared = "".join(usage.share_data)
+                    self.assertEqual(
+                        1, shared.count(">https://example.com/first<"))
+                    self.assertEqual(
+                        1, shared.count(">https://example.com/second<"))
+                    self.assertIn("spring", shared)
+                    self.assertNotIn("secret", shared)
+
+    def test_a_subclass_can_skip_a_request_by_evidence_that_is_not_shared(
+            self):
+        """found_evidence gives each value as it was supplied, so a subclass
+        can decide on one that is left out or shortened when shared."""
+
+        class Skipping(ShareUsage):
+            def process_internal(self, flow_data):
+                found = self.found_evidence(flow_data)
+                if found.get(self.skipped_key) != self.skipped_value:
+                    super(Skipping, self).process_internal(flow_data)
+
+        for key, value, other in (
+                ("header.authorization", "Basic a", "Basic b"),
+                ("query.signature", "a", "b"),
+                ("header.referer", "https://example.com/page?q=1",
+                 "https://example.com/page?q=2")):
+            for from_request in (False, True):
+                with self.subTest(key=key, from_request=from_request):
+                    usage = Skipping(requested_package_size=1000,
+                                     endpoint="http://127.0.0.1:9")
+                    usage.skipped_key, usage.skipped_value = key, value
+                    pipeline = pipeline_with(usage)
+                    self.addCleanup(pipeline.close)
+                    for name, given in (("skipped", value), ("kept", other)):
+                        evidence = {key: given, "header.x-name": name}
+                        flowdata = pipeline.create_flowdata()
+                        flowdata.evidence.add_from_dict(
+                            {"server.http-request":
+                             MappingProxyType(evidence)}
+                            if from_request else evidence)
+                        flowdata.process()
+                    self.assertEqual(1, len(usage.share_data))
+                    self.assertIn(">kept<", usage.share_data[0])
 
     def test_the_web_request_is_shared_by_the_same_rules(self):
         # Sharing every query parameter is turned off, so that the query

@@ -27,6 +27,7 @@ from unittest import mock
 from parameterized import parameterized
 
 from fiftyone_pipeline_core import javascriptbuilder
+from fiftyone_pipeline_core.constants import Constants
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 
 from .classes.acceptseverykeyelement import AcceptsEveryKeyElement
@@ -152,6 +153,19 @@ class JavaScriptBuilderVariablesTests(unittest.TestCase):
             {"mark": "kept"}, json.loads(variables["_parameters"]))
         self.assertNotIn("a-sealed-result", json.dumps(variables))
         self.assertNotIn("a-page-id", json.dumps(variables))
+
+    def test_parameters_leave_out_what_is_never_passed_on(self):
+        """The element accepts every key, and the script still has none of
+        these. A longer name is another parameter."""
+
+        evidence = {key: "left-out"
+                    for key in Constants.EVIDENCE_NEVER_PASSED_ON}
+        evidence.update({"QUERY.Host": "left-out", "query.my-host": "kept"})
+        variables = _render_variables(evidence)
+
+        self.assertEqual(
+            {"my-host": "kept"}, json.loads(variables["_parameters"]))
+        self.assertNotIn("left-out", json.dumps(variables))
 
     def test_url_carries_no_query_string(self):
         """The callback URL is the protocol, the host and the endpoint and

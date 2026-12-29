@@ -40,6 +40,7 @@ from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
     BasicListEvidenceKeyFilter
 from fiftyone_pipeline_engines.engine import Engine
 
+from ._passed_on import passed_on_value
 from .share_usage_backoff import ShareUsageBackOff, \
     FAILURES_TO_ENTER_RECOVERY_DEFAULT, FAILURES_WINDOW_SECONDS_DEFAULT, \
     INITIAL_RECOVERY_DELAY_SECONDS_DEFAULT, \
@@ -205,7 +206,8 @@ class ShareUsage(Engine):
         settings, apart from the evidence that is never shared.
         @type header_blacklist: list or str
         @param header_blacklist: By default, all HTTP headers
-        except Cookie are shared.
+        except Authorization, Cookie, and Proxy-Authorization are shared,
+        and Referer is shared without its query string.
         Individual headers can be excluded from sharing by adding them
         to this list, or to a string of names separated by commas.
         @type share_percentage : float
@@ -214,7 +216,10 @@ class ShareUsage(Engine):
         @type share_all: bool
         @param share_all: If True, all evidence is shared apart from the
         email address, the salt used for hashed email identifiers, the
-        request's query string and path, a sealed Human Confidence result
+        request's query string and path, the Authorization and
+        Proxy-Authorization headers, the query string of the Referer header,
+        the query keys in the core package's
+        Constants.EVIDENCE_NEVER_PASSED_ON, a sealed Human Confidence result
         and its page id, every cookie whose name does not start with
         '51D_', and every query string or HTTP form parameter whose name
         does not start with '51D_' and that the Pipeline does not use as
@@ -931,7 +936,7 @@ class ShareUsage(Engine):
                 # Check if we can send this piece of evidence
                 if self.data_evidence_key_filter.filter_evidence_key(
                         key, flow_data.pipeline):
-                    data.try_add(key, value)
+                    data.try_add(key, passed_on_value(key, value))
 
         return data
 
