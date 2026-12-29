@@ -806,6 +806,27 @@ def test_a_fetch_thread_carries_on_after_a_logger_that_raises(caplog):
             if record.levelname == "ERROR"] == []
 
 
+@pytest.mark.parametrize("options", [
+    {"status": 404}, {"headers": {"Cache-Control": "max-age=0"}}])
+def test_the_request_that_starts_a_fetch_answers_from_it(
+        monkeypatch, options):
+    # Each fetch finishes before the request asks for its result, and gives
+    # nothing to keep.
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY), **options)
+    cache = _cache(http, Clock(NOW_SECONDS))
+    monkeypatch.setattr(cache, "_negative_lifetime", 0)
+
+    def run_now(job):
+        job()
+        return True
+
+    monkeypatch.setattr(cache._runner, "submit", run_now)
+    for requests in (1, 2):
+        assert cache.lookup(AGENT)[1].success == ("status" not in options)
+        assert cache.fetch_count == requests
+
+
 def test_a_fetch_with_no_place_is_logged_with_the_agents_lock_free(
         monkeypatch):
     cache = _cache(StubHttpClient(), Clock(NOW_SECONDS))
@@ -820,9 +841,7 @@ def test_a_fetch_with_no_place_is_logged_with_the_agents_lock_free(
     monkeypatch.setattr(cache._fetcher, "_logger", Logger())
     monkeypatch.setattr(cache._runner, "submit", lambda job: False)
     assert cache.lookup(AGENT)[1].failure_reason == directory.QUEUE_FULL
-    # The first fetch and the one asked for again, as the failure is not
-    # remembered.
-    assert held == [False, False]
+    assert held == [False]
 
 
 @pytest.mark.parametrize("job_raises,log_raises", [
