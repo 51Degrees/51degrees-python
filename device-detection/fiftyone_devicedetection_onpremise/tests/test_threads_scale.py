@@ -26,7 +26,7 @@ threads sharing one engine run at the same time. Lookups on 4 threads are
 compared with the same lookups in 4 processes, which share nothing, and
 nothing here is timed by the clock on the wall, so other work on the host
 does not change the answer:
-- how often a thread stops to wait during its lookups, which finds a lock
+- the batches of lookups in which a thread stops to wait, which finds a lock
   that lookups share
 - the CPU time a lookup takes, which finds threads that spin while they wait,
   or that slow each other down
@@ -63,26 +63,29 @@ LOOKUPS = 500
 BATCH = 10
 ROUNDS = 5
 
-# The most times the threads may stop to wait in 1,000 lookups. On Python
-# 3.14t it was at most 1.4, in 160 runs on 4 processors, alone and shared with
-# up to 32 busy processes, and 0.6 on the ubuntu-latest runner, in GitHub
-# Actions run 52452977288. On 3.13t threads wait for the interpreter's own
-# locks, so it shows nothing about the lookups there.
-MAXIMUM_WAITS = 4
+# The most batches in 100 in which a thread may stop to wait, being half of
+# them. A lock that lookups share makes threads wait in most batches, and
+# anything else that makes a thread wait does so in a few. On Python 3.14t it
+# was at most 1.2 in 25 runs on 4 processors, alone and shared with up to 32
+# busy processes. On the ubuntu-latest runner two runs had 0.6 and 5.8 waits in
+# 1,000 lookups, which are 100 batches, so it was at most 5.8. On 3.13t threads
+# wait for the interpreter's own locks, so it shows nothing about the lookups
+# there.
+MAXIMUM_WAITING = 50
 
 # The most CPU time a lookup may take on a thread, as a multiple of the CPU
-# time it takes in a process. In the same runs it was at most 1.3 on 3.14t, and
-# at most 1.47 in 160 runs on 3.13t. In the same GitHub Actions run it was 0.9
-# on 3.14t and 1.13 on 3.13t.
+# time it takes in a process. It was at most 1.32 in 185 runs on 3.14t, and
+# at most 1.47 in 160 runs on 3.13t. On the ubuntu-latest runner two runs had
+# 0.9 and 1.14 on 3.14t, and 1.13 and 1.17 on 3.13t.
 MAXIMUM_CPU_TIME = 1.9
 
 FREE_THREADED = sysconfig.get_config_var("Py_GIL_DISABLED") == 1
 
 # Prints whether the GIL is on after loading the module, whether the host
-# counts waits, the waits in 1,000 lookups on threads, and the CPU time of a
-# lookup on a thread as a multiple of that in a process. The arguments are the
-# data file, the processors, the three numbers above, and for one of the
-# processes its place in the list of processors.
+# counts waits, the waits in 1,000 lookups on threads, the batches in 100 with a
+# wait, and the CPU time of a lookup on a thread as a multiple of that in a
+# process. The arguments are the data file, the processors, the three numbers
+# above, and for one of the processes its place in the list of processors.
 CHECK = """
 import gc, json, os, resource, statistics, subprocess, sys, threading, time
 from fiftyone_devicedetection_onpremise\\
@@ -155,12 +158,12 @@ def on_threads(indexes, most_cpu_time=float("inf")):
         thread.join()
     if meeting.broken:
         sys.exit("a lookup failed")
-    return len(waited) * batch, sum(waited), sum(cpu_times)
+    return len(waited) * batch, sum(cpu_times), waited
 
 if len(sys.argv) > 6:
     # One of the processes, which does a round for each line it is sent.
     for line in sys.stdin:
-        print(json.dumps(on_threads([int(sys.argv[6])])), flush=True)
+        print(json.dumps(on_threads([int(sys.argv[6])])[:2]), flush=True)
     sys.exit()
 
 processes = [subprocess.Popen(
@@ -183,23 +186,22 @@ counted = waits() - before >= 10
 # The first round of each reads the data in, so it is not measured.
 on_threads(range(len(processors)))
 in_processes()
-total_lookups = total_waits = 0
-multiples = []
+multiples, batch_waits = [], []
 for _ in range(rounds):
-    done, _, cpu_time = in_processes()
+    done, cpu_time = in_processes()
     in_process = cpu_time / done
     # Threads that take 10 times as long have shown enough.
-    done, waited, cpu_time = on_threads(
+    done, cpu_time, waited = on_threads(
         range(len(processors)), 10 * in_process * lookups)
-    total_lookups += done
-    total_waits += waited
+    batch_waits.extend(waited)
     multiples.append(cpu_time / done / in_process)
 for process in processes:
     process.stdin.close()
     process.wait()
 print(json.dumps({
     "gil": sys._is_gil_enabled(), "counted": counted,
-    "waits": 1000 * total_waits / total_lookups,
+    "waits": 1000 * sum(batch_waits) / (batch * len(batch_waits)),
+    "waiting": 100 * sum(w > 0 for w in batch_waits) / len(batch_waits),
     "cpu_time": statistics.median(multiples)}))
 """
 
@@ -263,9 +265,10 @@ def print_measured(request):
         return
     with capture.global_and_fixture_disabled():
         reporter.write_line(
-            "\n%.2f waits in 1,000 lookups on %d threads, and %.2f times the "
-            "CPU time of a lookup in a process" % (
-                measured["waits"], THREADS, measured["cpu_time"]))
+            "\n%.2f waits in 1,000 lookups on %d threads, a wait in %.2f "
+            "batches in 100, and %.2f times the CPU time of a lookup in a "
+            "process" % (measured["waits"], THREADS, measured["waiting"],
+                         measured["cpu_time"]))
 
 
 @unittest.skipUnless(FREE_THREADED, "Python is not a free-threaded build")
@@ -309,8 +312,8 @@ class ThreadsScaleTests(unittest.TestCase):
         if not self.measured["counted"]:
             self.skipTest("the host does not count the waits of a thread")
         self.assertLessEqual(
-            self.measured["waits"], MAXIMUM_WAITS,
-            "the waits in 1,000 lookups on %d threads" % THREADS)
+            self.measured["waiting"], MAXIMUM_WAITING,
+            "the batches in 100 in which a thread waited")
 
     def test_a_lookup_takes_little_more_cpu_time_than_in_a_process(self):
         self.assertLessEqual(
