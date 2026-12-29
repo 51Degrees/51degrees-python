@@ -109,10 +109,6 @@ REASON_VERIFIED = "Verified"
 TAG_WEB_BOT_AUTH = "web-bot-auth"
 TAG_DIRECTORY = "http-message-signatures-directory"
 
-# Device Detection's element data and the property the element sets there.
-DEVICE_ELEMENT_DATA_KEY = "device"
-PROPERTY_IS_CRAWLER = "IsCrawler"
-
 # Where a key directory is served from, relative to the origin a
 # 'Signature-Agent' member of type 'directory' names, and its media types.
 DIRECTORY_PATH = "/.well-known/http-message-signatures-directory"

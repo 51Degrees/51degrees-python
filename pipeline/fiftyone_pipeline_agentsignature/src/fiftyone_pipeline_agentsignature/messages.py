@@ -50,11 +50,6 @@ class Messages:
     NO_VALUE_PURPOSE_NOT_STATED = \
         "The agent does not say what its keys are for"
     NO_VALUE_NO_CARD = "No agent card available"
-    IS_CRAWLER_POSITION = \
-        "The agent signature element sets IsCrawler in Device Detection's " \
-        "data, so it has to come after Device Detection. In this pipeline " \
-        "Device Detection comes after it, so a signed request keeps the " \
-        "IsCrawler value Device Detection gives it."
     REGISTRY_TYPE = \
         "The registry must be an address or a list of addresses."
     LOG_REGISTRY_IGNORED = \

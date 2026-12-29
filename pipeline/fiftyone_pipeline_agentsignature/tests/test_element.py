@@ -23,9 +23,8 @@
 
 """
 The agent signature flow element in a pipeline. It gives the agent
-signature of each request under its own data key and, where the request
-carries a Web Bot Auth signature, sets IsCrawler true in Device Detection's
-data, whatever the outcome.
+signature of each request under its own data key, and leaves Device
+Detection's data as it is, whatever the outcome.
 """
 
 import json
@@ -36,12 +35,17 @@ import pytest
 from flask import Flask, request
 
 from fiftyone_pipeline_core.aspectproperty_value import AspectPropertyValue
+from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
+    BasicListEvidenceKeyFilter
 from fiftyone_pipeline_core.elementdata_dictionary import \
     ElementDataDictionary
 from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.logger import Logger
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_pipeline_core.web import webevidence
+from fiftyone_pipeline_engines.basic_dictionary_cache import \
+    BasicDictionaryCache
+from fiftyone_pipeline_engines.engine import Engine
 
 from fiftyone_pipeline_agentsignature import (
     AgentSignatureConfiguration,
@@ -98,41 +102,27 @@ SCHEME_KEYS = [
     "header.x-forwarded-proto"]
 
 
-class DeviceData(ElementDataDictionary):
-    """Device data that records every value set in it."""
-
-    def __init__(self, flow_element, contents):
-        super(DeviceData, self).__init__(flow_element, contents)
-        self.set_names = []
-
-    def set_value(self, name, value):
-        self.set_names.append(name)
-        return super(DeviceData, self).set_value(name, value)
-
-
 class StandIn(FlowElement):
     """Adds data under a key with the values given, standing in for an
     engine."""
 
-    def __init__(self, datakey, values, make=ElementDataDictionary):
+    def __init__(self, datakey, values):
         super(StandIn, self).__init__()
         self.datakey = datakey
         self.values = values
-        self.make = make
         self.properties = {
             name.lower(): {"name": name, "type": "string"}
             for name in values}
 
     def process_internal(self, flowdata):
-        flowdata.set_element_data(self.make(self, {
+        flowdata.set_element_data(ElementDataDictionary(self, {
             name: AspectPropertyValue(value=value)
             for name, value in self.values.items()}))
 
 
 def device_detection():
     """Device Detection's answer for a desktop Chrome, being no crawler."""
-    return StandIn("device", {"IsCrawler": False, "IsMobile": False},
-                   DeviceData)
+    return StandIn("device", {"IsCrawler": False, "IsMobile": False})
 
 
 class Recorder(Logger):
@@ -200,27 +190,6 @@ def run(evidence, **settings):
 
 def test_the_data_key_is_agent_signature():
     assert element().datakey == "agent-signature"
-
-
-def test_the_element_shares_device_detections_data():
-    assert "device" in element().shared_data_keys
-
-
-class CachedDeviceDetection(StandIn):
-    """Device Detection with a results cache that gives one instance of its
-    data to more than one request."""
-
-    def reuses_element_data(self):
-        return True
-
-
-def test_a_device_detection_that_reuses_its_data_refuses_the_pipeline():
-    cached = CachedDeviceDetection("device", {"IsCrawler": False})
-    with pytest.raises(ValueError) as raised:
-        build(cached, element())
-    message = str(raised.value)
-    assert "CachedDeviceDetection" in message
-    assert "AgentSignatureElement" in message
 
 
 def test_each_property_has_its_name_and_type():
@@ -503,7 +472,7 @@ def test_empty_signature_headers_are_absent(names, empty):
         flowdata = run(with_headers(prefix, **dict.fromkeys(names, empty)),
                        **settings)
         assert outcome(flowdata) == ("Absent", "NoSignature")
-        # Every value and message, and IsCrawler, is that of no header.
+        # Every value and message is that of no header.
         assert as_reference(flowdata) == as_reference(run(with_headers()))
         assert is_crawler(flowdata) is False
 
@@ -569,7 +538,7 @@ def test_empty_query_keys_leave_the_header_keys_read(empty):
         ("Verified", "Verified")
 
 
-# Setting IsCrawler.
+# Device Detection's data.
 
 def timeout_request():
     return sign(agent=SLOW_AGENT).evidence()
@@ -592,20 +561,15 @@ def no_agent_request():
                  {"wait_budget_seconds": SHORT_WAIT_SECONDS},
                  c.STATUS_TIMEOUT, id="timeout"),
 ])
-def test_every_outcome_of_a_web_bot_auth_signature_sets_is_crawler(
+def test_every_outcome_of_a_signature_leaves_device_data(
         make, settings, status):
-    flowdata = run(make(), **settings)
-    assert outcome(flowdata)[0] == status
-    device = flowdata.get("device")
-    value = device.get("IsCrawler")
-    assert value.has_value() is True
-    assert value.value() is True
-    # Every way of reading the device data gives the value set.
-    assert device.iscrawler.value() is True
-    assert device["IsCrawler"].value() is True
-    assert device.set_names == ["IsCrawler"]
-    assert device.get("IsMobile").value() is False
-    assert dict(flowdata.errors) == {}
+    for order in (1, -1):
+        elements = [device_detection(), element(**settings)][::order]
+        flowdata = process(build(*elements), make())
+        assert outcome(flowdata)[0] == status
+        assert is_crawler(flowdata) is False
+        assert flowdata.get("device").get("IsMobile").value() is False
+        assert dict(flowdata.errors) == {}
 
 
 def signature_alone():
@@ -633,22 +597,18 @@ def input_alone():
                           'agent1="https://signature-agent.test"'},
                  c.REASON_NO_SIGNATURE, id="signature-agent-alone"),
 ])
-def test_a_request_without_a_web_bot_auth_signature_leaves_device_data(
-        make, reason):
+def test_a_request_with_no_signature_to_check_says_why(make, reason):
     flowdata = run(make())
     assert outcome(flowdata)[1] == reason
-    device = flowdata.get("device")
-    assert device.set_names == []
-    assert device.get("IsCrawler").value() is False
+    assert is_crawler(flowdata) is False
     assert dict(flowdata.errors) == {}
 
 
-def test_an_unreadable_signature_agent_with_a_tagged_signature_sets_it():
+def test_an_unreadable_signature_agent_is_malformed():
     evidence = sign().evidence()
     evidence["header.signature-agent"] = "agent1=((("
     flowdata = run(evidence)
     assert outcome(flowdata) == (c.STATUS_INVALID, c.REASON_MALFORMED)
-    assert is_crawler(flowdata) is True
 
 
 def forwarded(evidence):
@@ -656,11 +616,10 @@ def forwarded(evidence):
             for key, value in evidence.items()}
 
 
-def test_a_signature_under_the_trusted_query_keys_sets_it():
+def test_a_signature_under_the_trusted_query_keys_is_checked():
     flowdata = run(forwarded(sign().evidence()),
                    trust_forwarded_evidence=True)
     assert outcome(flowdata) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
-    assert is_crawler(flowdata) is True
 
 
 ABSENT = (c.STATUS_ABSENT, c.REASON_NO_SIGNATURE)
@@ -702,7 +661,6 @@ def test_a_signature_passed_on_is_reported_and_not_read(evidence, expected):
     flowdata = run(evidence, http_client=http)
     assert outcome(flowdata) == expected
     assert is_crawler(flowdata) is False
-    assert flowdata.get("device").set_names == []
     assert http.requested == []
 
 
@@ -758,42 +716,49 @@ def test_a_pipeline_with_no_device_detection_runs_the_element():
     assert logger.warnings() == []
 
 
-def test_device_detection_after_the_element_writes_one_warning():
-    logger = Recorder()
-    pipeline = build(element(), device_detection(), logger=logger)
-    assert len(logger.warnings()) == 1
-    assert "after" in logger.warnings()[0]
-    # The element still gives its own properties, and Device Detection's
-    # value stands.
-    flowdata = process(pipeline, sign().evidence())
-    assert outcome(flowdata) == (c.STATUS_VERIFIED, c.REASON_VERIFIED)
-    assert is_crawler(flowdata) is False
+def test_the_element_logs_no_warning_wherever_it_is():
+    for elements in ([device_detection(), element()],
+                     [element(), device_detection()]):
+        logger = Recorder()
+        build(*elements, logger=logger)
+        assert logger.warnings() == []
 
 
-def test_a_logger_that_raises_leaves_the_pipeline_built():
-    class Raising(Recorder):
+class CachedDeviceDetection(Engine):
+    """Device Detection with a results cache, which gives one instance of its
+    data to more than one request."""
 
-        def log_internal(self, level, log):
-            super().log_internal(level, log)
-            raise RuntimeError("the logger failed")
+    def __init__(self):
+        super(CachedDeviceDetection, self).__init__()
+        self.datakey = "device"
+        self.properties = {"iscrawler": {"name": "IsCrawler", "type": "bool"}}
+        self.made = 0
 
-    logger = Raising()
-    pipeline = build(element(), device_detection(), logger=logger)
-    assert len(logger.warnings()) == 1
-    assert outcome(process(pipeline, sign().evidence())) == (
-        c.STATUS_VERIFIED, c.REASON_VERIFIED)
+    def get_evidence_key_filter(self):
+        return BasicListEvidenceKeyFilter(["header.user-agent"])
 
-
-def test_device_detection_before_the_element_writes_no_warning():
-    logger = Recorder()
-    build(device_detection(), element(), logger=logger)
-    assert logger.warnings() == []
+    def process_internal(self, flowdata):
+        self.made += 1
+        flowdata.set_element_data(ElementDataDictionary(self, {
+            "IsCrawler": AspectPropertyValue(value=False)}))
 
 
-def test_a_value_set_in_one_request_does_not_reach_the_next():
-    pipeline = build(device_detection(), element())
-    assert is_crawler(process(pipeline, sign().evidence())) is True
-    assert is_crawler(process(pipeline, {})) is False
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_a_shared_results_cache_works_beside_the_element(when):
+    engine = CachedDeviceDetection()
+    if when == "before":
+        engine.set_cache(BasicDictionaryCache())
+    pipeline = build(engine, element())
+    if when == "after":
+        engine.set_cache(BasicDictionaryCache())
+    agent = {"header.user-agent": "Chrome"}
+    answers = [process(pipeline, dict(evidence, **agent)) for evidence in (
+        sign().evidence(), corrupt(sign()).evidence(), {})]
+    assert [outcome(answer)[0] for answer in answers] == [
+        c.STATUS_VERIFIED, c.STATUS_INVALID, c.STATUS_ABSENT]
+    assert [is_crawler(answer) for answer in answers] == [False] * 3
+    # The device results came from the cache, and the signatures did not.
+    assert engine.made == 1
 
 
 # A pipeline the default builder makes, as the readme shows, which adds the
@@ -886,7 +851,6 @@ def as_reference(flowdata):
             written[name] = {"value": int(value.value().timestamp())}
         else:
             written[name] = {"value": value.value()}
-    written["iscrawler"] = is_crawler(flowdata)
     return written
 
 
@@ -895,7 +859,11 @@ def as_reference(flowdata):
 def test_every_value_matches_the_reference_element(parity_pipelines, case):
     flowdata = process(parity_pipelines(case.get("settings", {})),
                        case["evidence"])
-    assert as_reference(flowdata) == case["expected"]
+    expected = dict(case["expected"])
+    # The reference cases also say which requests carry a Web Bot Auth
+    # signature, which test_evaluator.py checks.
+    del expected["iscrawler"]
+    assert as_reference(flowdata) == expected
     assert dict(flowdata.errors) == {}
 
 

@@ -28,7 +28,6 @@ import unittest
 
 from fiftyone_ipintelligence_onpremise.constants import RESULTS_CLOSED
 from fiftyone_ipintelligence_onpremise.swig_data import SwigData
-from fiftyone_pipeline_core.aspectproperty_value import AspectPropertyValue
 
 
 class Value:
@@ -152,22 +151,6 @@ class SwigDataIndexTests(unittest.TestCase):
         self.assertEqual(
             [18.543, 1.063],
             [item["value"] for item in data.get_weighted("Latitude").value()])
-
-    def test_the_weighted_values_are_the_engines_own(self):
-        data = SwigData(FakeElement(), WeightedResults((1, 2)), "192.0.2.1")
-        data._set_values = {
-            "accuracyradius": AspectPropertyValue(no_value_message="set"),
-            "ip": AspectPropertyValue(value="set"),
-            "added": AspectPropertyValue(value="set")}
-        self.assertEqual("set", data.get("ip").value())
-        self.assertEqual(
-            [{"value": 1, "weighting": 0.75}, {"value": 2, "weighting": 0.25}],
-            data.get_weighted("AccuracyRadius").value())
-        self.assertEqual(
-            [{"value": "192.0.2.1", "weighting": 1.0}],
-            data.get_weighted("ip").value())
-        with self.assertRaisesRegex(Exception, "Property added not found"):
-            data.get_weighted("added")
 
     def test_an_excluded_property_raises_as_get_does(self):
         element = FakeElement()
