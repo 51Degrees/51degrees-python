@@ -36,6 +36,7 @@ import requests
 
 from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+from fiftyone_pipeline_engines_fiftyone import share_usage
 from fiftyone_pipeline_engines_fiftyone.share_usage import ShareUsage
 
 NO_DEFAULT_ELEMENTS = {
@@ -120,12 +121,15 @@ class PackageTests(unittest.TestCase):
         # The packages are invariant values, so the record after the first,
         # written within the hour, names none (usage-sharing-element.md
         # lines 181 to 209 at d79bbe3b).
-        usage = ShareUsage(**QUEUE_ONLY)
         # A record written before the lookup of the server's address ends
-        # does not count as carrying them, so wait for it.
-        if not usage._server_ip_found.wait(60):
-            raise AssertionError(
-                "The lookup of the server's address did not end.")
+        # does not count as carrying them, so wait for it. It gives an
+        # address at once, because the system's own lookup can take long.
+        with mock.patch.object(
+                share_usage, "host_address", lambda: "192.0.2.10"):
+            usage = ShareUsage(**QUEUE_ONLY)
+            if not usage._server_ip_found.wait(60):
+                raise AssertionError(
+                    "The lookup of the server's address did not end.")
         records = records_of(usage, [
             {"header.user-agent": "first"},
             {"header.user-agent": "second"},
