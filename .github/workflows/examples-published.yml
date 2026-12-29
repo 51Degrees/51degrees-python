@@ -197,6 +197,18 @@ jobs:
               return $false
             }
           }
+          # A package's latest version on PyPI. A connection can drop, and
+          # -MaximumRetryCount doesn't count that, so it's asked again here.
+          function Get-LatestOnPyPI([string]$Name) {
+            for ($try = 1; ; $try++) {
+              try {
+                return (Invoke-RestMethod "https://pypi.org/pypi/$Name/json").info.version
+              } catch {
+                if ($try -eq 5) { throw }
+                Start-Sleep -Seconds $PyPIRetrySeconds
+              }
+            }
+          }
           $names = Get-Content -Raw ci/packages.json | ConvertFrom-Json |
             Where-Object Publish | ForEach-Object { $_.Name -replace '_', '-' }
           $pins = foreach ($name in $names) {
@@ -215,7 +227,7 @@ jobs:
               }
             }
             if (-not $pinned) {
-              $pinned = (Invoke-RestMethod "https://pypi.org/pypi/$name/json").info.version
+              $pinned = Get-LatestOnPyPI $name
             }
             "$name==$pinned"
           }
