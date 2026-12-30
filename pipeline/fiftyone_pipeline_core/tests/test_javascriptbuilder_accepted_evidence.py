@@ -136,6 +136,7 @@ class AcceptedEvidenceTests(unittest.TestCase):
 
             def __init__(self):
                 self.pipelines = []
+                self.read = []
 
             def on_registration(self, pipeline):
                 pass
@@ -147,7 +148,7 @@ class AcceptedEvidenceTests(unittest.TestCase):
                 return False
 
             def process(self, flowdata):
-                pass
+                self.read.append(flowdata.evidence.get("query.campaign"))
 
             def close(self):
                 pass
@@ -159,12 +160,13 @@ class AcceptedEvidenceTests(unittest.TestCase):
 
         for element in (Plain(), NoneForUnknownNames()):
             with self.subTest(type(element).__name__):
-                pipeline = PipelineBuilder(
-                    {"add_javascript_builder": False}).add(element).build()
+                pipeline = PipelineBuilder().add(element).build()
                 self.addCleanup(pipeline.close)
                 flowdata = pipeline.create_flowdata()
-                flowdata.evidence.add("cookie.campaign", "summer")
+                flowdata.evidence.add_from_dict({
+                    "query.campaign": "winter", "cookie.campaign": "summer"})
                 flowdata.process()
+                self.assertEqual(["winter"], element.read)
                 self.assertEqual({"cookie.campaign": "summer"},
                                  flowdata.evidence.get_unaccepted())
 

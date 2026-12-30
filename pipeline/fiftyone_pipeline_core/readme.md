@@ -35,7 +35,7 @@ if the Pipeline has a JavaScript Builder. `PipelineBuilder.build()` adds one
 unless you turn it off, and a Pipeline from a configuration file has one
 only if the file lists it. If the value can change what your FlowElement
 gives, accept its key too. After processing that records no error, any other
-value that no FlowElement accepts is in
+value that no FlowElement accepts or keeps is in
 `flowdata.evidence.get_unaccepted()`, and `get` gives `None` for it.
 
 A Flow Data cannot be used by two threads at once. Create one for each
