@@ -1,0 +1,74 @@
+# Tests for ci/get-left-out-examples.ps1, which leaves out of a run against the
+# published packages the tests that need a change not yet released.
+
+Describe 'get-left-out-examples.ps1' {
+    BeforeAll {
+        # The scripts add to the run's summary, and a test's answers don't
+        # belong there.
+        $script:Summary = $env:GITHUB_STEP_SUMMARY
+        $env:GITHUB_STEP_SUMMARY = ''
+        $script:Script = Join-Path $PSScriptRoot 'get-left-out-examples.ps1'
+
+        # A list of the tests' own, as the real one is empty when every
+        # change is released.
+        $script:Examples = 'device-detection/fiftyone_devicedetection_examples'
+        $script:Entry = [pscustomobject]@{
+            Package = 'fiftyone_devicedetection_onpremise'
+            Until = '4.6.2'
+            Path = $script:Examples
+            Test = 'tests/__init__.py::Tests::test_a'
+            Needs = 'a change'
+        }
+        $script:OwnList = Join-Path $TestDrive 'own.json'
+        ConvertTo-Json @($script:Entry) | Set-Content $script:OwnList
+
+        function Get-LeftOut([string]$Version, [string]$Path, [string]$List) {
+            $published = Join-Path $TestDrive 'published.txt'
+            Get-Content -Raw (Join-Path $PSScriptRoot 'packages.json') |
+                ConvertFrom-Json |
+                ForEach-Object { "$($_.Name -replace '_', '-')==$Version" } |
+                Set-Content $published
+            $given = @{ Published = $published; Path = $Path }
+            if ($List) { $given.List = $List }
+            @(& $script:Script @given 6>$null)
+        }
+    }
+
+    AfterAll {
+        $env:GITHUB_STEP_SUMMARY = $script:Summary
+    }
+
+    It 'leaves out a listed test while its package has the older version' {
+        Get-LeftOut '4.6.2' $script:Examples $script:OwnList |
+            Should -Be $script:Entry.Test
+    }
+
+    It 'leaves out nothing with a later version' {
+        Get-LeftOut '4.6.10' $script:Examples $script:OwnList |
+            Should -BeNullOrEmpty
+    }
+
+    It 'leaves out nothing of examples with no entry' {
+        Get-LeftOut '4.6.2' `
+            'ip-intelligence/fiftyone_ipintelligence_examples' `
+            $script:OwnList |
+            Should -BeNullOrEmpty
+    }
+
+    It 'fails for a file that is not there' {
+        $list = Join-Path $TestDrive 'list.json'
+        $entry = $script:Entry.PSObject.Copy()
+        $entry.Test = 'moved_' + $entry.Test
+        ConvertTo-Json @($entry) | Set-Content $list
+        { Get-LeftOut '4.6.2' $entry.Path $list } | Should -Throw '*moved_*'
+    }
+
+    It 'finds every test the real list names' {
+        $real = Join-Path $PSScriptRoot 'unreleased-examples.json'
+        foreach ($group in Get-Content -Raw $real | ConvertFrom-Json |
+                Group-Object Path) {
+            Get-LeftOut '0.0.1' $group.Name $real |
+                Should -Be $group.Group.Test
+        }
+    }
+}
