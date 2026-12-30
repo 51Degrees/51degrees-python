@@ -166,9 +166,10 @@ class Evidence:
         accepted = self.flowdata.pipeline.get_evidence_key_filter()
         # An element that isn't a FlowElement may not have the method.
         keepers = [
-            element.keeps_evidence_key
-            for element in self.flowdata.pipeline.flow_elements
-            if hasattr(element, "keeps_evidence_key")]
+            keeps for keeps in (
+                getattr(element, "keeps_evidence_key", None)
+                for element in self.flowdata.pipeline.flow_elements)
+            if callable(keeps)]
 
         # Loop over a copy of the keys, as keys are removed on the way.
         for key in list(self.evidence):

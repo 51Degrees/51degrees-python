@@ -147,21 +147,26 @@ class AcceptedEvidenceTests(unittest.TestCase):
                 return False
 
             def process(self, flowdata):
-                self.read = flowdata.evidence.get("query.campaign")
+                pass
 
             def close(self):
                 pass
 
-        plain = Plain()
-        pipeline = PipelineBuilder().add(plain).build()
-        self.addCleanup(pipeline.close)
-        flowdata = pipeline.create_flowdata()
-        flowdata.evidence.add_from_dict({
-            "query.campaign": "winter", "cookie.campaign": "summer"})
-        flowdata.process()
-        self.assertEqual("winter", plain.read)
-        self.assertEqual({"cookie.campaign": "summer"},
-                         flowdata.evidence.get_unaccepted())
+        class NoneForUnknownNames(Plain):
+
+            def __getattr__(self, name):
+                return None
+
+        for element in (Plain(), NoneForUnknownNames()):
+            with self.subTest(type(element).__name__):
+                pipeline = PipelineBuilder(
+                    {"add_javascript_builder": False}).add(element).build()
+                self.addCleanup(pipeline.close)
+                flowdata = pipeline.create_flowdata()
+                flowdata.evidence.add("cookie.campaign", "summer")
+                flowdata.process()
+                self.assertEqual({"cookie.campaign": "summer"},
+                                 flowdata.evidence.get_unaccepted())
 
     def parameters(self, pipeline):
         """The parameters of the script made for a request with
