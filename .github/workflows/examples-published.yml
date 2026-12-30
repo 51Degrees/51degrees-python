@@ -11,7 +11,7 @@ name: Examples vs Published Packages
 # It runs by hand on a branch (gh workflow run "Examples vs Published
 # Packages" --ref <branch>), after each run of the two workflows that
 # publish, and on a pull request that changes this file or what it uses in
-# ci/, being the two scripts and the list below. A test of an example that
+# ci/, being the three scripts and the list below. A test of an example that
 # needs a change not yet released fails here until the release, unless
 # ci/unreleased-examples.json lists it, which is why it does not run on any
 # other pull request.
@@ -38,6 +38,7 @@ on:
       - '.github/workflows/examples-published.yml'
       - 'ci/get-published-versions.ps1'
       - 'ci/get-left-out-examples.ps1'
+      - 'ci/check-left-out-examples.ps1'
       - 'ci/unreleased-examples.json'
 
 permissions:
@@ -252,9 +253,10 @@ jobs:
           foreach ($run in $runs) {
             $report = Join-Path $results "$($run.Name).xml"
             Write-Host "::group::$($run.Name)"
-            $leftOut = @(./ci/get-left-out-examples.ps1 -Path $run.Path `
-                -Published '${{ runner.temp }}/published.txt' |
-              ForEach-Object { "--deselect=$_" })
+            $names = @(./ci/get-left-out-examples.ps1 -Path $run.Path `
+                -Published '${{ runner.temp }}/published.txt')
+            ./ci/check-left-out-examples.ps1 -Path $run.Path -Tests $names
+            $leftOut = @($names | ForEach-Object { "--deselect=$_" })
             Push-Location $run.Path
             python -m pytest -p no:cacheprovider -rs --continue-on-collection-errors `
               "--junit-xml=$report" @leftOut
