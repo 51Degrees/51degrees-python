@@ -161,6 +161,8 @@ class FlowElement(object):
         of this FlowElement, though it doesn't accept the key. A kept key
         isn't accepted, so filter_evidence_key is what anything that sends
         or shares evidence asks.
+        A Pipeline looks for this method once, when it is built, so give it
+        to the class and not to an element of a Pipeline already built.
 
         @type key: string
         @param key: The evidence key
