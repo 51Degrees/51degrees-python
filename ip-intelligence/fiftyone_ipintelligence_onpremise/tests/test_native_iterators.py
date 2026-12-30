@@ -180,6 +180,30 @@ class NativeIteratorsTests(unittest.TestCase):
             "True, True, True, True]",
             self.run_check(VECTOR_ERRORS))
 
+    def test_a_list_copies_the_weighted_values_it_is_given(self):
+        self.assertEqual(
+            "['two', 'two', 'one'] [1.0, 1.0, 1.0] 65535 b'utf8'",
+            self.run_check("\n".join([
+                "import fiftyone_%s_onpremise.%s as module",
+                "value = module.WeightedStringListSwig(1)[0]",
+                "value.setValue('one')",
+                "value.setShortRawWeight(65535)",
+                "values = module.WeightedStringListSwig([value, value])",
+                "values.append(value)",
+                "value.setValue('two')",
+                "values[0:1] = [value]",
+                "values.__setslice__(1, 2, (value,))",
+                "text = module.WeightedUTF8StringListSwig(1)[0]",
+                "text.setValue(module.UTF8StringSwig(list(b'utf8')))",
+                "texts = module.WeightedUTF8StringListSwig()",
+                "texts.append(text)",
+                "text.setValue(module.UTF8StringSwig(list(b'other')))",
+                "print([v.getValue() for v in values],",
+                "      [v.getWeight() for v in values],",
+                "      values[0].getShortRawWeight(),",
+                "      bytes(texts[0].getValue()))",
+            ]) % MODULE))
+
     def test_iterators_into_a_container_are_not_wrapped(self):
         self.assertEqual("[] ['header.b']", self.run_check(NOT_WRAPPED))
 

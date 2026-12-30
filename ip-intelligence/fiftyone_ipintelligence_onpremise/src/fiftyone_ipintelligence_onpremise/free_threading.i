@@ -147,6 +147,11 @@ public:
 }
 %enddef
 
+/* Processing. */
+FIFTYONE_CHECKED(EngineBase::processBase)
+FIFTYONE_CHECKED(EngineIpi::process)
+FIFTYONE_CHECKED(EngineIpi::processBase)
+
 /* A string map, which evidence is. */
 FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::__setitem__))
 FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::__delitem__))
@@ -345,6 +350,13 @@ FIFTYONE_LOCKED(EngineBase::getAutomaticUpdatesEnabled, swig_obj[0])
  * locks the configuration, as its setters and getters do. */
 FIFTYONE_LOCKED(EngineIpi::EngineIpi, swig_obj[1])
 
+/* A weighted value. */
+FIFTYONE_CHECKED(WeightedValue::getValue)
+FIFTYONE_CHECKED(WeightedValue::setValue)
+FIFTYONE_CHECKED(WeightedValue::getWeight)
+FIFTYONE_CHECKED(WeightedValue::getShortRawWeight)
+FIFTYONE_CHECKED(WeightedValue::setShortRawWeight)
+
 /* getMetaData returns an object that belongs to the engine, and keeps
  * the Python object of the engine it came from, so the engine outlives
  * it. getKeys returns a copy of the engine's key list, which the caller
@@ -419,3 +431,31 @@ FIFTYONE_COPIED_ITEM(double)
         if val is not None:
             val._fiftyone_owner = self
 %}
+
+/* Every read of a results object. */
+%define FIFTYONE_CHECKED_RESULTS(class)
+FIFTYONE_CHECKED(class::containsProperty)
+FIFTYONE_CHECKED(class::getAvailableProperties)
+FIFTYONE_CHECKED(class::getProperties)
+FIFTYONE_CHECKED(class::getPropertyName)
+FIFTYONE_CHECKED(class::getValueAsBool)
+FIFTYONE_CHECKED(class::getValueAsDouble)
+FIFTYONE_CHECKED(class::getValueAsInteger)
+FIFTYONE_CHECKED(class::getValueAsStrictBool)
+FIFTYONE_CHECKED(class::getValueAsStrictDouble)
+FIFTYONE_CHECKED(class::getValueAsStrictInteger)
+FIFTYONE_CHECKED(class::getValueAsString)
+FIFTYONE_CHECKED(class::getValues)
+FIFTYONE_CHECKED(class::copyValueAsUTF8String)
+FIFTYONE_CHECKED(class::getTargetIpAddress)
+FIFTYONE_CHECKED(class::getValueAsIpAddress)
+FIFTYONE_CHECKED(class::getValueAsUTF8String)
+FIFTYONE_CHECKED(class::getValuesAsWeightedBoolList)
+FIFTYONE_CHECKED(class::getValuesAsWeightedDoubleList)
+FIFTYONE_CHECKED(class::getValuesAsWeightedIntegerList)
+FIFTYONE_CHECKED(class::getValuesAsWeightedStringList)
+FIFTYONE_CHECKED(class::getValuesAsWeightedUTF8StringList)
+FIFTYONE_CHECKED(class::getValuesAsWeightedWKTStringList)
+%enddef
+FIFTYONE_CHECKED_RESULTS(ResultsBase)
+FIFTYONE_CHECKED_RESULTS(ResultsIpi)

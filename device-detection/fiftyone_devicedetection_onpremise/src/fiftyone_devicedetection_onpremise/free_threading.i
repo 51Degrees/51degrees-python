@@ -147,6 +147,13 @@ public:
 }
 %enddef
 
+/* Processing. */
+FIFTYONE_CHECKED(EngineBase::processBase)
+FIFTYONE_CHECKED(EngineDeviceDetection::processDeviceDetection)
+FIFTYONE_CHECKED(EngineHash::process)
+FIFTYONE_CHECKED(EngineHash::processBase)
+FIFTYONE_CHECKED(EngineHash::processDeviceDetection)
+
 /* A string map, which evidence is. */
 FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::__setitem__))
 FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::__delitem__))
@@ -383,7 +390,7 @@ static std::mutex fiftyoneDefaultKeyMutex;
 }
 
 /* Making a transform with a capacity the library cannot hold raises an
- * error, and so does a call that cannot grow its buffer. */
+ * error. */
 FIFTYONE_CHECKED(Transform::fromJsonGHEV)
 FIFTYONE_CHECKED(Transform::fromBase64GHEV)
 FIFTYONE_CHECKED(Transform::fromSUA)
@@ -395,7 +402,7 @@ FIFTYONE_CHECKED(Transform::fromSUA)
 }
 
 /* Making a results serializer with a size the library cannot hold raises an
- * error, and so does a call that cannot grow its buffer. */
+ * error. A call that cannot grow its buffer gives an empty string. */
 FIFTYONE_CHECKED(ResultsHashSerializer::allValuesJson)
 %exception ResultsHashSerializer::ResultsHashSerializer {
 	try {
@@ -448,3 +455,31 @@ FIFTYONE_LOCKED(EngineHash::EngineHash, swig_obj[1])
         if val is not None:
             val = val[:]
 %}
+
+/* Every read of a results object. */
+%define FIFTYONE_CHECKED_RESULTS(class)
+FIFTYONE_CHECKED(class::containsProperty)
+FIFTYONE_CHECKED(class::getAvailableProperties)
+FIFTYONE_CHECKED(class::getProperties)
+FIFTYONE_CHECKED(class::getPropertyName)
+FIFTYONE_CHECKED(class::getValueAsBool)
+FIFTYONE_CHECKED(class::getValueAsDouble)
+FIFTYONE_CHECKED(class::getValueAsInteger)
+FIFTYONE_CHECKED(class::getValueAsStrictBool)
+FIFTYONE_CHECKED(class::getValueAsStrictDouble)
+FIFTYONE_CHECKED(class::getValueAsStrictInteger)
+FIFTYONE_CHECKED(class::getValueAsString)
+FIFTYONE_CHECKED(class::getValues)
+FIFTYONE_CHECKED(class::getDeviceId)
+FIFTYONE_CHECKED(class::getDifference)
+FIFTYONE_CHECKED(class::getDrift)
+FIFTYONE_CHECKED(class::getIterations)
+FIFTYONE_CHECKED(class::getMatchedNodes)
+FIFTYONE_CHECKED(class::getMethod)
+FIFTYONE_CHECKED(class::getTrace)
+FIFTYONE_CHECKED(class::getUserAgent)
+FIFTYONE_CHECKED(class::getUserAgents)
+%enddef
+FIFTYONE_CHECKED_RESULTS(ResultsBase)
+FIFTYONE_CHECKED_RESULTS(ResultsDeviceDetection)
+FIFTYONE_CHECKED_RESULTS(ResultsHash)

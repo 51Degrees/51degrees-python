@@ -190,6 +190,21 @@ class NativeIteratorsTests(unittest.TestCase):
             "    print(type(error).__name__)",
         ]) % MODULE))
 
+    def test_a_transform_grows_its_buffer(self):
+        self.assertEqual("[1, 300, 2]", self.run_check("\n".join([
+            "import fiftyone_%s_onpremise.%s as module",
+            "transform = module.Transform(16)",
+            "found = []",
+            "for length in (1, 300, 2):",
+            "    headers = transform.fromJsonGHEV(",
+            "        '{\"brands\":[{\"brand\":\"' + 'b' * length +",
+            "        '\",\"version\":\"1\"}],\"mobile\":false,'",
+            "        '\"platform\":\"Linux\"}')",
+            "    assert headers['sec-ch-ua-platform'] == '\"Linux\"'",
+            "    found.append(headers['sec-ch-ua'].count('b'))",
+            "print(found)",
+        ]) % MODULE))
+
     def test_iterators_into_a_container_are_not_wrapped(self):
         self.assertEqual("[] ['header.b']", self.run_check(NOT_WRAPPED))
 

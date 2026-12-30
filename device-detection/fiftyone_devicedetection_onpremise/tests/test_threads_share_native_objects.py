@@ -84,15 +84,28 @@ SHARED_RESULTS = SETUP + "\n" + "\n".join([
     "device = flowdata.device",
     "names = sorted(pipeline.get_element('device').get_properties())",
     "lock = threading.Lock()",
+    "errors = []",
+    "def read():",
+    "    found = []",
+    "    for name in names:",
+    "        with lock:",
+    "            value = device.get(name)",
+    "            found.append(",
+    "                value.has_value() and str(value.value()))",
+    "    return found",
+    "expected = read()",
     "def work():",
     "    while time.time() < stop:",
-    "        for name in names:",
-    "            try:",
-    "                with lock:",
-    "                    device.get(name).has_value()",
-    "            except Exception:",
-    "                pass",
+    "        try:",
+    "            if read() != expected:",
+    "                errors.append('changed')",
+    "        except Exception as error:",
+    "            errors.append(error)",
+    "        if errors:",
+    "            return",
     "run(work)",
+    "if errors:",
+    "    sys.exit(repr(errors))",
 ])
 
 
@@ -298,6 +311,8 @@ class ThreadsShareNativeObjectsTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
         self.assertEqual("done", result.stdout.strip())
 
+    @unittest.skipUnless(
+        os.path.exists(DATA_FILE), "the data file is not in cxx/data")
     def test_threads_read_one_results_object(self):
         self.run_on_this_build(SHARED_RESULTS, DATA_FILE)
 
