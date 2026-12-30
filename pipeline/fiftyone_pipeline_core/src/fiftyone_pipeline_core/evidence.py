@@ -164,18 +164,13 @@ class Evidence:
             return
 
         accepted = self.flowdata.pipeline.get_evidence_key_filter()
-        # An element that isn't a FlowElement may not have the method.
-        keepers = [
-            keeps for keeps in (
-                getattr(element, "keeps_evidence_key", None)
-                for element in self.flowdata.pipeline.flow_elements)
-            if callable(keeps)]
+        keeps = self.flowdata.pipeline.keeps_evidence_key
 
         # Loop over a copy of the keys, as keys are removed on the way.
         for key in list(self.evidence):
             if str(key).lower() == HTTP_REQUEST_KEY or \
                     not (accepted.filter_evidence_key(key) or
-                         any(keeps(key) for keeps in keepers)):
+                         keeps(key)):
                 self.unaccepted[key] = self.evidence.pop(key)
                 del self.keys[str(key).lower()]
 
