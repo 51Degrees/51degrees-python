@@ -18,24 +18,30 @@ $ErrorActionPreference = 'Stop'
 
 if ($Tests.Count -eq 0) { return }
 
-function Get-Collected([string[]]$Arguments) {
+function Get-Tests([string[]]$Listing) {
     # A test with parameters is listed once for each, with them in brackets.
-    & $Collect $Arguments | Where-Object { $_ -match '^\S+\.py::' } |
+    $Listing | Where-Object { $_ -match '^\S+\.py::' } |
         ForEach-Object { $_ -replace '\[.*$', '' } | Sort-Object -Unique
 }
 
 Push-Location $Path
 try {
-    $all = @(Get-Collected @())
-    $kept = @(Get-Collected ($Tests | ForEach-Object { "--deselect=$_" }))
+    $listing = @(& $Collect @())
+    $all = @(Get-Tests $listing)
+    $kept = @(Get-Tests (& $Collect @($Tests | ForEach-Object { "--deselect=$_" })))
 } finally {
     Pop-Location
 }
 $gone = @($all | Where-Object { $kept -cnotcontains $_ })
 $wrong = @($Tests | Where-Object { $gone -cnotcontains $_ } |
-    ForEach-Object { "$_ is listed, and pytest would run it." })
+    ForEach-Object {
+        "$_ is listed, and pytest has no test of that name to leave out. " +
+            'Give the whole name of a test, without brackets.'
+    })
 $wrong += @($gone | Where-Object { $Tests -cnotcontains $_ } |
     ForEach-Object { "$_ is not listed, and pytest would leave it out." })
 if ($wrong) {
+    # A file that can't be imported has no tests, and pytest says why.
+    $listing | Out-Host
     throw "ci/unreleased-examples.json is wrong for ${Path}: $($wrong -join ' ')"
 }

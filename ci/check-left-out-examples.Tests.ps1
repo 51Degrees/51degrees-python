@@ -48,8 +48,9 @@ Describe 'check-left-out-examples.ps1' {
         'tests/test_a.py::First::test_two'
         'tests/test_a.py::Second::test_three'
         'tests/test_c.py::test_alone'
+        'tests/test_a.py::Second::test_each[1]'
     ) {
-        { Test-LeftOut $_ } | Should -Throw "*$_ is listed, and pytest would run it.*"
+        { Test-LeftOut $_ } | Should -Throw "*$([WildcardPattern]::Escape($_)) is listed, and pytest has no test of that name*"
     }
 
     It 'fails for a name that leaves out another test too' {
