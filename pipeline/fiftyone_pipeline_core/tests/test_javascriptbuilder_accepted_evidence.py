@@ -126,6 +126,43 @@ class AcceptedEvidenceTests(unittest.TestCase):
                 self.assertEqual({"cookie.campaign": "summer"},
                                  flowdata.evidence.get_unaccepted())
 
+    def test_an_element_that_is_not_a_flow_element_processes(self):
+        """A class of its own needs no keeps_evidence_key method."""
+
+        class Plain:
+            datakey = "plain"
+            exclude_from_messages = False
+            properties = {}
+
+            def __init__(self):
+                self.pipelines = []
+
+            def on_registration(self, pipeline):
+                pass
+
+            def get_properties(self):
+                return {}
+
+            def filter_evidence_key(self, key):
+                return False
+
+            def process(self, flowdata):
+                self.read = flowdata.evidence.get("query.campaign")
+
+            def close(self):
+                pass
+
+        plain = Plain()
+        pipeline = PipelineBuilder().add(plain).build()
+        self.addCleanup(pipeline.close)
+        flowdata = pipeline.create_flowdata()
+        flowdata.evidence.add_from_dict({
+            "query.campaign": "winter", "cookie.campaign": "summer"})
+        flowdata.process()
+        self.assertEqual("winter", plain.read)
+        self.assertEqual({"cookie.campaign": "summer"},
+                         flowdata.evidence.get_unaccepted())
+
     def parameters(self, pipeline):
         """The parameters of the script made for a request with
         query.field."""

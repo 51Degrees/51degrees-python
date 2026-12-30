@@ -539,7 +539,6 @@ class JavascriptBuilderElement(FlowElement):
 
         return str(key).lower().startswith("query.")
 
-
     def process_internal(self, flowdata):
 
         """!
