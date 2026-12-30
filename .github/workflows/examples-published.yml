@@ -10,10 +10,11 @@ name: Examples vs Published Packages
 #
 # It runs by hand on a branch (gh workflow run "Examples vs Published
 # Packages" --ref <branch>), after each run of the two workflows that
-# publish, and on a pull request that changes this file. A test of an example
-# that needs a change not yet released fails here until the release, unless
-# ci/unreleased-examples.json lists it, which is why it does not run on other
-# pull requests.
+# publish, and on a pull request that changes this file or what it uses in
+# ci/, being the two scripts and the list below. A test of an example that
+# needs a change not yet released fails here until the release, unless
+# ci/unreleased-examples.json lists it, which is why it does not run on any
+# other pull request.
 #
 # The tests run on the free data files, with the TAC data file the data file
 # update example's tests need and the keys the cloud tests need. A missing

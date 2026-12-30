@@ -3,6 +3,10 @@
 
 Describe 'get-left-out-examples.ps1' {
     BeforeAll {
+        # The scripts add to the run's summary, and a test's answers don't
+        # belong there.
+        $script:Summary = $env:GITHUB_STEP_SUMMARY
+        $env:GITHUB_STEP_SUMMARY = ''
         $script:Script = Join-Path $PSScriptRoot 'get-left-out-examples.ps1'
         $script:Entries = Get-Content -Raw (Join-Path $PSScriptRoot `
             'unreleased-examples.json') | ConvertFrom-Json
@@ -17,6 +21,10 @@ Describe 'get-left-out-examples.ps1' {
             if ($List) { $given.List = $List }
             @(& $script:Script @given 6>$null)
         }
+    }
+
+    AfterAll {
+        $env:GITHUB_STEP_SUMMARY = $script:Summary
     }
 
     It 'leaves out each listed test while its package has the older version' {

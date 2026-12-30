@@ -6,6 +6,10 @@
 
 Describe 'get-published-versions.ps1' {
     BeforeAll {
+        # The scripts add to the run's summary, and a test's answers don't
+        # belong there.
+        $script:Summary = $env:GITHUB_STEP_SUMMARY
+        $env:GITHUB_STEP_SUMMARY = ''
         $script:Source = Join-Path $PSScriptRoot 'get-published-versions.ps1'
 
         # Runs the script in a PowerShell of its own, because it can exit.
@@ -64,6 +68,10 @@ exit $LASTEXITCODE
                 Remove-Item -Recurse -Force $folder
             }
         }
+    }
+
+    AfterAll {
+        $env:GITHUB_STEP_SUMMARY = $script:Summary
     }
 
     It 'pins each package to its latest version' {
