@@ -95,6 +95,37 @@ class AcceptedEvidenceTests(unittest.TestCase):
             json.loads(PARAMETERS.search(script).group(1)))
         self.assertNotIn("left-out", script)
 
+    def test_an_element_can_read_query_evidence_it_does_not_accept(self):
+        """The script does not carry it, with a callback URL or without."""
+
+        class Reading(Accepting):
+
+            def process_internal(self, flowdata):
+                self.read = [flowdata.evidence.get(key) for key in (
+                    "query.campaign", "Query.Campaign", "cookie.campaign")]
+
+        for settings in ({"endpoint": "/json", "minify": False},
+                         {"minify": False}):
+            with self.subTest(settings):
+                reading = Reading()
+                pipeline = PipelineBuilder(
+                    {"javascript_builder_settings": settings}) \
+                    .add(reading).build()
+                self.addCleanup(pipeline.close)
+                flowdata = pipeline.create_flowdata()
+                flowdata.evidence.add_from_dict({
+                    "header.host": "example.com",
+                    "query.campaign": "winter",
+                    "cookie.campaign": "summer"})
+                flowdata.process()
+                self.assertEqual(["winter", "winter", None], reading.read)
+                self.assertFalse(pipeline.get_evidence_key_filter()
+                                 .filter_evidence_key("query.campaign"))
+                self.assertNotIn(
+                    "winter", flowdata.javascriptbuilder.javascript)
+                self.assertEqual({"cookie.campaign": "summer"},
+                                 flowdata.evidence.get_unaccepted())
+
     def parameters(self, pipeline):
         """The parameters of the script made for a request with
         query.field."""

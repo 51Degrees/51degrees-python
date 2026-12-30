@@ -154,6 +154,24 @@ class FlowElement(object):
 
         return filter.filter_evidence_key(key)
 
+    def keeps_evidence_key(self, key):
+
+        """!
+        Whether evidence stays readable with FlowData.evidence.get() because
+        of this FlowElement, though it doesn't accept the key. A kept key
+        isn't accepted, so filter_evidence_key is what anything that sends
+        or shares evidence asks.
+
+        @type key: string
+        @param key: The evidence key
+
+        @rtype: bool
+        @return: False, unless a FlowElement overrides this
+
+        """
+
+        return False
+
     def process_internal(self, flowdata):
 
         """!
