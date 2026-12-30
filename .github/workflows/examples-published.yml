@@ -10,9 +10,10 @@ name: Examples vs Published Packages
 #
 # It runs by hand on a branch (gh workflow run "Examples vs Published
 # Packages" --ref <branch>), after each run of the two workflows that
-# publish, and on a pull request that changes this file. An example that
-# needs a change not yet released fails here until the release, which is why
-# it does not run on other pull requests.
+# publish, and on a pull request that changes this file. A test of an example
+# that needs a change not yet released fails here until the release, unless
+# ci/unreleased-examples.json lists it, which is why it does not run on other
+# pull requests.
 #
 # The tests run on the free data files, with the TAC data file the data file
 # update example's tests need and the keys the cloud tests need. A missing
@@ -35,6 +36,8 @@ on:
     paths:
       - '.github/workflows/examples-published.yml'
       - 'ci/get-published-versions.ps1'
+      - 'ci/get-left-out-examples.ps1'
+      - 'ci/unreleased-examples.json'
 
 permissions:
   contents: read
@@ -248,9 +251,12 @@ jobs:
           foreach ($run in $runs) {
             $report = Join-Path $results "$($run.Name).xml"
             Write-Host "::group::$($run.Name)"
+            $leftOut = @(./ci/get-left-out-examples.ps1 -Path $run.Path `
+                -Published '${{ runner.temp }}/published.txt' |
+              ForEach-Object { "--deselect=$_" })
             Push-Location $run.Path
             python -m pytest -p no:cacheprovider -rs --continue-on-collection-errors `
-              "--junit-xml=$report"
+              "--junit-xml=$report" @leftOut
             $code = $LASTEXITCODE
             Pop-Location
             Write-Host '::endgroup::'
