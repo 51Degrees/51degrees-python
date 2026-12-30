@@ -104,7 +104,7 @@ class Constants:
     EVIDENCE_OTHER = "other"
     
     # warning message to be shown for conflicted evidences
-    WARNING_MESSAGE = "WARNING: '{}:{}' evidence conflicts with "
+    WARNING_MESSAGE = "WARNING: '{}' evidence conflicts with "
     
     # error message when non-success status is returned.
     MESSAGE_ERROR_CODE_RETURNED = "Cloud service at '{}' returned status code '{}' with content {}"

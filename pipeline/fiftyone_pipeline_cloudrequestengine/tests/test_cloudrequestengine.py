@@ -198,13 +198,9 @@ class TestCloudRequestEngine(CloudRequestEngineTestsBase):
             # Verify warning is thrown.
             self.assertTrue(len(w) == 1)
             self.assertTrue(issubclass(w[-1].category, UserWarning))
-            self.assertIn(
+            self.assertEqual(
                 TestConstants.PRECENDENCE_WARNING.format(
-                    evidence1_parts[0],
-                    evidence1_parts[1],
-                    evidence2_parts[0],
-                    evidence2_parts[1]
-                ),
+                    evidence1_parts[0], evidence2_parts[0]),
                 str(w[-1].message),
             )
         else:
