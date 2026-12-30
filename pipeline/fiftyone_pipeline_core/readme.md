@@ -69,7 +69,7 @@ When an element raises an error, the Pipeline keeps and logs its traceback as te
 
 ## Requirements
 
-* Python 3.8+
+* Python 3.10+
 * The `flask` python library to run the web examples
 
 ## Find out more
