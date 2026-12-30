@@ -30,6 +30,7 @@ https://github.com/51Degrees/specifications/blob/3e83bc71b118402bc37299dd5de1036
 import json
 import re
 import unittest
+from unittest import mock
 
 from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
     BasicListEvidenceKeyFilter
@@ -169,6 +170,37 @@ class AcceptedEvidenceTests(unittest.TestCase):
                 self.assertEqual(["winter"], element.read)
                 self.assertEqual({"cookie.campaign": "summer"},
                                  flowdata.evidence.get_unaccepted())
+
+    def test_a_pipeline_asks_only_the_elements_that_can_keep_evidence(self):
+
+        class Keeping(Accepting):
+
+            def keeps_evidence_key(self, key):
+                return key == "cookie.by-class"
+
+        class KeepingFromInit(Accepting):
+
+            def __init__(self):
+                super().__init__()
+                self.keeps_evidence_key = lambda key: key == "cookie.by-init"
+
+        elements = [Accepting(), Keeping(), KeepingFromInit()]
+        for index, element in enumerate(elements):
+            element.datakey = "element%d" % index
+        builder = PipelineBuilder({
+            "add_javascript_builder": False,
+            "use_setheader_properties": False})
+        for element in elements:
+            builder.add(element)
+        with mock.patch.object(
+                FlowElement, "keeps_evidence_key", autospec=True,
+                return_value=False) as base:
+            pipeline = builder.build()
+            self.addCleanup(pipeline.close)
+            self.assertTrue(pipeline.keeps_evidence_key("cookie.by-class"))
+            self.assertTrue(pipeline.keeps_evidence_key("cookie.by-init"))
+            self.assertFalse(pipeline.keeps_evidence_key("cookie.other"))
+            base.assert_not_called()
 
     def parameters(self, pipeline):
         """The parameters of the script made for a request with

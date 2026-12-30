@@ -153,7 +153,7 @@ class Pipeline:
         self._evidence_keepers = tuple(
             element for element in self._flow_elements
             if callable(getattr(element, "keeps_evidence_key", None))
-            and getattr(type(element), "keeps_evidence_key", None)
+            and getattr(element.keeps_evidence_key, "__func__", None)
             is not FlowElement.keeps_evidence_key)
 
         self.logger = logger
