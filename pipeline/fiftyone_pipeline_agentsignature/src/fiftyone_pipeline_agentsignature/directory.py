@@ -78,6 +78,7 @@ HTTPS_SCHEME = "https"
 # form.
 LEGACY_IPV4 = re.compile(r"^[0-9a-fA-FxX.]+$")
 MAX_AGE = re.compile(r"(?:^|[,\s])max-age\s*=\s*\"?(\d+)\"?", re.IGNORECASE)
+MAX_AGE_DIGITS = 10
 TIMED_OUT = "the fetch took longer than its limit"
 ADDRESS_REFUSED = "the address may not be fetched"
 # The most addresses of one host a fetch tries to connect to.
@@ -1303,7 +1304,11 @@ def _max_age(cache_control):
     if not cache_control:
         return None
     match = MAX_AGE.search(cache_control)
-    return int(match.group(1)) if match else None
+    if not match:
+        return None
+    digits = match.group(1).lstrip("0")
+    # An age with more digits than this is longer than any lifetime.
+    return int(digits[:MAX_AGE_DIGITS] or "0")
 
 
 def verify_response_signature(url, headers, body, directory):
