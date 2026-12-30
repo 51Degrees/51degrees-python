@@ -25,11 +25,18 @@ $root = Split-Path $PSScriptRoot
 foreach ($entry in Get-Content -Raw $List | ConvertFrom-Json) {
     if ($entry.Path -ne $Path) { continue }
     # A test that was renamed would run again unseen, so it is an error.
+    # So is one that names the wrong class or leaves it out, as pytest would
+    # still run it. Only a test outside a class starts its line.
     $file, [string[]]$names = $entry.Test -split '::'
     $source = Join-Path $root $Path $file
-    if (-not (Test-Path $source) -or
-        -not (Select-String -Quiet -Path $source -Pattern "def $($names[-1])\(")) {
-        throw "$($entry.Test) is in ci/unreleased-examples.json and not in $Path."
+    $patterns = @($names | Select-Object -SkipLast 1 |
+        ForEach-Object { "^\s*class $_\b" })
+    $patterns += ($patterns ? '^\s+' : '^') + "(async )?def $($names[-1])\("
+    foreach ($pattern in $patterns) {
+        if (-not (Test-Path $source) -or
+            -not (Select-String -Quiet -CaseSensitive -Path $source -Pattern $pattern)) {
+            throw "$($entry.Test) is in ci/unreleased-examples.json and not in $Path."
+        }
     }
     $version = $versions[$entry.Package -replace '_', '-']
     if ($null -eq $version) {

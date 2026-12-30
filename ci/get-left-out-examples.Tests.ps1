@@ -10,19 +10,22 @@ Describe 'get-left-out-examples.ps1' {
         $script:Script = Join-Path $PSScriptRoot 'get-left-out-examples.ps1'
 
         # A list of the tests' own, as the real one is empty when every
-        # change is released. It names the first test of an examples package.
+        # change is released. It names the first test that is in a class.
         $script:Examples = 'device-detection/fiftyone_devicedetection_examples'
         $found = Get-ChildItem -Recurse -Filter 'test_*.py' `
             (Join-Path $PSScriptRoot '..' $script:Examples) |
             Sort-Object FullName |
-            Select-String -Pattern '^\s*def (test_\w+)\(' | Select-Object -First 1
+            Select-String -Pattern '^\s+def (test_\w+)\(' | Select-Object -First 1
+        $class = Get-Content $found.Path -TotalCount $found.LineNumber |
+            Select-String -Pattern '^class (\w+)' | Select-Object -Last 1
         $root = Resolve-Path (Join-Path $PSScriptRoot '..' $script:Examples)
         $file = [IO.Path]::GetRelativePath($root, $found.Path) -replace '\\', '/'
         $script:Entry = [pscustomobject]@{
             Package = 'fiftyone_devicedetection_onpremise'
             Until = '4.6.2'
             Path = $script:Examples
-            Test = "${file}::$($found.Matches[0].Groups[1].Value)"
+            Test = "${file}::$($class.Matches[0].Groups[1].Value)" +
+                "::$($found.Matches[0].Groups[1].Value)"
             Needs = 'a change'
         }
         $script:OwnList = Join-Path $TestDrive 'own.json'
@@ -49,12 +52,16 @@ Describe 'get-left-out-examples.ps1' {
             Should -Be $script:Entry.Test
     }
 
-    It 'leaves out a listed test that is in a class' {
+    It 'fails for a test with <Name>' -ForEach @(
+        @{ Name = 'no class'; Replace = '::\w+::'; With = '::' }
+        @{ Name = 'a wrong class'; Replace = '::\w+::'; With = '::Another::' }
+        @{ Name = 'part of its class'; Replace = '::(\w+)\w::'; With = '::$1::' }
+    ) {
         $list = Join-Path $TestDrive 'list.json'
         $entry = $script:Entry.PSObject.Copy()
-        $entry.Test = $entry.Test -replace '::', '::Tests::'
+        $entry.Test = $entry.Test -replace $Replace, $With
         ConvertTo-Json @($entry) | Set-Content $list
-        Get-LeftOut '4.6.2' $entry.Path $list | Should -Be $entry.Test
+        { Get-LeftOut '4.6.2' $entry.Path $list } | Should -Throw '*and not in*'
     }
 
     It 'leaves out nothing with a later version' {
