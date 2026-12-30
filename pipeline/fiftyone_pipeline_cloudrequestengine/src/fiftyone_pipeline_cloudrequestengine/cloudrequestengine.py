@@ -1727,27 +1727,28 @@ class CloudRequestEngine(Engine):
                 query_data[suffix] = evidenceValue
             # If the queryParameter exists already.
             else:
-                # Get the conflicting pieces of evidence and then log a 
-                # warning, if the evidence prefix is not query. Otherwise a
-                # warning is not needed as query evidence is expected 
-                # to overwrite any existing evidence with the same suffix.
+                # Get the names of the conflicting pieces of evidence and then
+                # log a warning that names them, if the evidence prefix is not
+                # query. Otherwise a warning is not needed as query evidence
+                # is expected to overwrite any existing evidence with the same
+                # suffix.
                 if (prefix.lower() != Constants.EVIDENCE_QUERY_PREFIX):
-                    conflicts = {}
-                    for key, value in all_evidence.items(): 
-                        if(key.lower() != evidenceKey.lower() and suffix.lower() in key.lower()):
-                            conflicts[key] = value
+                    conflicts = [
+                        key for key in all_evidence
+                        if key.lower() != evidenceKey.lower()
+                        and suffix.lower() in key.lower()]
 
                     warningMessage = Constants.WARNING_MESSAGE \
-                                        .format(evidenceKey, evidenceValue) 
-                        
-                    conflictStr = ', '.join('{}:{}'.format(key, value) \
-                                for key, value in conflicts.items())
+                                        .format(evidenceKey)
+
+                    conflictStr = ', '.join(conflicts)
                     
                     if conflictStr:
                         # Writes (hidden) for the License Key, a sealed
-                        # result, or a transaction, whether or not a request
-                        # is being processed. get_content adds those of the
-                        # evidence it leaves out of all_evidence.
+                        # result, or a transaction in a name, whether or not
+                        # a request is being processed. get_content adds
+                        # those of the evidence it leaves out of
+                        # all_evidence.
                         hidden = self._values_to_hide(
                             humanconfidence._values_to_hide_in(all_evidence))
                         warnings.warn(self.masked(

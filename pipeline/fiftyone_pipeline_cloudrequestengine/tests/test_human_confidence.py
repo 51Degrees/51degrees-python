@@ -1228,8 +1228,8 @@ class HumanConfidenceTests(unittest.TestCase):
                         (LICENCE, "SECONDKEY"), stores=stores), page=page,
                     server_x=self.KEPT, header_x=self.KEPT, **pieces))
                 self.assertEqual(
-                    ["WARNING: 'header.x:(hidden)' evidence conflicts with "
-                     "server.x:(hidden)"] * 2, texts)
+                    ["WARNING: 'header.x' evidence conflicts with server.x"]
+                    * 2, texts)
 
     def test_a_kept_transaction_is_left_out_with_no_sealed_result(self):
         another = Failing()
@@ -1549,8 +1549,9 @@ class HumanConfidenceTests(unittest.TestCase):
                     self.assertEqual(
                         int(not processing or name != names[0]), len(texts))
                     for text in texts:
-                        self.assertEqual(2, text.count("(hidden)"))
-                        self.assertNotIn("-value", text)
+                        self.assertEqual(
+                            "WARNING: 'header.{0}' evidence conflicts with "
+                            "server.{0}".format(name), text)
 
     def conflict_warnings(self, work):
         """The texts of the evidence conflict warnings the work gives."""
@@ -1576,11 +1577,19 @@ class HumanConfidenceTests(unittest.TestCase):
                 texts = self.conflict_warnings(lambda: self.process(
                     pipeline, server_x=value, header_x=value, **request))
                 self.assertEqual(
-                    ["WARNING: 'header.x:(hidden)' evidence conflicts with "
-                     "server.x:(hidden)"], texts)
+                    ["WARNING: 'header.x' evidence conflicts with server.x"], texts)
                 self.assertEqual(
                     name != "sealed, not sent",
                     "transaction" in self.cloud.data_requests[-1])
+
+    def test_a_transaction_in_a_name_is_left_out_of_a_warning(self):
+        given = "from-the-request"
+        texts = self.conflict_warnings(lambda: self.process(
+            self.pipeline(), query_transaction=given,
+            **{"server_x-" + given: "first", "header_x-" + given: "second"}))
+        self.assertEqual(
+            ["WARNING: 'header.x-(hidden)' evidence conflicts with "
+             "server.x-(hidden)"], texts)
 
     def test_a_value_get_content_leaves_out_is_left_out_of_a_warning(self):
         pipeline = self.pipeline()
@@ -1614,8 +1623,8 @@ class HumanConfidenceTests(unittest.TestCase):
                     pipeline, sealed=None, page=None, server_x=value,
                     header_x=value, query_transaction="7"))
                 self.assertEqual(
-                    ["WARNING: 'header.x:(hidden)-(hidden)' evidence "
-                     "conflicts with server.x:(hidden)-(hidden)"] * 2, texts)
+                    ["WARNING: 'header.x' evidence conflicts with server.x"]
+                    * 2, texts)
 
     def test_the_evidence_is_left_out_where_the_engine_keeps_nothing(self):
         another = Failing()
