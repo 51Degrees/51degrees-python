@@ -46,7 +46,7 @@ from collections import OrderedDict
 
 from fiftyone_pipeline_core.aspectproperty_value import AspectPropertyValue
 
-from ._hidden_text import HiddenValues
+from ._hidden_text import HiddenValues, license_keys
 from .clouddata import CloudData
 from .cloudengine import CloudEngine
 from .cloudrequestexception import CloudRequestException
@@ -73,6 +73,16 @@ TRANSACTION_PARAMETER = "transaction"
 # redeems, so the kept transaction is the only one. challenge is the older
 # name of the same value.
 TRANSACTION_SUFFIXES = frozenset(("transaction", "challenge"))
+
+# Evidence whose key strips to one of these is a License Key.
+LICENSE_KEY_NAMES = frozenset(
+    ("license-key", "licence-key", "license", "licence"))
+
+# The prefixes of the evidence that comes with a request.
+REQUEST_PREFIXES = frozenset(("query", "header", "cookie"))
+
+# How many License Keys that came with a request are hidden.
+MAX_REQUEST_LICENSE_KEYS = 20
 
 # The properties the JSON call that carries a sealed result asks for, added
 # where the configured list lacks them.
@@ -223,6 +233,32 @@ def values_to_hide(evidence):
     unaccepted = getattr(evidence, "get_unaccepted", dict)()
     return _values_to_hide_in(evidence.get_all()) + \
         _values_to_hide_in(unaccepted)
+
+
+def license_keys_to_hide(evidence):
+    """!
+    The License Keys in a request's evidence, as license_keys gives them.
+
+    @return: two tuples of strings, being those your code gave, and those
+    that came with the request, which are for errors, warnings and the log
+    """
+
+    given = []
+    sent = []
+    # An older fiftyone_pipeline_core sets nothing aside.
+    unaccepted = getattr(evidence, "get_unaccepted", dict)()
+    for source in (evidence.get_all(), unaccepted):
+        for key, value in source.items():
+            try:
+                if evidence_name(key) in LICENSE_KEY_NAMES \
+                        and not is_blank(value):
+                    prefix = str(key).partition(".")[0].lower()
+                    keys = sent if prefix in REQUEST_PREFIXES else given
+                    keys.extend(license_keys(str(value)))
+            except Exception:
+                # A value with no text is passed over.
+                continue
+    return tuple(given), tuple(sent[:MAX_REQUEST_LICENSE_KEYS])
 
 
 def _values_to_hide_in(items):
@@ -439,9 +475,10 @@ class DerivedCloud(CloudEngine):
     def error_log_text(self, text, flowdata, error):
 
         """!
-        The text of an error of any element, with the sealed result and any
-        transaction the request came with left out. A Cloud Request Engine
-        in the pipeline does this itself, and finds its License Key first.
+        The text of an error of any element, with the sealed result, any
+        transaction the request came with, and any License Key in its
+        evidence left out. A Cloud Request Engine in the pipeline does this
+        itself, and finds its License Key first.
         """
 
         # That module imports this one, so it is imported here.
@@ -449,7 +486,9 @@ class DerivedCloud(CloudEngine):
         if any(isinstance(element, CloudRequestEngine)
                for element in flowdata.pipeline.flow_elements):
             return text
-        return HiddenValues((), values_to_hide(flowdata.evidence)).hide(text)
+        given, sent = license_keys_to_hide(flowdata.evidence)
+        return HiddenValues(
+            given, (*values_to_hide(flowdata.evidence), *sent)).hide(text)
 
     def process_internal(self, flowdata):
 

@@ -1048,7 +1048,10 @@ class CloudRequestEngine(Engine):
         and values, and finds the keys first, whichever engine is first.
         """
 
-        hidden = HiddenValues(self._every_key(), self._every_value(flowdata))
+        given, sent = humanconfidence.license_keys_to_hide(flowdata.evidence)
+        hidden = HiddenValues(
+            (*self._every_key(), *given),
+            (*self._every_value(flowdata), *sent))
         # What replaced a value before is not searched.
         return Constants.HIDDEN_VALUE.join(
             self.masked(part, hidden)
@@ -1177,13 +1180,14 @@ class CloudRequestEngine(Engine):
 
         """!
         What masked leaves out of a text, being the License Key of every
-        engine, the values of the call in progress on this thread, and any
-        others given.
+        engine, the License Keys and the values of the call in progress on
+        this thread, and any others given.
         """
 
         return HiddenValues(
-            self._every_key(),
-            (*getattr(self._hidden, "values", ()), *others))
+            (*self._every_key(), *getattr(self._hidden, "keys", ())),
+            (*getattr(self._hidden, "values", ()),
+             *getattr(self._hidden, "sent_keys", ()), *others))
 
     def _hide_key_in_answer(self, text):
 
@@ -1204,10 +1208,11 @@ class CloudRequestEngine(Engine):
             return text
         own = license_keys(self.license_key)
         text = HiddenValues(own).hide_in_json(text)
-        if not getattr(self._hidden, "values", ()) and \
-                set(own).issuperset(self._every_key()):
+        values = getattr(self._hidden, "values", ())
+        keys = (*self._every_key(), *getattr(self._hidden, "keys", ()))
+        if not values and set(own).issuperset(keys):
             return text
-        return self._values_to_hide().hide_in_null_reasons(text)
+        return HiddenValues(keys, values).hide_in_null_reasons(text)
 
     def _hide_in_headers(self, headers):
 
@@ -1218,7 +1223,9 @@ class CloudRequestEngine(Engine):
         """
 
         items = list(headers.items()) if hasattr(headers, "items") else []
-        hidden = HiddenValues(license_keys(self.license_key))
+        hidden = HiddenValues((
+            *license_keys(self.license_key),
+            *getattr(self._hidden, "keys", ())))
         safe = [(hidden.hide(str(name)), hidden.hide(str(value)))
                 for name, value in items]
         if safe == [(str(name), str(value)) for name, value in items]:
@@ -1363,6 +1370,8 @@ class CloudRequestEngine(Engine):
                 left_out.discard(humanconfidence.SEALED_RESULT_NAME)
 
         try:
+            self._hidden.keys, self._hidden.sent_keys = \
+                humanconfidence.license_keys_to_hide(flowdata.evidence)
             self._hidden.values = self._every_value(flowdata)
             content = self.get_content(flowdata, left_out)
             if transaction is not None and not any(
@@ -1391,6 +1400,8 @@ class CloudRequestEngine(Engine):
                 raise
         finally:
             self._hidden.values = ()
+            self._hidden.keys = ()
+            self._hidden.sent_keys = ()
 
         # The report is made for the configured list alone, so a name added
         # to redeem changes nothing in it.
