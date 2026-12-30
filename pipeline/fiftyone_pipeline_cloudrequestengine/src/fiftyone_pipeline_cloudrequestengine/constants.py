@@ -181,8 +181,8 @@ class Constants:
     SENT_IF_ACCEPTED_EVIDENCE = ("id.email", "id.salt")
 
     # The parameters the JavaScript Builder's specification lists as its
-    # accepted Evidence. Its filter also passes every other parameter, only
-    # so that it can send them back to the callback.
+    # accepted Evidence. It keeps every other parameter too, and keeping one
+    # isn't accepting it.
     JAVASCRIPT_BUILDER_PARAMETERS = (
         "query.fod-js-object-name", "query.fod-js-enable-cookies")
 

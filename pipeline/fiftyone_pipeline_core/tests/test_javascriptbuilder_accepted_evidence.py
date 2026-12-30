@@ -30,6 +30,7 @@ https://github.com/51Degrees/specifications/blob/3e83bc71b118402bc37299dd5de1036
 import json
 import re
 import unittest
+from unittest import mock
 
 from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
     BasicListEvidenceKeyFilter
@@ -94,6 +95,112 @@ class AcceptedEvidenceTests(unittest.TestCase):
             {"Accepted": "kept", "fod-js-object-name": "named"},
             json.loads(PARAMETERS.search(script).group(1)))
         self.assertNotIn("left-out", script)
+
+    def test_an_element_can_read_query_evidence_it_does_not_accept(self):
+        """The script does not carry it, with a callback URL or without."""
+
+        class Reading(Accepting):
+
+            def process_internal(self, flowdata):
+                self.read = [flowdata.evidence.get(key) for key in (
+                    "query.campaign", "Query.Campaign", "cookie.campaign")]
+
+        for settings in ({"endpoint": "/json", "minify": False},
+                         {"minify": False}):
+            with self.subTest(settings):
+                reading = Reading()
+                pipeline = PipelineBuilder(
+                    {"javascript_builder_settings": settings}) \
+                    .add(reading).build()
+                self.addCleanup(pipeline.close)
+                flowdata = pipeline.create_flowdata()
+                flowdata.evidence.add_from_dict({
+                    "header.host": "example.com",
+                    "query.campaign": "winter",
+                    "cookie.campaign": "summer"})
+                flowdata.process()
+                self.assertEqual(["winter", "winter", None], reading.read)
+                self.assertFalse(pipeline.get_evidence_key_filter()
+                                 .filter_evidence_key("query.campaign"))
+                self.assertNotIn(
+                    "winter", flowdata.javascriptbuilder.javascript)
+                self.assertEqual({"cookie.campaign": "summer"},
+                                 flowdata.evidence.get_unaccepted())
+
+    def test_an_element_that_is_not_a_flow_element_processes(self):
+        """A class of its own needs no keeps_evidence_key method."""
+
+        class Plain:
+            datakey = "plain"
+            exclude_from_messages = False
+            properties = {}
+
+            def __init__(self):
+                self.pipelines = []
+                self.read = []
+
+            def on_registration(self, pipeline):
+                pass
+
+            def get_properties(self):
+                return {}
+
+            def filter_evidence_key(self, key):
+                return False
+
+            def process(self, flowdata):
+                self.read.append(flowdata.evidence.get("query.campaign"))
+
+            def close(self):
+                pass
+
+        class NoneForUnknownNames(Plain):
+
+            def __getattr__(self, name):
+                return None
+
+        for element in (Plain(), NoneForUnknownNames()):
+            with self.subTest(type(element).__name__):
+                pipeline = PipelineBuilder().add(element).build()
+                self.addCleanup(pipeline.close)
+                flowdata = pipeline.create_flowdata()
+                flowdata.evidence.add_from_dict({
+                    "query.campaign": "winter", "cookie.campaign": "summer"})
+                flowdata.process()
+                self.assertEqual(["winter"], element.read)
+                self.assertEqual({"cookie.campaign": "summer"},
+                                 flowdata.evidence.get_unaccepted())
+
+    def test_a_pipeline_asks_only_the_elements_that_can_keep_evidence(self):
+
+        class Keeping(Accepting):
+
+            def keeps_evidence_key(self, key):
+                return key == "cookie.by-class"
+
+        class KeepingFromInit(Accepting):
+
+            def __init__(self):
+                super().__init__()
+                self.keeps_evidence_key = lambda key: key == "cookie.by-init"
+
+        elements = [Accepting(), Keeping(), KeepingFromInit()]
+        for index, element in enumerate(elements):
+            element.datakey = "element%d" % index
+        builder = PipelineBuilder({
+            "add_javascript_builder": False,
+            "use_setheader_properties": False})
+        for element in elements:
+            builder.add(element)
+        with mock.patch.object(
+                FlowElement, "keeps_evidence_key", autospec=True,
+                return_value=False) as base:
+            pipeline = builder.build()
+            self.addCleanup(pipeline.close)
+            self.assertTrue(pipeline.keeps_evidence_key("cookie.by-class"))
+            self.assertTrue(pipeline.keeps_evidence_key("cookie.by-init"))
+            self.assertFalse(pipeline.keeps_evidence_key("cookie.other"))
+            base.assert_not_called()
 
     def parameters(self, pipeline):
         """The parameters of the script made for a request with

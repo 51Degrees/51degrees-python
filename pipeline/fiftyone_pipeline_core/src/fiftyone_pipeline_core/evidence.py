@@ -141,9 +141,9 @@ class Evidence:
     def get_unaccepted(self):
         """!
         The evidence filter() set aside, being the keys no FlowElement in
-        the pipeline accepts and the web request itself. The usage sharing
-        element accepts no evidence, and shares what it finds here and in
-        get_all().
+        the pipeline accepts or keeps and the web request itself. The usage
+        sharing element accepts no evidence, and shares what it finds here
+        and in get_all().
 
         @rtype: dict
         @return: The evidence set aside, empty until filter() runs
@@ -156,19 +156,21 @@ class Evidence:
         Filter evidence using the Pipeline's evidence key filter, which is
         built once with the Pipeline and asks each FlowElement's
         `filter_evidence_key` when a key is checked. The keys that do not
-        pass, and the web request under HTTP_REQUEST_KEY, move to
-        get_unaccepted().
+        pass, and that no FlowElement keeps with `keeps_evidence_key`, go to
+        get_unaccepted(), and so does the web request under HTTP_REQUEST_KEY.
         """
 
         if self.evidence_filtered:
             return
 
         accepted = self.flowdata.pipeline.get_evidence_key_filter()
+        keeps = self.flowdata.pipeline.keeps_evidence_key
 
         # Loop over a copy of the keys, as keys are removed on the way.
         for key in list(self.evidence):
             if str(key).lower() == HTTP_REQUEST_KEY or \
-                    not accepted.filter_evidence_key(key):
+                    not (accepted.filter_evidence_key(key) or
+                         keeps(key)):
                 self.unaccepted[key] = self.evidence.pop(key)
                 del self.keys[str(key).lower()]
 

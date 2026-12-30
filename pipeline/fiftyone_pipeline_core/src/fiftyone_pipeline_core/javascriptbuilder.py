@@ -522,6 +522,22 @@ class JavascriptBuilderElement(FlowElement):
    
         return JavaScriptBuilderEvidenceKeyFilter()
 
+    def keeps_evidence_key(self, key):
+
+        """!
+        Query evidence is kept, so a FlowElement that reads a query
+        parameter without accepting it still can. Being kept doesn't make it
+        accepted, so it is not written to the script or sent on because of
+        this element.
+
+        @type key: string
+        @param key: The evidence key
+        @rtype: bool
+        @return: True for a query evidence key, in any letter case
+
+        """
+
+        return str(key).lower().startswith("query.")
 
     def process_internal(self, flowdata):
 
