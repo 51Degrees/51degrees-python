@@ -59,13 +59,12 @@ class SwigData(AspectData):
     Multi-threaded access to a results instance is not supported, for
     performance reasons. Reading a value from it writes into it, so it is not
     safe to use from several threads at once, and neither is this instance.
-    On a free-threaded build of Python each native call locks the results
-    instance it reads, so two threads reading one at once cannot corrupt
-    native memory, but this instance and the engine take no lock to make
-    those reads safe for several threads. The caller is responsible for
-    thread-safe access, and either gives each thread its own Flow Data, and
-    so its own results instance, or coordinates its own access, for example
-    with a lock of its own around every read and around close().
+    This instance, the engine, and the native module take no lock for those
+    reads. On a free-threaded build of Python, two threads that read one at
+    once can end the process. The caller is responsible for thread-safe
+    access, and either gives each thread its own Flow Data, and so its own
+    results instance, or coordinates its own access, for example with a lock
+    of its own around every read and around close().
 
     The package is tested on the free-threaded builds of Python 3.13 and
     3.14 on Linux, and of Python 3.14 on Windows. The native module declares

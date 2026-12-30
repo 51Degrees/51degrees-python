@@ -62,7 +62,7 @@ print(flowdata.ip.registeredname.value())
 
 The package is tested on the free-threaded builds of Python 3.13 and 3.14 on Linux, and of Python 3.14 on Windows. It is published as source, so installing it on a free-threaded build needs a C and C++ compiler that builds for that Python. Its native module declares that it can run without the global interpreter lock (GIL), so on a free-threaded build the GIL stays off when the module loads, and lookups on different threads run at the same time, sharing one engine and one copy of the data file.
 
-Whichever build of Python runs it, the results of one request are not safe to use from several threads at once. Give each thread its own Flow Data, or coordinate access with a lock of your own.
+Whichever build of Python runs it, a Flow Data and its results are not safe to use from several threads at once, and the package takes no lock for them. The caller is responsible for that. Give each thread its own Flow Data, or use a lock of your own around every use of a shared one.
 
 ## Find out more
 

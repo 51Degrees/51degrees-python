@@ -344,11 +344,6 @@ class RequiredPropertiesConfigSwig(object):
     __repr__ = _swig_repr
 
     def __init__(self, *args):
-
-        args = tuple(a[:] if isinstance(a, VectorStringSwig) else a
-                     for a in args)
-
-
         _DeviceDetectionHashEngineModule.RequiredPropertiesConfigSwig_swiginit(self, _DeviceDetectionHashEngineModule.new_RequiredPropertiesConfigSwig(*args))
     __swig_destroy__ = _DeviceDetectionHashEngineModule.delete_RequiredPropertiesConfigSwig
 
@@ -958,13 +953,7 @@ class ConfigBaseSwig(object):
         return _DeviceDetectionHashEngineModule.ConfigBaseSwig_setReuseTempFile(self, reuse)
 
     def setTempDirectories(self, tempDirs):
-
-        if isinstance(tempDirs, VectorStringSwig):
-            tempDirs = tempDirs[:]
-
-
         return _DeviceDetectionHashEngineModule.ConfigBaseSwig_setTempDirectories(self, tempDirs)
-
 
     def getUseUpperPrefixHeaders(self):
         return _DeviceDetectionHashEngineModule.ConfigBaseSwig_getUseUpperPrefixHeaders(self)
@@ -1175,13 +1164,7 @@ class ConfigHashSwig(ConfigDeviceDetectionSwig):
         return _DeviceDetectionHashEngineModule.ConfigHashSwig_setPropertyValueIndex(self, index)
 
     def setIndexedProperties(self, names):
-
-        if isinstance(names, VectorStringSwig):
-            names = names[:]
-
-
         return _DeviceDetectionHashEngineModule.ConfigHashSwig_setIndexedProperties(self, names)
-
 
     def getStrings(self):
         val = _DeviceDetectionHashEngineModule.ConfigHashSwig_getStrings(self)

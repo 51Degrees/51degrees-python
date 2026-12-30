@@ -175,8 +175,8 @@ def stage_native_source():
 stage_native_source()
 
 # SWIGPYTHON_NOGIL makes the native module declare that it runs without the
-# global interpreter lock on free-threaded builds of Python. Every native
-# object a call changes is locked for that call (see free_threading.i).
+# global interpreter lock on free-threaded builds of Python.
+# free_threading.i says which native objects threads can share.
 define_macros = [
     ('FIFTYONE_DEGREES_LARGE_DATA_FILE_SUPPORT', '1'),
     ('FIFTYONE_DEGREES_REDUCED_FILE', '1'),

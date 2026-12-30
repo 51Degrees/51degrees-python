@@ -164,8 +164,7 @@ stage_native_source()
 
 # The native module declares that it runs without the global interpreter lock
 # on free-threaded builds of Python, as SWIG's wrapper does when this is
-# defined. Every native object a call changes is locked for that call (see
-# free_threading.i).
+# defined. free_threading.i says which native objects threads can share.
 define_macros = [('SWIGPYTHON_NOGIL', None)]
 extra_compile_args = []
 extra_link_args = []

@@ -20,40 +20,33 @@
  * such notice(s) shall fulfill the requirements of that article.
  * ********************************************************************* */
 
-/* Free-threaded Python runs native calls on several threads at once, with no
- * global interpreter lock. A native evidence or results object is not safe
- * to use from two threads at once. Processing reads every item of the
- * evidence and rebuilds its array, a change to the evidence's items frees
- * map entries, and reading a value writes into the results. So the calls
- * below lock the Python wrapper of the object they use, with a per-object
- * critical section, for the length of the call.
- * - Every process call locks the evidence it is given.
- * - These calls that change the items of a string map, which evidence is,
- *   lock that map: setting, deleting and erasing an item, clear, and swap.
- *   Swap changes both maps, so it locks the map it is called on and the map
- *   it is given together.
- * - These calls that read a string map lock it: getting an item, keys,
- *   values, items, asdict, the length, the truth value, size, empty, count,
- *   has_key, and the membership test. Copying a map locks the map copied.
- *   Getting an item copies the value while the map is locked, because the
- *   value is read after the call.
- * - Every call that reads a results object locks it.
+/* The native module runs on free-threaded builds of Python, where native
+ * calls run on several threads at once with no global interpreter lock.
+ *
+ * A results object is not safe to use from several threads at once, because
+ * reading a value writes into it. Neither is evidence, a string map, a
+ * vector, or any other object a caller makes or is given for one request. No
+ * call on one takes a lock, and the caller is responsible for thread-safe
+ * access. A caller that shares one uses a lock of its own. See
+ * https://github.com/51Degrees/specifications/blob/75af6886c37b798e5315e6818e6365449cb32be0/pipeline-specification/features/thread-safety.md#results-instances
+ *
+ * An engine is shared by every request, and lookups on it run at once. The
+ * calls that change the text an engine holds, and those that read it, lock
+ * the engine. A configuration can be given to several engines, so its calls
+ * lock it. Neither is used by a lookup. The lock is a critical section on
+ * the Python object, and builds of Python with the GIL need none, so there
+ * it does nothing.
+ *
  * - Iterating a string map, with a for loop, iter, iterkeys,
  *   itervalues, iteritems, iterator, key_iterator, or
- *   value_iterator, iterates a copy of the map taken by the locked
- *   copy constructor. The iterator keeps the copy, so a change to the
- *   map on another thread cannot reach it.
+ *   value_iterator, iterates a copy of the map. The iterator keeps the
+ *   copy, so the map can change while it is iterated.
  * - A string map's begin, end, rbegin, rend, find, lower_bound, and
  *   upper_bound are not wrapped. The iterators they return point into
- *   the map between calls and hold no reference to it, so no lock can
- *   cover them.
+ *   the map between calls and hold no reference to it.
  * - An iterator's distance to another iterator, and subtracting one
  *   iterator from another, are not wrapped. Two iterators of one map
- *   walk two copies, and walking from one copy to the other never ends.
- * No other call on a map is locked. Calls on different objects never
- * wait for each other, and the engine itself is not locked, so lookups
- * on different evidence run at once. Builds of Python with the GIL need
- * no lock, so there it does nothing. */
+ *   walk two copies, and walking from one copy to the other never ends. */
 %{
 #ifdef Py_GIL_DISABLED
 /* Locks a Python object for the life of this value, unless it is null or a
@@ -77,30 +70,10 @@ private:
 	PyCriticalSection section;
 	bool locked;
 };
-/* Locks two Python objects together for the life of this value, with the
- * critical section Python provides for two objects, which cannot deadlock
- * with another thread locking the same two. */
-class FiftyOneObjectLock2 {
-public:
-	FiftyOneObjectLock2(PyObject *first, PyObject *second) {
-		PyCriticalSection2_Begin(&section, first, second);
-	}
-	~FiftyOneObjectLock2() {
-		PyCriticalSection2_End(&section);
-	}
-	FiftyOneObjectLock2(const FiftyOneObjectLock2 &) = delete;
-	FiftyOneObjectLock2 &operator=(const FiftyOneObjectLock2 &) = delete;
-private:
-	PyCriticalSection2 section;
-};
 #else
 class FiftyOneObjectLock {
 public:
 	explicit FiftyOneObjectLock(PyObject *) {}
-};
-class FiftyOneObjectLock2 {
-public:
-	FiftyOneObjectLock2(PyObject *, PyObject *) {}
 };
 #endif
 %}
@@ -123,162 +96,80 @@ public:
 %enddef
 
 /* The handling of native exceptions, as in the common Exceptions.i, with the
- * given object locked for the call. */
+ * standard library's errors as well. */
+%define FIFTYONE_CATCHES
+	catch(FatalException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(NotImplementedException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(InvalidPropertyException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(EvidenceException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(TooManyValuesException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(NoValuesAvailableException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(StatusCodeException& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(runtime_error& e) {
+		SWIG_exception(SWIG_RuntimeError, e.what());
+	}
+	catch(invalid_argument& e) {
+		SWIG_exception(SWIG_ValueError, e.what());
+	}
+	FIFTYONE_STANDARD_CATCHES
+%enddef
+%define FIFTYONE_CHECKED(name)
+%exception name {
+	try {
+		$action;
+	}
+	FIFTYONE_CATCHES
+}
+%enddef
+
+/* As FIFTYONE_CHECKED, with the given object locked for the call. */
 %define FIFTYONE_LOCKED(name, object)
 %exception name {
 	try {
 		FiftyOneObjectLock objectLock(object);
 		$action;
 	}
-	catch(FatalException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(NotImplementedException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(InvalidPropertyException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(EvidenceException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(TooManyValuesException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(NoValuesAvailableException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(StatusCodeException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(runtime_error& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(invalid_argument& e) {
-		SWIG_exception(SWIG_ValueError, e.what());
-	}
-	FIFTYONE_STANDARD_CATCHES
+	FIFTYONE_CATCHES
 }
 %enddef
 
-/* As FIFTYONE_LOCKED, with two objects locked together for the call. */
-%define FIFTYONE_LOCKED2(name, first, second)
-%exception name {
-	try {
-		FiftyOneObjectLock2 objectLock(first, second);
-		$action;
-	}
-	catch(FatalException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(NotImplementedException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(InvalidPropertyException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(EvidenceException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(TooManyValuesException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(NoValuesAvailableException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(StatusCodeException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(runtime_error& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(invalid_argument& e) {
-		SWIG_exception(SWIG_ValueError, e.what());
-	}
-	FIFTYONE_STANDARD_CATCHES
-}
-%enddef
-
-/* As FIFTYONE_LOCKED, for a call that returns a string by reference into the
- * object. The value is copied while the object is locked, because the
- * reference is read after the call, when another thread may change it. The
- * copy is the calling thread's own and lives until its next such call. */
-%define FIFTYONE_LOCKED_COPY(name, object)
-%exception name {
-	try {
-		FiftyOneObjectLock objectLock(object);
-		$action;
-		static thread_local std::string fiftyoneLockedCopy;
-		fiftyoneLockedCopy = *result;
-		result = &fiftyoneLockedCopy;
-	}
-	catch(FatalException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(NotImplementedException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(InvalidPropertyException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(EvidenceException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(TooManyValuesException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(NoValuesAvailableException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(StatusCodeException& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(runtime_error& e) {
-		SWIG_exception(SWIG_RuntimeError, e.what());
-	}
-	catch(invalid_argument& e) {
-		SWIG_exception(SWIG_ValueError, e.what());
-	}
-	FIFTYONE_STANDARD_CATCHES
-}
-%enddef
-
-/* Processing locks the evidence, the second argument. */
-FIFTYONE_LOCKED(EngineBase::processBase, swig_obj[1])
-FIFTYONE_LOCKED(EngineDeviceDetection::processDeviceDetection, swig_obj[1])
-FIFTYONE_LOCKED(EngineHash::process, swig_obj[1])
-FIFTYONE_LOCKED(EngineHash::processBase, swig_obj[1])
-FIFTYONE_LOCKED(EngineHash::processDeviceDetection, swig_obj[1])
-
-/* Every change to the items of a string map, which evidence is, locks the
- * map, so it cannot change while a process call reads it. */
-FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::__setitem__), swig_obj[0])
-FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::__delitem__), swig_obj[0])
-FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::erase), swig_obj[0])
-FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::clear), swig_obj[0])
-FIFTYONE_LOCKED2(%arg(std::map<std::string, std::string>::swap), swig_obj[0], swig_obj[1])
-
-/* These reads of a string map lock it, so they never walk the map while
- * another thread changes it. Copying a map locks the map copied, the first
- * argument of the copy constructor. */
-FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::map(map<std::string, std::string> const &)), swig_obj[0])
-FIFTYONE_LOCKED_COPY(%arg(std::map<std::string, std::string>::__getitem__), swig_obj[0])
-FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::__contains__), swig_obj[0])
-FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::has_key), swig_obj[0])
-FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::keys), swig_obj[0])
-FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::values), swig_obj[0])
-FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::items), swig_obj[0])
-FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::asdict), swig_obj[0])
-FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::__len__), swig_obj[0])
-FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::__bool__), swig_obj[0])
-FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::__nonzero__), swig_obj[0])
-FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::size), swig_obj[0])
-FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::empty), swig_obj[0])
-FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::count), swig_obj[0])
+/* A string map, which evidence is. */
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::__setitem__))
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::__delitem__))
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::erase))
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::clear))
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::swap))
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::map(map<std::string, std::string> const &)))
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::__getitem__))
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::__contains__))
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::has_key))
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::keys))
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::values))
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::items))
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::asdict))
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::__len__))
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::__bool__))
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::__nonzero__))
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::size))
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::empty))
+FIFTYONE_CHECKED(%arg(std::map<std::string, std::string>::count))
 
 /* Each way of iterating a string map iterates a copy of it. The copy is
- * taken by the locked copy constructor and is the sequence the iterator
- * keeps. */
+ * the sequence the iterator keeps, so the map can change meanwhile. */
 %pythonprepend std::map<std::string, std::string>::iterator %{
         self = MapStringStringSwig(self)
 %}
@@ -352,75 +243,40 @@ FIFTYONE_LOCKED(%arg(std::map<std::string, std::string>::count), swig_obj[0])
 %ignore std::map<std::string, std::string>::erase(iterator);
 %ignore std::map<std::string, std::string>::erase(iterator, iterator);
 
-%{
-#include <type_traits>
-/* Copies the item a vector call returns by reference while the vector
- * is still locked, because SWIG reads the item after the call. Calls
- * that return anything else are left as they are. */
-template <class Vec, class Item>
-inline void fiftyoneCopyItem(Item *&result, typename std::enable_if<
-		std::is_same<typename std::remove_const<Item>::type,
-			typename Vec::value_type>::value>::type * = 0) {
-	static thread_local typename Vec::value_type fiftyoneItemCopy;
-	fiftyoneItemCopy = *result;
-	result = &fiftyoneItemCopy;
-}
-template <class Vec, class Other>
-inline void fiftyoneCopyItem(Other &, ...) {}
-%}
-
-/* Every call on a vector locks it, as for the string map: the reads,
- * the changes, and slices. __getitem__, front, and back also copy the
- * item while the vector is locked. Swap locks both vectors, and copying
- * a vector locks the vector copied. Iterating a vector iterates a copy
- * taken by a locked slice, so a change to the vector cannot reach the
- * iterator. */
-%define FIFTYONE_LOCKED_ITEM(name)
-%exception name {
-	try {
-		FiftyOneObjectLock objectLock(swig_obj[0]);
-		$action;
-		fiftyoneCopyItem<std::decay<decltype(*arg1)>::type>(result);
-	}
-	catch(std::invalid_argument& e) {
-		SWIG_exception(SWIG_ValueError, e.what());
-	}
-	FIFTYONE_STANDARD_CATCHES
-}
-%enddef
-FIFTYONE_LOCKED_ITEM(std::vector::__getitem__)
-FIFTYONE_LOCKED_ITEM(std::vector::front)
-FIFTYONE_LOCKED_ITEM(std::vector::back)
-FIFTYONE_LOCKED(std::vector::__nonzero__, swig_obj[0])
-FIFTYONE_LOCKED(std::vector::__bool__, swig_obj[0])
-FIFTYONE_LOCKED(std::vector::__len__, swig_obj[0])
-FIFTYONE_LOCKED(std::vector::__getslice__, swig_obj[0])
-FIFTYONE_LOCKED(std::vector::__setslice__, swig_obj[0])
-FIFTYONE_LOCKED(std::vector::__delslice__, swig_obj[0])
-FIFTYONE_LOCKED(std::vector::__delitem__, swig_obj[0])
-FIFTYONE_LOCKED(std::vector::__setitem__, swig_obj[0])
-FIFTYONE_LOCKED(std::vector::pop, swig_obj[0])
-FIFTYONE_LOCKED(std::vector::append, swig_obj[0])
-FIFTYONE_LOCKED(std::vector::empty, swig_obj[0])
-FIFTYONE_LOCKED(std::vector::size, swig_obj[0])
-FIFTYONE_LOCKED(std::vector::clear, swig_obj[0])
-FIFTYONE_LOCKED(std::vector::pop_back, swig_obj[0])
-FIFTYONE_LOCKED(std::vector::resize, swig_obj[0])
-FIFTYONE_LOCKED(std::vector::reserve, swig_obj[0])
-FIFTYONE_LOCKED(std::vector::capacity, swig_obj[0])
-FIFTYONE_LOCKED(std::vector::push_back, swig_obj[0])
-FIFTYONE_LOCKED(std::vector::assign, swig_obj[0])
-FIFTYONE_LOCKED2(std::vector::swap, swig_obj[0], swig_obj[1])
-FIFTYONE_LOCKED(%arg(std::vector<std::string>::vector(vector<std::string> const &)), swig_obj[0])
-FIFTYONE_LOCKED(%arg(std::vector<uint32_t>::vector(vector<uint32_t> const &)), swig_obj[0])
-FIFTYONE_LOCKED(%arg(std::vector<uint8_t>::vector(vector<uint8_t> const &)), swig_obj[0])
+/* Every call on a vector. Iterating a vector iterates a copy of it, so the
+ * vector can change while it is iterated. */
+FIFTYONE_CHECKED(std::vector::__getitem__)
+FIFTYONE_CHECKED(std::vector::front)
+FIFTYONE_CHECKED(std::vector::back)
+FIFTYONE_CHECKED(std::vector::__nonzero__)
+FIFTYONE_CHECKED(std::vector::__bool__)
+FIFTYONE_CHECKED(std::vector::__len__)
+FIFTYONE_CHECKED(std::vector::__getslice__)
+FIFTYONE_CHECKED(std::vector::__setslice__)
+FIFTYONE_CHECKED(std::vector::__delslice__)
+FIFTYONE_CHECKED(std::vector::__delitem__)
+FIFTYONE_CHECKED(std::vector::__setitem__)
+FIFTYONE_CHECKED(std::vector::pop)
+FIFTYONE_CHECKED(std::vector::append)
+FIFTYONE_CHECKED(std::vector::empty)
+FIFTYONE_CHECKED(std::vector::size)
+FIFTYONE_CHECKED(std::vector::clear)
+FIFTYONE_CHECKED(std::vector::pop_back)
+FIFTYONE_CHECKED(std::vector::resize)
+FIFTYONE_CHECKED(std::vector::reserve)
+FIFTYONE_CHECKED(std::vector::capacity)
+FIFTYONE_CHECKED(std::vector::push_back)
+FIFTYONE_CHECKED(std::vector::assign)
+FIFTYONE_CHECKED(std::vector::swap)
+FIFTYONE_CHECKED(%arg(std::vector<std::string>::vector(vector<std::string> const &)))
+FIFTYONE_CHECKED(%arg(std::vector<uint32_t>::vector(vector<uint32_t> const &)))
+FIFTYONE_CHECKED(%arg(std::vector<uint8_t>::vector(vector<uint8_t> const &)))
 %pythonprepend std::vector::iterator %{
         self = self[:]
 %}
 
-/* A call that reads a vector passed to it copies that vector first, by
- * its locked slice, so another thread changing it cannot reach the
- * call, and a vector assigned into itself reads its old items. */
+/* A call that changes a vector copies a vector passed to it first, so a
+ * vector assigned into itself reads its old items. */
 %pythonprepend std::vector::__setitem__ %{
         args = tuple(a[:] if isinstance(a, type(self)) else a
                      for a in args)
@@ -428,18 +284,6 @@ FIFTYONE_LOCKED(%arg(std::vector<uint8_t>::vector(vector<uint8_t> const &)), swi
 %pythonprepend std::vector::__setslice__ %{
         args = tuple(a[:] if isinstance(a, type(self)) else a
                      for a in args)
-%}
-%pythonprepend RequiredPropertiesConfig::RequiredPropertiesConfig %{
-        args = tuple(a[:] if isinstance(a, VectorStringSwig) else a
-                     for a in args)
-%}
-%pythonprepend ConfigBase::setTempDirectories %{
-        if isinstance(tempDirs, VectorStringSwig):
-            tempDirs = tempDirs[:]
-%}
-%pythonprepend ConfigHash::setIndexedProperties %{
-        if isinstance(names, VectorStringSwig):
-            names = names[:]
 %}
 
 /* A vector made with a size the library cannot hold raises an error. */
@@ -538,12 +382,11 @@ static std::mutex fiftyoneDefaultKeyMutex;
 	$result = SWIG_From_std_string(fiftyoneKeyCopy);
 }
 
-/* A transform keeps one buffer that each of its calls resizes and
- * writes, so each call locks the transform. Making one with a capacity
- * the library cannot hold raises an error. */
-FIFTYONE_LOCKED(Transform::fromJsonGHEV, swig_obj[0])
-FIFTYONE_LOCKED(Transform::fromBase64GHEV, swig_obj[0])
-FIFTYONE_LOCKED(Transform::fromSUA, swig_obj[0])
+/* Making a transform with a capacity the library cannot hold raises an
+ * error, and so does a call that cannot grow its buffer. */
+FIFTYONE_CHECKED(Transform::fromJsonGHEV)
+FIFTYONE_CHECKED(Transform::fromBase64GHEV)
+FIFTYONE_CHECKED(Transform::fromSUA)
 %exception Transform::Transform {
 	try {
 		$action;
@@ -551,10 +394,9 @@ FIFTYONE_LOCKED(Transform::fromSUA, swig_obj[0])
 	FIFTYONE_STANDARD_CATCHES
 }
 
-/* A results serializer also keeps one buffer that each call may grow,
- * so the call locks the serializer, and making one with a size the
- * library cannot hold raises an error. */
-FIFTYONE_LOCKED(ResultsHashSerializer::allValuesJson, swig_obj[0])
+/* Making a results serializer with a size the library cannot hold raises an
+ * error, and so does a call that cannot grow its buffer. */
+FIFTYONE_CHECKED(ResultsHashSerializer::allValuesJson)
 %exception ResultsHashSerializer::ResultsHashSerializer {
 	try {
 		$action;
@@ -606,31 +448,3 @@ FIFTYONE_LOCKED(EngineHash::EngineHash, swig_obj[1])
         if val is not None:
             val = val[:]
 %}
-
-/* Every read of a results object locks it. */
-%define FIFTYONE_LOCKED_RESULTS(class)
-FIFTYONE_LOCKED(class::containsProperty, swig_obj[0])
-FIFTYONE_LOCKED(class::getAvailableProperties, swig_obj[0])
-FIFTYONE_LOCKED(class::getProperties, swig_obj[0])
-FIFTYONE_LOCKED(class::getPropertyName, swig_obj[0])
-FIFTYONE_LOCKED(class::getValueAsBool, swig_obj[0])
-FIFTYONE_LOCKED(class::getValueAsDouble, swig_obj[0])
-FIFTYONE_LOCKED(class::getValueAsInteger, swig_obj[0])
-FIFTYONE_LOCKED(class::getValueAsStrictBool, swig_obj[0])
-FIFTYONE_LOCKED(class::getValueAsStrictDouble, swig_obj[0])
-FIFTYONE_LOCKED(class::getValueAsStrictInteger, swig_obj[0])
-FIFTYONE_LOCKED(class::getValueAsString, swig_obj[0])
-FIFTYONE_LOCKED(class::getValues, swig_obj[0])
-FIFTYONE_LOCKED(class::getDeviceId, swig_obj[0])
-FIFTYONE_LOCKED(class::getDifference, swig_obj[0])
-FIFTYONE_LOCKED(class::getDrift, swig_obj[0])
-FIFTYONE_LOCKED(class::getIterations, swig_obj[0])
-FIFTYONE_LOCKED(class::getMatchedNodes, swig_obj[0])
-FIFTYONE_LOCKED(class::getMethod, swig_obj[0])
-FIFTYONE_LOCKED(class::getTrace, swig_obj[0])
-FIFTYONE_LOCKED(class::getUserAgent, swig_obj[0])
-FIFTYONE_LOCKED(class::getUserAgents, swig_obj[0])
-%enddef
-FIFTYONE_LOCKED_RESULTS(ResultsBase)
-FIFTYONE_LOCKED_RESULTS(ResultsDeviceDetection)
-FIFTYONE_LOCKED_RESULTS(ResultsHash)

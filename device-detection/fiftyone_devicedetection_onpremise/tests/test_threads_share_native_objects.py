@@ -21,15 +21,13 @@
 # *********************************************************************
 
 """
-On a free-threaded build of Python, with no global interpreter lock, two
-threads can use one native evidence or results object at once. Processing
-rebuilds the evidence's array and reading a value writes into the results, so
-without a lock that crashed the process. Each check runs in a new
-interpreter, so a crash fails the test rather than ending the test run.
-The checks that process evidence or read results run with the GIL off.
-The iteration, vector, and configuration checks run on every build of
-Python, as iterating while another thread changes the evidence or a
-vector crashed with the GIL too.
+Threads that share a native object. The package takes no lock for a results
+object, so threads that share one use a lock of their own, on every build of
+Python. A configuration locks itself, so threads share it as it is. A map
+and a vector are iterated by a copy, so with the GIL a thread can change one
+while another iterates it. Without the GIL that needs a lock of the caller's
+too. Each check runs in a new interpreter, so a crash fails the test rather
+than ending the test run.
 """
 
 import os
@@ -39,6 +37,7 @@ import sysconfig
 import unittest
 
 FREE_THREADED = sysconfig.get_config_var("Py_GIL_DISABLED") == 1
+NEEDS_THE_GIL = "without the GIL, a caller that shares this needs a lock"
 
 DATA_FILE = os.path.join(
     os.path.dirname(__file__), "..", "..", "..", "cxx", "data",
@@ -76,59 +75,21 @@ SETUP = "\n".join([
     "    print('done')",
 ])
 
-# Every thread processes the one evidence object.
-SHARED_EVIDENCE = SETUP + "\n" + "\n".join([
-    "from fiftyone_devicedetection_onpremise"
-    ".DeviceDetectionHashEngineModule import EvidenceDeviceDetectionSwig",
-    "evidence = EvidenceDeviceDetectionSwig()",
-    "evidence.__setitem__('header.user-agent', %r)" % USER_AGENT,
-    "def work():",
-    "    while time.time() < stop:",
-    "        engine.process(evidence)",
-    "run(work)",
-])
-
-# One thread sets, removes and clears the items of the evidence object while
-# the others process it.
-CHANGED_EVIDENCE = SETUP + "\n" + "\n".join([
-    "from fiftyone_devicedetection_onpremise"
-    ".DeviceDetectionHashEngineModule import EvidenceDeviceDetectionSwig",
-    "evidence = EvidenceDeviceDetectionSwig()",
-    "errors = []",
-    "def change():",
-    "    try:",
-    "        while time.time() < stop:",
-    "            evidence['header.user-agent'] = %r" % USER_AGENT,
-    "            evidence['query.user-agent'] = %r" % USER_AGENT,
-    "            evidence.erase('query.user-agent')",
-    "            del evidence['header.user-agent']",
-    "            evidence['header.user-agent'] = %r" % USER_AGENT,
-    "            evidence.clear()",
-    "    except Exception as error:",
-    "        errors.append(error)",
-    "def work():",
-    "    while time.time() < stop:",
-    "        engine.process(evidence)",
-    "changer = threading.Thread(target=change)",
-    "changer.start()",
-    "run(work)",
-    "changer.join()",
-    "if errors:",
-    "    sys.exit(repr(errors))",
-])
-
-# Every thread reads the values of one results object.
+# Every thread reads the values of one results object, with a lock of the
+# caller's around each read.
 SHARED_RESULTS = SETUP + "\n" + "\n".join([
     "flowdata = pipeline.create_flowdata()",
     "flowdata.evidence.add('header.user-agent', %r)" % USER_AGENT,
     "flowdata.process()",
     "device = flowdata.device",
     "names = sorted(pipeline.get_element('device').get_properties())",
+    "lock = threading.Lock()",
     "def work():",
     "    while time.time() < stop:",
     "        for name in names:",
     "            try:",
-    "                device.get(name).has_value()",
+    "                with lock:",
+    "                    device.get(name).has_value()",
     "            except Exception:",
     "                pass",
     "run(work)",
@@ -285,31 +246,23 @@ ASSIGNED_VECTOR = "\n".join([
 ])
 
 
-# Two threads change a vector of names while others pass it to a
-# configuration and to required properties, and others read the
-# configuration's vectors back. It needs no data file.
+# Threads set the vectors of one configuration, each from names of its own,
+# while others read them back. It needs no data file.
 CHANGED_CONFIG = "\n".join([
     "import sys, threading, time",
     "from fiftyone_devicedetection_onpremise"
     ".DeviceDetectionHashEngineModule import \\",
     "    VectorStringSwig, RequiredPropertiesConfigSwig, ConfigHashSwig",
     "config = ConfigHashSwig()",
-    "names = VectorStringSwig(['name %d ' % i * 6 for i in range(20)])",
     "stop = time.time() + %d" % SECONDS,
     "errors = []",
-    "def change(seed):",
-    "    i = seed",
-    "    try:",
-    "        while time.time() < stop:",
-    "            names.append('value %d ' % i * 6)",
-    "            if len(names) > 60:",
-    "                names.clear()",
-    "            i += 1",
-    "    except Exception as error:",
-    "        errors.append(error)",
     "def give():",
+    "    i = 0",
     "    try:",
     "        while time.time() < stop:",
+    "            names = VectorStringSwig(",
+    "                ['name %d ' % i * 6 for _ in range(i % 60)])",
+    "            i += 1",
     "            config.setTempDirectories(names)",
     "            config.setIndexedProperties(names)",
     "            RequiredPropertiesConfigSwig(names)",
@@ -322,10 +275,8 @@ CHANGED_CONFIG = "\n".join([
     "            list(config.getIndexedProperties())",
     "    except Exception as error:",
     "        errors.append(error)",
-    "threads = [threading.Thread(target=change, args=(seed,))",
-    "           for seed in range(2)]",
-    "threads += [threading.Thread(target=work)",
-    "            for work in (give, read) * 3]",
+    "threads = [threading.Thread(target=work)",
+    "           for work in (give, read) * 4]",
     "for thread in threads:",
     "    thread.start()",
     "for thread in threads:",
@@ -336,90 +287,34 @@ CHANGED_CONFIG = "\n".join([
 ])
 
 
-# Six threads use one transform, whose buffer each call resizes and
-# writes, with values of many lengths. It needs no data file.
-SHARED_TRANSFORM = "\n".join([
-    "import sys, threading, time",
-    "from fiftyone_devicedetection_onpremise"
-    ".DeviceDetectionHashEngineModule import Transform",
-    "transform = Transform(16)",
-    "stop = time.time() + %d" % SECONDS,
-    "errors = []",
-    "def work(seed):",
-    "    i = seed",
-    "    try:",
-    "        while time.time() < stop:",
-    "            brand = 'brand' * (i % 200)",
-    "            transform.fromJsonGHEV(",
-    "                '{\"brands\":[{\"brand\":\"%s\",\"version\":\"1\"}],'",
-    "                '\"mobile\":false,\"platform\":\"Linux\"}' % brand)",
-    "            i += 1",
-    "    except Exception as error:",
-    "        errors.append(error)",
-    "threads = [threading.Thread(target=work, args=(seed,))",
-    "           for seed in range(6)]",
-    "for thread in threads:",
-    "    thread.start()",
-    "for thread in threads:",
-    "    thread.join()",
-    "if errors:",
-    "    sys.exit(repr(errors))",
-    "print('done')",
-])
-
-
-@unittest.skipUnless(FREE_THREADED, "Python is not a free-threaded build")
 class ThreadsShareNativeObjectsTests(unittest.TestCase):
 
-    def run_check(self, check):
+    def run_on_this_build(self, check, *arguments):
         env = dict(os.environ)
         env.pop("PYTHON_GIL", None)
         result = subprocess.run(
-            [sys.executable, "-X", "gil=0", "-c", check, DATA_FILE],
+            [sys.executable, "-c", check, *arguments],
             env=env, capture_output=True, text=True, timeout=300)
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
         self.assertEqual("done", result.stdout.strip())
-
-    def test_threads_process_one_evidence_object(self):
-        self.run_check(SHARED_EVIDENCE)
-
-    def test_a_thread_changes_the_evidence_others_process(self):
-        self.run_check(CHANGED_EVIDENCE)
 
     def test_threads_read_one_results_object(self):
-        self.run_check(SHARED_RESULTS)
+        self.run_on_this_build(SHARED_RESULTS, DATA_FILE)
 
+    def test_threads_share_a_configuration(self):
+        self.run_on_this_build(CHANGED_CONFIG)
 
-class ThreadsIterateNativeEvidenceTests(unittest.TestCase):
-    """
-    Iterating one evidence object while another thread changes it crashed
-    the process with the GIL as well as without it, so this check runs on
-    every build of Python, in a new interpreter.
-    """
-
-    def run_on_this_build(self, check):
-        env = dict(os.environ)
-        env.pop("PYTHON_GIL", None)
-        result = subprocess.run(
-            [sys.executable, "-c", check],
-            env=env, capture_output=True, text=True, timeout=300)
-        self.assertEqual(0, result.returncode, result.stderr[-2000:])
-        self.assertEqual("done", result.stdout.strip())
-
+    @unittest.skipIf(FREE_THREADED, NEEDS_THE_GIL)
     def test_threads_iterate_the_evidence_others_change(self):
         self.run_on_this_build(ITERATED_EVIDENCE)
 
+    @unittest.skipIf(FREE_THREADED, NEEDS_THE_GIL)
     def test_threads_use_a_vector_others_change(self):
         self.run_on_this_build(CHANGED_VECTOR)
 
+    @unittest.skipIf(FREE_THREADED, NEEDS_THE_GIL)
     def test_threads_assign_a_vector_others_change(self):
         self.run_on_this_build(ASSIGNED_VECTOR)
-
-    def test_threads_configure_with_a_vector_others_change(self):
-        self.run_on_this_build(CHANGED_CONFIG)
-
-    def test_threads_share_a_transform(self):
-        self.run_on_this_build(SHARED_TRANSFORM)
 
 
 if __name__ == "__main__":

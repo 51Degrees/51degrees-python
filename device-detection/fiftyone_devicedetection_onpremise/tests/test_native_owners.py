@@ -113,7 +113,7 @@ ENGINE_FROM_CHANGED_CONFIG = "\n".join([
 
 
 # Six threads serialize one result with one serializer, whose buffer
-# each call may grow.
+# each call may grow, with a lock of the caller's around each call.
 SHARED_SERIALIZER = "\n".join([
     "import sys, threading, time",
     "import fiftyone_devicedetection_onpremise"
@@ -128,12 +128,15 @@ SHARED_SERIALIZER = "\n".join([
     "results = engine.process(evidence)",
     "serializer = module.ResultsHashSerializer(16)",
     "expected = serializer.allValuesJson(results)",
+    "lock = threading.Lock()",
     "stop = time.time() + 3",
     "errors = []",
     "def work():",
     "    try:",
     "        while time.time() < stop:",
-    "            if serializer.allValuesJson(results) != expected:",
+    "            with lock:",
+    "                same = serializer.allValuesJson(results) == expected",
+    "            if not same:",
     "                errors.append('changed')",
     "                return",
     "    except Exception as error:",
