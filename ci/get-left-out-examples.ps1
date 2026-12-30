@@ -25,7 +25,7 @@ $root = Split-Path $PSScriptRoot
 foreach ($entry in Get-Content -Raw $List | ConvertFrom-Json) {
     if ($entry.Path -ne $Path) { continue }
     # A test that was renamed would run again unseen, so it is an error.
-    $file, $names = $entry.Test -split '::'
+    $file, [string[]]$names = $entry.Test -split '::'
     $source = Join-Path $root $Path $file
     if (-not (Test-Path $source) -or
         -not (Select-String -Quiet -Path $source -Pattern "def $($names[-1])\(")) {
