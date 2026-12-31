@@ -111,6 +111,16 @@ def free_port():
         return probe.getsockname()[1]
 
 
+# Runs a module as python -m does, with a socket.getfqdn that gives back the
+# name it's asked about. A server of http.server asks for the full name of its
+# own address when it starts, which takes 35 seconds on GitHub's macOS runners.
+RUN = """
+import runpy, socket, sys
+socket.getfqdn = lambda name="": name
+runpy.run_module(sys.argv.pop(1), run_name="__main__", alter_sys=True)
+"""
+
+
 class Example:
     """An example started with the stand-in as its cloud, on a free port."""
 
@@ -126,7 +136,7 @@ class Example:
             "_51DEGREES_EXAMPLE_HTTP_PORTS": str(port),
             **(env or {})})
         self.process = subprocess.Popen(
-            [sys.executable, "-m", module], env=settings,
+            [sys.executable, "-c", RUN, module], env=settings,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.first = self.process.stdout.readline()
         assert self.first.startswith("Open http://localhost:"), \
