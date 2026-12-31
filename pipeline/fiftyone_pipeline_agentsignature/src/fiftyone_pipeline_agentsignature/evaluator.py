@@ -107,7 +107,8 @@ class AgentSignatureConfiguration:
     @param wait_budget_seconds: How long a request waits in all for its
     fetches, the key directory, the agent card and those of every signature
     it carries, counted from its first wait, before it reads Timeout. The
-    requests of one evaluator share the time to wait, which is three times this
+    requests of one evaluator share the time to wait, which is about three
+    times this, given back at a tenth of the time that passes
     @param fetch_timeout_seconds: The time limit on one fetch, from when it
     starts on a thread to the last byte read. Time spent waiting for a free
     thread does not count.
