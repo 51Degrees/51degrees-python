@@ -46,7 +46,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import weakref
-from collections import OrderedDict, deque
+from collections import Counter, OrderedDict, deque
 from concurrent.futures import Future
 
 from .constants import (
@@ -109,12 +109,31 @@ MAX_WARNED_ADDRESSES = 1000
 # the next request for its agent asks again. The queue is also no longer
 # than the cache's size.
 WAITING_FETCHES_PER_THREAD = 4
+# How long a fetch runs before another may take its thread, where every
+# thread is busy and one waits.
+MIN_FETCH_SECONDS = 0.5
+# The part of the threads, of the lookups, and of the directories held that
+# one site has before its own go first, once there is no room for more.
+SITE_SHARE = 8
+# The part of the cache that addresses which have never given keys may take
+# once it is full.
+KEYLESS_SHARE = 10
+# How many host names may be looked up at once for each thread.
+LOOKUPS_PER_THREAD = 4
+# The labels that come before a country's own as part of a public ending, as
+# in 'example.co.uk'.
+SECOND_LABELS = frozenset((
+    "ac", "co", "com", "edu", "go", "gob", "gouv", "gov", "ltd", "mil", "ne",
+    "net", "nom", "or", "org", "plc", "sch"))
+IP_ADDRESSES = "an IP address"
 # The time a fetch that is not sent is given as when it was made, which is
 # old at once, so no failure of it is remembered and the next request for
 # the agent starts a fetch of its own.
 NOT_REMEMBERED = float("-inf")
 QUEUE_FULL = "too many fetches were waiting for a thread"
 DROPPED = "the fetch was no longer wanted when a thread was free"
+ENDED = "another fetch took its thread"
+LOOKUPS_FULL = "too many host names were being looked up"
 SHORT_BODY = "the body was shorter than its declared length"
 # The thread that writes the line for a fetch stopped at its time limit.
 REPORT_THREAD_NAME = "agent-signature-report"
@@ -173,6 +192,46 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class LookupsFull(Exception):
+
+    """!
+    Raised where too many host names are being looked up already, so nothing
+    was sent.
+    """
+
+
+class _Lookups:
+
+    """!
+    Counts the host names being looked up, by site. While fewer than half of
+    the most are, any site may have more. From there on a site has no more
+    than its share.
+    """
+
+    def __init__(self, limit=LOOKUPS_PER_THREAD * DEFAULT_CONCURRENCY):
+        self._limit = limit
+        self._share = max(1, limit // SITE_SHARE)
+        self._lock = threading.Lock()
+        self._running = Counter()
+        self._total = 0
+
+    def start(self, site):
+        with self._lock:
+            if self._total >= self._limit or (
+                    self._total * 2 >= self._limit and
+                    self._running[site] >= self._share):
+                raise LookupsFull(LOOKUPS_FULL)
+            self._running[site] += 1
+            self._total += 1
+
+    def end(self, site):
+        with self._lock:
+            self._total -= 1
+            self._running[site] -= 1
+            if not self._running[site]:
+                del self._running[site]
+
+
 class _Exchange:
 
     """!
@@ -189,9 +248,10 @@ class _Exchange:
     which works whether or not TLS has wrapped the socket since.
     """
 
-    def __init__(self, timer, deadline):
+    def __init__(self, timer, deadline, lookups=None):
         self._timer = timer
         self._deadline = deadline
+        self._lookups = lookups or _Lookups()
         self._lock = threading.Lock()
         self._sockets = []
         self._stopped = False
@@ -255,6 +315,8 @@ class _Exchange:
 
     def _resolve(self, host, port):
         found = []
+        lookups = self._lookups
+        site = _site_of_host(host)
 
         def resolve():
             try:
@@ -262,11 +324,18 @@ class _Exchange:
                     host, port, 0, socket.SOCK_STREAM))
             except OSError as failure:
                 found.append(failure)
+            finally:
+                lookups.end(site)
             self._wake()
 
+        lookups.start(site)
         # A daemon thread, so a lookup that hangs never holds up the
         # process from exiting, and the request is not held up by it.
-        threading.Thread(target=resolve, daemon=True).start()
+        try:
+            threading.Thread(target=resolve, daemon=True).start()
+        except BaseException:
+            lookups.end(site)
+            raise
         while not found:
             self._wait(None)
         if isinstance(found[0], OSError):
@@ -548,8 +617,8 @@ class _HttpHandler(urllib.request.HTTPHandler):
 
 class _HttpsHandler(urllib.request.HTTPSHandler):
 
-    def __init__(self, exchange):
-        super(_HttpsHandler, self).__init__()
+    def __init__(self, exchange, context):
+        super(_HttpsHandler, self).__init__(context=context)
         self._connect = _tracked(http.client.HTTPSConnection, exchange)
 
     def https_open(self, req):
@@ -580,8 +649,29 @@ class UrllibHttpClient:
     host's addresses to the last byte of the body.
     """
 
-    def __init__(self, timer=None):
+    def __init__(self, timer=None, concurrency=DEFAULT_CONCURRENCY):
         self._timer = timer or SYSTEM_TIMER
+        self._max_lookups = LOOKUPS_PER_THREAD * max(1, concurrency)
+        self._lookups = _Lookups(self._max_lookups)
+        self._context_lock = threading.Lock()
+        self._context = None
+
+    def _after_fork(self):
+        # A child process has none of its parent's lookups, and a thread of
+        # the parent may have held a lock, one inside the TLS settings
+        # included.
+        self._context = None
+        self._lookups = _Lookups(self._max_lookups)
+        self._context_lock = threading.Lock()
+
+    def _shared_context(self):
+        # The TLS settings http.client gives a connection by default, made at
+        # the first request and used for every one.
+        with self._context_lock:
+            if self._context is None:
+                self._context = http.client.HTTPSConnection(
+                    "localhost")._context
+            return self._context
 
     def get(self, url, headers, timeout_seconds):
         """!
@@ -596,8 +686,13 @@ class UrllibHttpClient:
         is shut down when it runs out
         @rtype: HttpResponse
         """
+        return self._get(url, headers, timeout_seconds)
+
+    def _get(self, url, headers, timeout_seconds, on_start=None):
+        # on_start is given what stops the request before it has a response.
         exchange = _Exchange(
-            self._timer, self._timer.monotonic() + timeout_seconds)
+            self._timer, self._timer.monotonic() + timeout_seconds,
+            self._lookups)
         stop = self._timer.call_later(timeout_seconds, exchange.stop)
 
         def close():
@@ -609,9 +704,12 @@ class UrllibHttpClient:
         # checked and not to one a proxy resolves.
         opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}), _NoRedirect(),
-            _HttpHandler(exchange), _HttpsHandler(exchange))
+            _HttpHandler(exchange),
+            _HttpsHandler(exchange, self._shared_context()))
         request = urllib.request.Request(url, headers=headers, method="GET")
         try:
+            if on_start is not None:
+                on_start(exchange.stop)
             response = opener.open(request, timeout=timeout_seconds)
         except urllib.error.HTTPError as error:
             response = error
@@ -679,6 +777,32 @@ class DirectoryEntry:
                own_reason=None):
         return DirectoryEntry(False, None, None, fetched_at, failure_reason,
                               None, failure_url, tried, own_reason)
+
+
+def site_of(url):
+    """!
+    The part of an address that is counted as one site: the end of its host
+    name, such as 'example.com' or 'example.co.uk'. Every IP address counts
+    as the same site.
+
+    @type url: str
+    @param url: The address
+    @rtype: str
+    """
+    try:
+        return _site_of_host(urllib.parse.urlsplit(url).hostname or "")
+    except ValueError:
+        return ""
+
+
+def _site_of_host(host):
+    host = host.rstrip(".").lower()
+    if _ip_address(host.strip("[]")) is not None:
+        return IP_ADDRESSES
+    labels = host.split(".")
+    ending = 3 if len(labels[-1]) == 2 and len(labels) > 2 and \
+        labels[-2] in SECOND_LABELS else 2
+    return ".".join(labels[-ending:])
 
 
 def is_safe_url(url):
@@ -851,7 +975,7 @@ class FetchAttempt:
 
     def __init__(self, logs=True):
         self._lock = threading.Lock()
-        self._responses = []
+        self._aborts = []
         self.stopped = False
         self.logs = logs
         # The address of the request the fetch sent last, and the kind of
@@ -860,20 +984,26 @@ class FetchAttempt:
         self.agent_type = None
 
     def track(self, response):
+        self.track_stop(response.abort)
+
+    def track_stop(self, abort):
+        """!
+        Take what stops a request, whether it has a response yet or not.
+        """
         with self._lock:
             if not self.stopped:
-                self._responses.append(response)
+                self._aborts.append(abort)
                 return
-        response.abort()
+        abort()
 
     def stop(self):
         with self._lock:
             self.stopped = True
-            responses, self._responses = self._responses, []
+            aborts, self._aborts = self._aborts, []
         raised = None
-        for response in responses:
+        for abort in aborts:
             try:
-                response.abort()
+                abort()
             except BaseException as exception:  # noqa: B902
                 # The client's own abort can raise anything. The responses
                 # after it are still aborted, and the first is then raised.
@@ -911,6 +1041,8 @@ class DirectoryFetcher:
         have held the old one.
         """
         self._warned_lock = threading.Lock()
+        if isinstance(self._http, UrllibHttpClient):
+            self._http._after_fork()
 
     def fetch(self, url, agent_type, timeout_seconds, attempt=None):
         """!
@@ -935,6 +1067,10 @@ class DirectoryFetcher:
         except AddressRefused:
             return self._failed(attempt.address or url, ADDRESS_REFUSED,
                                 attempt, tried=False)
+        except LookupsFull:
+            # Nothing was sent, so the next request for the agent asks again.
+            return DirectoryEntry.failed(
+                NOT_REMEMBERED, LOOKUPS_FULL, tried=False)
         except Exception as exception:  # noqa: B902
             # The address and everything it sends are chosen by the sender
             # of the request, so any failure at all is a directory that
@@ -1112,7 +1248,12 @@ class DirectoryFetcher:
         attempt.address = url
         attempt.agent_type = agent_type
         headers = {"Accept": accept, "User-Agent": USER_AGENT}
-        response = self._http.get(url, headers, self._remaining(deadline))
+        if getattr(type(self._http), "get", None) is UrllibHttpClient.get:
+            # Its request can be stopped before it has a response too.
+            response = self._http._get(
+                url, headers, self._remaining(deadline), attempt.track_stop)
+        else:
+            response = self._http.get(url, headers, self._remaining(deadline))
         attempt.track(response)
         return response
 
@@ -1404,27 +1545,59 @@ def _digest_matches(header, body):
                                member.item.value)
 
 
+class _FetchJob:
+
+    """!
+    A fetch as the runner sees it: what runs it, the site it is sent to,
+    and what gives it a result where another fetch takes its thread or it
+    finds no place. Called once, on its thread.
+    """
+
+    def __init__(self, load, site="", end=None, refuse=None):
+        self._load = load
+        self.site = site
+        self.end = end
+        self.refuse = refuse
+        self.started = None
+        self.ended = False
+
+    def __call__(self):
+        self._load()
+
+
 class _FetchRunner:
 
     """!
     Runs fetches on threads of their own, no more than the limit at once. A
-    fetch that finds them all busy waits for one, in the order it came, and
-    no more than max_waiting wait.
+    fetch that finds them all busy waits for one, and no more than
+    max_waiting wait. The sites that wait take turns.
+
+    While one waits, a running fetch may be ended to make room: the oldest of
+    the site with the most where that is over its share, and else the oldest,
+    once it has run for MIN_FETCH_SECONDS.
     """
 
-    def __init__(self, limit, max_waiting):
+    def __init__(self, limit, max_waiting, timer=None):
         self._limit = max(1, limit)
         self._max_waiting = max(1, max_waiting)
+        self._share = max(1, self._limit // SITE_SHARE)
+        self._timer = timer or SYSTEM_TIMER
         self._lock = threading.Lock()
+        # The fetches with a place, and those ended whose thread has not come
+        # back yet.
         self._running = 0
-        self._waiting = deque()
+        self._ending = 0
+        self._jobs = OrderedDict()
+        self._waiting = OrderedDict()
+        self._waiting_count = 0
+        self._looks_again = False
 
     @property
     def waiting(self):
         """!
         The number of fetches waiting for a thread.
         """
-        return len(self._waiting)
+        return self._waiting_count
 
     def submit(self, job):
         """!
@@ -1433,23 +1606,148 @@ class _FetchRunner:
         @rtype: bool
         @return: False when the queue was full and the job was not taken
         """
+        if not isinstance(job, _FetchJob):
+            job = _FetchJob(job)
+        dropped = None
+        taken = True
         with self._lock:
-            if self._running >= self._limit:
-                if len(self._waiting) >= self._max_waiting:
-                    return False
-                self._waiting.append(job)
-                return True
-            self._running += 1
+            if self._running < self._limit:
+                self._take_place(job)
+                starts, wait = [(job, None)], None
+            else:
+                starts, wait = self._make_room()
+                if self._waiting_count >= self._max_waiting:
+                    dropped = self._drop_for(job)
+                    taken = dropped is not None
+                if taken:
+                    self._queue(job)
+                    more, later = self._make_room()
+                    starts += more
+                    wait = later if wait is None else wait
+        self._arm(wait)
+        if dropped is not None and dropped.refuse is not None:
+            dropped.refuse()
+        self._start(starts, job)
+        return taken
+
+    def _take_place(self, job):
+        self._running += 1
+        job.started = self._timer.monotonic()
+        self._jobs[job] = True
+
+    def _queue(self, job):
+        self._waiting.setdefault(job.site, deque()).append(job)
+        self._waiting_count += 1
+
+    def _next(self):
+        # The next fetch to run, or None. The sites take turns.
+        if not self._waiting:
+            return None
+        site, jobs = self._waiting.popitem(last=False)
+        job = jobs.popleft()
+        self._waiting_count -= 1
+        if jobs:
+            self._waiting[site] = jobs
+        return job
+
+    def _drop_for(self, job):
+        # The fetch that leaves the full queue for this one, or None where
+        # its own site has as many waiting as any.
+        jobs = max(self._waiting.values(), key=len)
+        if len(jobs) <= len(self._waiting.get(job.site, ())) + 1:
+            return None
+        self._waiting_count -= 1
+        return jobs.popleft()
+
+    def _make_room(self):
+        # Ends fetches for those that wait, as long as there is one that may
+        # be ended. Gives each pair of the one to start and the one to end,
+        # and how long until to look again, or None. No more than the limit
+        # are ending at once.
+        starts = []
+        while self._waiting_count and self._ending < self._limit:
+            ended = self._to_end()
+            if ended is None:
+                break
+            ended.ended = True
+            del self._jobs[ended]
+            self._running -= 1
+            self._ending += 1
+            job = self._next()
+            self._take_place(job)
+            starts.append((job, ended))
+        if not self._waiting_count or self._looks_again:
+            return starts, None
+        first = next((job for job in self._jobs if job.end is not None), None)
+        if first is None:
+            return starts, None
+        self._looks_again = True
+        return starts, max(
+            first.started + MIN_FETCH_SECONDS - self._timer.monotonic(),
+            MIN_FETCH_SECONDS / 10)
+
+    def _to_end(self):
+        now = self._timer.monotonic()
+        old = [job for job in self._jobs
+               if job.end is not None and
+               now - job.started >= MIN_FETCH_SECONDS]
+        if not old:
+            return None
+        counts = Counter(job.site for job in self._jobs)
+        most = max(counts[job.site] for job in old)
+        if most > self._share:
+            return next(job for job in old if counts[job.site] == most)
+        return old[0]
+
+    def _arm(self, wait):
+        # Looks again after the wait. Called with the lock free, as the timer
+        # can be a customer's own.
+        if wait is None:
+            return
         try:
-            # A daemon thread, so a fetch that hangs never holds up the
-            # process from exiting.
-            threading.Thread(target=self._run, args=(job,),
-                             daemon=True).start()
-        except BaseException:
+            self._timer.call_later(wait, self._look)
+        except Exception:  # noqa: B902
+            # Such as no thread for the timer. The next fetch to come looks
+            # again.
             with self._lock:
-                self._running -= 1
-            raise
-        return True
+                self._looks_again = False
+
+    def _look(self):
+        # The timer runs this, so it only starts threads and signals.
+        with self._lock:
+            self._looks_again = False
+            starts, wait = self._make_room()
+        self._arm(wait)
+        self._start(starts)
+
+    def _start(self, starts, own=None):
+        # Starts each fetch and ends the one it replaces. Only the caller's
+        # own is raised for, as nobody else waits here for the others.
+        raised = None
+        for job, ended in starts:
+            try:
+                # A daemon thread, so a fetch that hangs never holds up the
+                # process from exiting.
+                threading.Thread(target=self._run, args=(job,),
+                                 daemon=True).start()
+            except BaseException as exception:  # noqa: B902
+                with self._lock:
+                    if self._jobs.pop(job, None):
+                        self._running -= 1
+                if job is own:
+                    raised = exception
+                elif job.refuse is not None:
+                    job.refuse()
+            if ended is not None:
+                try:
+                    ended.end()
+                except BaseException as exception:  # noqa: B902
+                    # A client can raise when it is asked to abort.
+                    with LOG_GUARD:
+                        LOGGER.debug("A key directory fetch raised as it was "
+                                     "ended.\n%s", trace_of(exception))
+        if raised is not None:
+            raise raised
 
     def _run(self, job):
         while job is not None:
@@ -1461,11 +1759,15 @@ class _FetchRunner:
                 # job, and its place is freed once none waits.
                 pass
             with self._lock:
-                if self._waiting:
-                    job = self._waiting.popleft()
-                else:
-                    job = None
-                    self._running -= 1
+                if job.ended:
+                    # Another fetch has its place already.
+                    self._ending -= 1
+                    return
+                del self._jobs[job]
+                self._running -= 1
+                job = self._next()
+                if job is not None:
+                    self._take_place(job)
 
     @staticmethod
     def _run_one(job):
@@ -1577,9 +1879,9 @@ class DirectoryCache:
     and ages the entries itself, so that a directory past its lifetime keeps
     answering while a fresh copy is fetched. The keys held answer for at most
     two lifetimes from when they were fetched, and a request after that waits
-    for the fresh copy. The least recently used entry is dropped once the
-    cache holds its size. The ages are measured by clock, the one the fetcher
-    dates each result by.
+    for the fresh copy. Once the cache holds its size, _to_drop says which
+    entry a new one takes the place of. The ages are measured by clock, the
+    one the fetcher dates each result by.
 
     A fetch has fetch_timeout_seconds from when it starts on a thread to the
     last byte of the body. Waiting for a free thread does not count, as
@@ -1602,7 +1904,7 @@ class DirectoryCache:
         self._timer = timer or SYSTEM_TIMER
         self._concurrency = concurrency
         self._runner = self._make_runner()
-        self._slots = OrderedDict()
+        self._forget_all()
         self._lock = threading.Lock()
         self._fetch_count = 0
         if hasattr(os, "register_at_fork"):
@@ -1613,7 +1915,57 @@ class DirectoryCache:
     def _make_runner(self):
         # WAITING_FETCHES_PER_THREAD gives the reason for the bound.
         return _FetchRunner(self._concurrency, min(
-            self._size, WAITING_FETCHES_PER_THREAD * max(1, self._concurrency)))
+            self._size,
+            WAITING_FETCHES_PER_THREAD * max(1, self._concurrency)),
+            self._timer)
+
+    def _forget_all(self):
+        # Every slot in the order last used, then those that have never had
+        # keys, and those that have, by site.
+        self._slots = OrderedDict()
+        self._keyless = OrderedDict()
+        self._keyed = {}
+
+    def _keep(self, slot):
+        # The slot has had keys, so it counts for its site from now on.
+        with self._lock:
+            if slot.has_keys or self._slots.get(slot.key) is not slot:
+                # Counted already, or the cache has dropped it since.
+                return
+            slot.has_keys = True
+            del self._keyless[slot.key]
+            self._keyed.setdefault(slot.site, OrderedDict())[slot.key] = slot
+
+    def _to_drop(self, new):
+        # The slot that leaves a full cache for the new one. Addresses that
+        # have never had keys go first, once they are more than their part of
+        # the cache, and one whose fetch has ended before one whose fetch
+        # runs. Then the site with the most directories loses its own, where
+        # it has more than its share, and else the one used least recently
+        # goes.
+        if len(self._keyless) > self._size // KEYLESS_SHARE:
+            first = None
+            for slot in self._keyless.values():
+                if slot is new:
+                    continue
+                if not slot.is_fetching():
+                    return slot
+                first = first or slot
+            if first is not None:
+                return first
+        if self._keyed:
+            largest = max(self._keyed.values(), key=len)
+            if len(largest) > max(1, self._size // SITE_SHARE):
+                return next(iter(largest.values()))
+        return next(iter(self._slots.values()))
+
+    def _drop(self, slot):
+        del self._slots[slot.key]
+        if self._keyless.pop(slot.key, None) is None:
+            held = self._keyed[slot.site]
+            del held[slot.key]
+            if not held:
+                del self._keyed[slot.site]
 
     def _holds(self, slot):
         with self._lock:
@@ -1624,7 +1976,7 @@ class DirectoryCache:
         # fetches they were running would never finish there. It starts
         # with nothing held and every thread free.
         self._lock = threading.Lock()
-        self._slots = OrderedDict()
+        self._forget_all()
         self._runner = self._make_runner()
         self._fetcher.after_fork()
 
@@ -1672,10 +2024,13 @@ class DirectoryCache:
             if slot is None:
                 slot = _Slot(self, url, agent_type, key)
                 self._slots[key] = slot
+                self._keyless[key] = slot
                 if len(self._slots) > self._size:
-                    self._slots.popitem(last=False)
+                    self._drop(self._to_drop(slot))
             else:
                 self._slots.move_to_end(key)
+                (self._keyed[slot.site] if slot.has_keys
+                 else self._keyless).move_to_end(key)
             return slot
 
     def _start(self, url, agent_type, slot=None, logged_url=None):
@@ -1718,6 +2073,9 @@ class DirectoryCache:
                 self._report_stop(*stalled)
 
         def load():
+            if future.done():
+                # Another fetch took the thread before this one sent anything.
+                return
             if slot is not None and not self._holds(slot):
                 # The cache dropped the agent's slot while the fetch waited
                 # for a thread, so nothing would read its result, and it is
@@ -1748,13 +2106,30 @@ class DirectoryCache:
             # One line, for whichever result was settled on under the
             # lock. The stop writes its own, as a client that ignores the
             # time limit may never come back here.
-            if finish(result) and not result.success:
+            if not finish(result):
+                return
+            if result.success:
+                if slot is not None:
+                    self._keep(slot)
+            else:
                 self._fetcher.report_failure(
                     url, attempt.agent_type or agent_type, result,
                     logged_url)
 
+        def end():
+            # Another fetch has taken the thread. What was asked for is not
+            # remembered as a failure, so the next request asks again.
+            if finish(DirectoryEntry.failed(
+                    NOT_REMEMBERED, ENDED, tried=False)):
+                attempt.stop()
+
+        def refuse():
+            finish(DirectoryEntry.failed(
+                NOT_REMEMBERED, QUEUE_FULL, tried=False))
+
         try:
-            if not self._runner.submit(load):
+            if not self._runner.submit(_FetchJob(
+                    load, site_of(url), end, refuse)):
                 # Too many fetches wait already. The request reads this as a
                 # directory that could not be had, and as the failure is not
                 # remembered, the next request for the agent asks again.
@@ -1796,9 +2171,16 @@ class _Slot:
         self._url = url
         self._type = agent_type
         self.key = key
+        self.site = site_of(url)
+        self.has_keys = False
         self._lock = threading.Lock()
         self._current = None
         self._last_success = None
+
+    def is_fetching(self):
+        # Read with no lock, as the cache asks with its own held.
+        current = self._current
+        return current is not None and not current.done()
 
     def _current_future(self):
         with self._lock:

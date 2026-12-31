@@ -84,7 +84,8 @@ def test_the_readme_pipeline_runs_with_the_default_builder(monkeypatch):
     # The key directory is served from memory rather than the network.
     http = StubHttpClient().add_directory(
         AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY))
-    monkeypatch.setattr(evaluator, "UrllibHttpClient", lambda timer: http)
+    monkeypatch.setattr(
+        evaluator, "UrllibHttpClient", lambda timer, concurrency: http)
     printed = io.StringIO()
     with contextlib.redirect_stdout(printed):
         exec(snippet, {"device_detection_engine": device_detection(),

@@ -114,7 +114,8 @@ class AgentSignatureConfiguration:
     thread does not count.
     @param concurrency: The most fetches run at once. A fetch that finds
     them all running waits for one to finish, and at most four for each
-    fetch run at once wait, and no more than cache_size.
+    fetch run at once wait, and no more than cache_size. While one
+    waits, one that has run for half a second can be ended to make room.
     @param registry: The address of a registry of agent cards, or a list of
     them. One that is not an HTTPS address the element may fetch is left out
     with a warning.
@@ -330,7 +331,8 @@ class AgentSignatureEvaluator:
         configuration = self._configuration
         self._logger = logger
         timer = configuration.timer
-        http_client = configuration.http_client or UrllibHttpClient(timer)
+        http_client = configuration.http_client or UrllibHttpClient(
+            timer, configuration.concurrency)
         self._cache = DirectoryCache(
             DirectoryFetcher(
                 http_client, timer.monotonic,
