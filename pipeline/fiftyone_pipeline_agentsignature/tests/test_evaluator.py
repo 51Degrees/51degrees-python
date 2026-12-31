@@ -482,7 +482,7 @@ def test_a_request_signed_with_an_rsa_key_shorter_than_2048_bits_is_invalid():
 def test_an_rsa_key_with_an_exponent_outside_the_limits_is_not_used():
     # Both keys are in one directory, and each signature is good for its key.
     good = rsa_private_key(65537)
-    other = rsa_private_key(2 ** 32 + 1)
+    other = rsa_private_key(2 ** 31 + 1)
     http = StubHttpClient().add_directory(AGENT_DIRECTORY_URL, json.dumps(
         {"keys": [rsa_jwk(other, "other"), rsa_jwk(good, "good")]}))
     evaluator = _evaluator(http)

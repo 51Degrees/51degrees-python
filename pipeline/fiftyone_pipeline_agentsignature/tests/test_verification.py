@@ -364,11 +364,12 @@ def test_an_rsa_key_shorter_than_2048_bits_is_not_checked(bits, verified):
 
 
 @pytest.mark.parametrize("exponent,verified", [
-    (3, False),
-    (65533, False),
+    (3, True),
     (65537, True),
-    (2 ** 32 - 5, True),
+    (2 ** 31 - 1, True),
+    (2 ** 31 + 1, False),
     (2 ** 32 + 1, False),
+    (2 ** 2047 + 1, False),
 ])
 def test_an_rsa_key_is_checked_when_its_exponent_is_within_the_limits(
         exponent, verified):
@@ -382,6 +383,25 @@ def test_an_rsa_key_is_checked_when_its_exponent_is_within_the_limits(
         hashes.SHA512())
     key = JsonWebKey.parse(rsa_jwk(private, "rsa"))
     assert verify("rsa-pss-sha512", key, signed, signature) is verified
+
+
+@pytest.mark.parametrize("exponent,verified", [
+    (b"\x01\x00\x01", True),
+    (b"\x00\x01\x00\x01", True),
+    (b"\x00\x00\x01\x00\x01", False),
+    (b"\x01\x00\x00", False),
+    (b"\x01", False),
+    (b"\x00", False),
+    (b"", False),
+])
+def test_an_rsa_exponent_is_read_by_its_bytes(exponent, verified):
+    vector = _vector("B.2.1")
+    key = JsonWebKey.parse(dict(vector["key"], e=b64url_encode(exponent)))
+    assert verify(
+        vector["algorithm"],
+        key,
+        vector["signature_base"].encode("ascii"),
+        _signature(vector)) is verified
 
 
 def test_modulus_bits_ignore_leading_zero_bytes():

@@ -38,6 +38,7 @@ from .constants import (
     ALGORITHM_RSA_PSS_SHA512,
     MAX_RSA_MODULUS_BITS,
     MAX_RSA_PUBLIC_EXPONENT,
+    MAX_RSA_PUBLIC_EXPONENT_BYTES,
     MIN_RSA_MODULUS_BITS,
     MIN_RSA_PUBLIC_EXPONENT,
 )
@@ -180,7 +181,8 @@ def _verify_rsa_pss(key, signature_base, signature):
     # A key whose public exponent is even or outside the limits counts as one
     # that cannot be read.
     public_exponent = int.from_bytes(exponent, "big")
-    if public_exponent % 2 == 0 or not \
+    if len(exponent) > MAX_RSA_PUBLIC_EXPONENT_BYTES or \
+            public_exponent % 2 == 0 or not \
             MIN_RSA_PUBLIC_EXPONENT <= public_exponent <= \
             MAX_RSA_PUBLIC_EXPONENT:
         return False
