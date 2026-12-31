@@ -345,8 +345,9 @@ def main():
     if sysconfig.get_config_var("Py_GIL_DISABLED") != 1 or \
             sys.version_info < (3, 14):
         stop("this needs a free-threaded build of Python 3.14 or later")
-    if "PYTHON_GIL" in os.environ:
-        stop("PYTHON_GIL sets the GIL whatever the package does, so unset it")
+    if sys.flags.gil is not None:
+        stop("PYTHON_GIL and -X gil set the GIL whatever the package does, so "
+             "run this without them")
     # The collector stops every thread while it runs, which is not a wait of
     # the lookups, so it runs between the rounds only.
     gc.disable()
