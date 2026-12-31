@@ -115,7 +115,7 @@ class SwigData(AspectData):
 
         """!
         Raise once the results are closed, as reading any property then
-        does, a value another element set included. See
+        does. See
         ElementData._check_readable.
         """
 

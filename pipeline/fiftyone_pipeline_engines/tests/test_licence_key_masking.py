@@ -66,6 +66,16 @@ class MaskTests(unittest.TestCase):
                 "x?licenseKeys=****AAAA" + separator + "*BBBB&a=b",
                 mask_licence_keys_in_text(text), separator)
 
+    def test_a_key_that_reads_as_hidden_stays_as_it_is(self):
+        for text, masked in (
+                ("license=(hidden)", "license=(hidden)"),
+                ("licenseKeys=(hidden).", "licenseKeys=(hidden)."),
+                ("licenseKeys=(hidden)|" + KEY + "&a=b",
+                 "licenseKeys=(hidden)|********IJKL&a=b"),
+                ("licenseKeys=" + KEY + "(hidden)",
+                 "licenseKeys=********IJKL(hidden)")):
+            self.assertEqual(masked, mask_licence_keys_in_text(text), text)
+
     def test_other_spellings_of_the_parameter_are_masked(self):
         for name in ("licenseKey", "LicenceKeys", "licence", "license_keys"):
             self.assertEqual(

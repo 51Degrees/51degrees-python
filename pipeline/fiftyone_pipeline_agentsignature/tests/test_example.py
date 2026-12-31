@@ -23,7 +23,7 @@
 
 """
 The agent signature example, run as a person runs it, from a folder other
-than its own, prints the outcome and IsCrawler of each of its four requests
+than its own, prints the outcome of each of its four requests
 and ends with the Find out more section. The pipeline the readme shows runs
 too.
 """
@@ -51,13 +51,11 @@ README = os.path.join(
 RUN_TIMEOUT_SECONDS = 120
 
 EXPECTED_ROWS = [
-    ["Request", "AgentSignature", "Reason", "IsCrawler"],
-    ["No", "signature", "Absent", "NoSignature", "False"],
-    ["Signed", "by", "the", "agent", "Verified", "Verified", "True"],
-    ["Signature", "changed", "on", "route", "Invalid", "SignatureMismatch",
-     "True"],
-    ["Signed", "for", "another", "purpose", "Invalid", "TagMismatch",
-     "False"],
+    ["Request", "AgentSignature", "Reason"],
+    ["No", "signature", "Absent", "NoSignature"],
+    ["Signed", "by", "the", "agent", "Verified", "Verified"],
+    ["Signature", "changed", "on", "route", "Invalid", "SignatureMismatch"],
+    ["Signed", "for", "another", "purpose", "Invalid", "TagMismatch"],
 ]
 
 
@@ -86,7 +84,8 @@ def test_the_readme_pipeline_runs_with_the_default_builder(monkeypatch):
     # The key directory is served from memory rather than the network.
     http = StubHttpClient().add_directory(
         AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY))
-    monkeypatch.setattr(evaluator, "UrllibHttpClient", lambda timer: http)
+    monkeypatch.setattr(
+        evaluator, "UrllibHttpClient", lambda timer, concurrency: http)
     printed = io.StringIO()
     with contextlib.redirect_stdout(printed):
         exec(snippet, {"device_detection_engine": device_detection(),

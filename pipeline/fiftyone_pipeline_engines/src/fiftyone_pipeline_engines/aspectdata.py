@@ -36,17 +36,17 @@ class AspectData(ElementData):
 
         """!
         Constructor for element data
-        Adds default missing property service if not available
+        Uses the engine's missing property service, or the default one if
+        the engine has none
         
         @type FlowElement: 
         @param FlowElement
             
         """
 
-        # Default missing property service
-        if not hasattr(flow_element,"missing_property_service"):
-            self.missing_property_service = MissingPropertyService()
-        
+        self.missing_property_service = getattr(
+            flow_element, "missing_property_service", None) \
+            or MissingPropertyService()
 
         super(AspectData, self).__init__(flow_element)
 

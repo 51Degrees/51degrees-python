@@ -38,7 +38,7 @@ $script:PlatformPrefixes = @('GITHUB_')
 # prefix, and each name says what it holds. CACHE_ENCRYPTION_KEY decrypts the
 # licensed files of common-ci's shared copy of the data files, and a workflow
 # gives it to common-ci's fetch-assets step in that step's environment.
-$script:CiNames = @('CACHE_ENCRYPTION_KEY', 'CLOUD_STAGING_ENDPOINT', 'RESOURCE_KEY_BESPOKE_STAGING')
+$script:CiNames = @('CACHE_ENCRYPTION_KEY', 'CLOUD_STAGING_ENDPOINT')
 
 $name = '(?<name>[A-Za-z0-9_]+)'
 $quoted = "['`"]$name['`"]"

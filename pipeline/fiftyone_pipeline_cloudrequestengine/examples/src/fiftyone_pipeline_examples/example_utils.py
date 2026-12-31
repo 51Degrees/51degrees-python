@@ -94,8 +94,9 @@ class ExampleUtils:
     @staticmethod
     def get_element(flowdata, datakey):
         """!
-        The results of one engine, or None when the flow data holds none,
-        for example because the cloud request failed.
+        The results of one engine, or None when the flow data holds none.
+        After a failed cloud request a cloud engine's results are there with
+        no values, and get_value gives None for each of them.
         """
 
         try:

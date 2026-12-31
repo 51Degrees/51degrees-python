@@ -50,6 +50,7 @@ USUAL_CAUSES = (
 INT_MIN = -2147483648
 ## The largest value the type int holds.
 INT_MAX = 2147483647
+_INT_DIGITS = len(str(INT_MAX))
 
 _NOT_PRESENT = "property not present on this request"
 _INT_TEXT = re.compile(r"^[+-]?[0-9]+$")
@@ -292,7 +293,12 @@ def convert_string(raw, type):
         trimmed = raw.strip()
         if not _INT_TEXT.match(trimmed):
             return (False, None)
-        value = int(trimmed)
+        digits = trimmed.lstrip("+-").lstrip("0")
+        if len(digits) > _INT_DIGITS:
+            return (False, None)
+        value = int(digits or "0")
+        if trimmed.startswith("-"):
+            value = -value
         return (True, value) if _is_int32(value) else (False, None)
     if type == "double":
         trimmed = raw.strip()

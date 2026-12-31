@@ -66,6 +66,8 @@ from fiftyone_pipeline_agentsignature.directory import (
     is_safe_url,
 )
 from fiftyone_pipeline_agentsignature import directory
+from fiftyone_pipeline_agentsignature.evaluator import (
+    AgentSignatureConfiguration, AgentSignatureEvaluator)
 from fiftyone_pipeline_agentsignature.signature_agent import (
     SignatureAgentEntry, parse_signature_agent)
 from fiftyone_pipeline_agentsignature.timer import SystemTimer, TimerHandle
@@ -806,6 +808,27 @@ def test_a_fetch_thread_carries_on_after_a_logger_that_raises(caplog):
             if record.levelname == "ERROR"] == []
 
 
+@pytest.mark.parametrize("options", [
+    {"status": 404}, {"headers": {"Cache-Control": "max-age=0"}}])
+def test_the_request_that_starts_a_fetch_answers_from_it(
+        monkeypatch, options):
+    # Each fetch finishes before the request asks for its result, and gives
+    # nothing to keep.
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY), **options)
+    cache = _cache(http, Clock(NOW_SECONDS))
+    monkeypatch.setattr(cache, "_negative_lifetime", 0)
+
+    def run_now(job):
+        job()
+        return True
+
+    monkeypatch.setattr(cache._runner, "submit", run_now)
+    for requests in (1, 2):
+        assert cache.lookup(AGENT)[1].success == ("status" not in options)
+        assert cache.fetch_count == requests
+
+
 def test_a_fetch_with_no_place_is_logged_with_the_agents_lock_free(
         monkeypatch):
     cache = _cache(StubHttpClient(), Clock(NOW_SECONDS))
@@ -820,9 +843,7 @@ def test_a_fetch_with_no_place_is_logged_with_the_agents_lock_free(
     monkeypatch.setattr(cache._fetcher, "_logger", Logger())
     monkeypatch.setattr(cache._runner, "submit", lambda job: False)
     assert cache.lookup(AGENT)[1].failure_reason == directory.QUEUE_FULL
-    # The first fetch and the one asked for again, as the failure is not
-    # remembered.
-    assert held == [False, False]
+    assert held == [False]
 
 
 @pytest.mark.parametrize("job_raises,log_raises", [
@@ -835,7 +856,7 @@ def test_a_fetch_thread_carries_on_whatever_its_job_and_the_log_raise(
     def raising(*args, **kwargs):
         raise log_raises("the logger failed")
 
-    monkeypatch.setattr(directory.LOGGER, "exception", raising)
+    monkeypatch.setattr(directory.LOGGER, "error", raising)
     runner = directory._FetchRunner(1, 1)
     held = threading.Event()
     done = threading.Event()
@@ -925,11 +946,15 @@ def test_inline_directory_is_read_without_a_fetch():
 AGENT = parse_signature_agent('a="https://signature-agent.test"', False)[0]
 
 
-def _join_reports():
+def _join_reports(limit_seconds=HOLD_LIMIT_SECONDS):
     """Wait for each line that a stopped fetch is still writing."""
-    for thread in threading.enumerate():
-        if thread.name == REPORT_THREAD_NAME:
-            thread.join(HOLD_LIMIT_SECONDS)
+    # A thread is listed from before it has started, when it cannot be
+    # joined, until it ends.
+    assert wait_until(
+        lambda: all(thread.name != REPORT_THREAD_NAME
+                    for thread in threading.enumerate()), limit_seconds), \
+        "the thread that writes the line of a stopped fetch was still " \
+        "running after %s seconds" % limit_seconds
 
 
 @pytest.fixture(autouse=True)
@@ -937,6 +962,47 @@ def _reports_written():
     # A line still being written when a test ends is not the next one's.
     yield
     _join_reports()
+
+
+def test_a_line_is_waited_for_though_its_thread_is_still_starting():
+    release = threading.Event()
+    written = threading.Event()
+
+    class Starting(threading.Thread):
+
+        # The first thing the new thread runs, before it counts as started.
+        def _bootstrap(self):
+            release.wait(HOLD_LIMIT_SECONDS)
+            super(Starting, self)._bootstrap()
+
+    report = Starting(
+        target=written.set, name=REPORT_THREAD_NAME, daemon=True)
+    starter = threading.Thread(target=report.start, daemon=True)
+    starter.start()
+    releasing = threading.Timer(SHORT_WAIT_SECONDS, release.set)
+    try:
+        assert wait_until(lambda: report in threading.enumerate())
+        assert not report.is_alive()
+        releasing.start()
+        _join_reports()
+        assert written.is_set()
+    finally:
+        releasing.cancel()
+        release.set()
+        starter.join(HOLD_LIMIT_SECONDS)
+
+
+def test_a_line_whose_thread_does_not_end_is_reported():
+    release = threading.Event()
+    report = threading.Thread(
+        target=release.wait, name=REPORT_THREAD_NAME, daemon=True)
+    report.start()
+    try:
+        with pytest.raises(AssertionError, match="was still running after"):
+            _join_reports(SHORT_WAIT_SECONDS)
+    finally:
+        release.set()
+        report.join(HOLD_LIMIT_SECONDS)
 
 
 def _cache(http, clock, wait=WAIT_SECONDS, size=10, concurrency=4,
@@ -1515,7 +1581,10 @@ def test_no_more_fetches_run_at_once_than_the_concurrency():
         assert cache.lookup(_agent(name))[1].success
 
 
-def test_a_fetch_waiting_for_a_thread_is_not_failed_by_the_wait():
+def test_a_fetch_waiting_for_a_thread_is_not_failed_by_the_wait(monkeypatch):
+    # The fetch that runs keeps its thread until its time limit here.
+    monkeypatch.setattr(
+        directory, "MIN_FETCH_SECONDS", FETCH_TIMEOUT_SECONDS + 1)
     timer = ManualTimer()
     http = StubHttpClient()
     held = Route(directory_json(ED25519_TEST_KEY), held=True)
@@ -1537,6 +1606,215 @@ def test_a_fetch_waiting_for_a_thread_is_not_failed_by_the_wait():
     assert wait_until(lambda: cache.lookup(_agent("b"))[1] is not None)
     assert cache.lookup(_agent("b"))[1].success
     assert cache.fetch_count == 2
+
+
+def test_a_waiting_fetch_takes_the_thread_of_one_that_has_run_long_enough():
+    timer = ManualTimer()
+    http = StubHttpClient()
+    held = Route(directory_json(ED25519_TEST_KEY), held=True)
+    http.add(_url("a"), held)
+    http.add_directory(_url("b"), directory_json(ED25519_TEST_KEY))
+    cache = _cache(http, Clock(NOW_SECONDS), wait=0, concurrency=1,
+                   timer=timer)
+    cache.lookup(_agent("a"))
+    assert wait_until(lambda: http.running == 1)
+    assert cache.lookup(_agent("b")) == (True, None)
+    timer.advance(directory.MIN_FETCH_SECONDS)
+    assert wait_until(lambda: cache.lookup(_agent("b"))[1] is not None)
+    assert cache.lookup(_agent("b"))[1].success
+    held.release()
+    assert wait_until(lambda: cache._runner._running == 0)
+    # The one that made room is not remembered as a failure, so it is asked
+    # for again.
+    assert wait_until(lambda: cache.lookup(_agent("a"))[1] is not None)
+    assert cache.lookup(_agent("a"))[1].success
+
+
+@pytest.mark.parametrize("host, site", [
+    ("example.com", "example.com"), ("a.b.example.com", "example.com"),
+    ("A.Example.COM.", "example.com"), ("a.example.co.uk", "example.co.uk"),
+    ("co.uk", "co.uk"), ("a.abc.io", "abc.io"), ("a.t.co", "t.co"),
+    ("a.xyz.de", "xyz.de"), ("localhost", "localhost"),
+    ("192.0.2.1", directory.IP_ADDRESSES),
+    ("[2001:db8::1]", directory.IP_ADDRESSES)])
+def test_the_site_of_an_address_is_the_end_of_its_host(host, site):
+    assert directory.site_of("https://" + host + "/keys") == site
+
+
+def test_the_default_client_makes_its_tls_settings_once():
+    client = UrllibHttpClient()
+    settings = client._shared_context()
+    assert client._shared_context() is settings
+    assert settings.verify_mode == ssl.CERT_REQUIRED
+    assert settings.check_hostname
+    assert UrllibHttpClient()._shared_context() is not settings
+
+
+def test_the_default_client_looks_up_four_names_for_each_fetch():
+    assert UrllibHttpClient()._lookups._limit == 256
+    assert UrllibHttpClient(concurrency=100)._lookups._limit == 400
+    evaluator = AgentSignatureEvaluator(
+        AgentSignatureConfiguration(concurrency=2))
+    client = evaluator._cache._fetcher._http
+    assert client._lookups._limit == 8
+    client._after_fork()
+    assert client._lookups._limit == 8
+
+
+def test_the_lookups_of_a_site_are_counted_until_they_end():
+    lookups = directory._Lookups(16)
+    for _ in range(8):
+        lookups.start("a.test")
+    with pytest.raises(directory.LookupsFull):
+        lookups.start("a.test")
+    lookups.start("b.test")
+    for _ in range(7):
+        lookups.end("a.test")
+    lookups.start("b.test")
+    assert lookups._total == 3
+
+
+def _runner(limit, max_waiting):
+    # A runner whose threads each run one job until it is released, and what
+    # the test reads: the jobs that ran, were ended, and were refused.
+    timer = ManualTimer()
+    runner = directory._FetchRunner(limit, max_waiting, timer)
+    ran, ended, refused, released = [], [], [], {}
+
+    def job(name, site):
+        released[name] = threading.Event()
+
+        def run():
+            ran.append(name)
+            released[name].wait(HOLD_LIMIT_SECONDS)
+
+        def end():
+            ended.append(name)
+            released[name].set()
+
+        return directory._FetchJob(
+            run, site, end, lambda: refused.append(name))
+
+    return runner, timer, job, ran, ended, refused, released
+
+
+def test_the_sites_that_wait_take_turns():
+    runner, _, job, ran, ended, _, released = _runner(1, 10)
+    for name, site in (("a1", "a"), ("a2", "a"), ("a3", "a"), ("b1", "b")):
+        assert runner.submit(job(name, site))
+    for count, name in enumerate(("a1", "a2", "b1", "a3"), 1):
+        assert wait_until(lambda: len(ran) == count)
+        assert ran[-1] == name
+        released[name].set()
+    assert wait_until(lambda: runner._running == 0)
+    assert ended == []
+
+
+def test_a_thread_counts_as_running_as_it_takes_the_next_fetch(monkeypatch):
+    runner, _, job, ran, _, _, released = _runner(1, 10)
+    counts = []
+    following = runner._next
+
+    def count():
+        counts.append(runner._running)
+        return following()
+
+    monkeypatch.setattr(runner, "_next", count)
+    for name in ("a1", "a2", "a3"):
+        runner.submit(job(name, "a"))
+    for event in released.values():
+        event.set()
+    assert wait_until(lambda: runner._running == 0)
+    assert ran == ["a1", "a2", "a3"]
+    assert counts == [1, 1, 1]
+
+
+def test_the_oldest_fetch_of_a_site_over_its_share_makes_room_first():
+    runner, timer, job, ran, ended, _, released = _runner(8, 10)
+    names = ["b1", "a1", "a2", "c1", "d1", "e1", "f1", "g1"]
+    for name in names:
+        runner.submit(job(name, name[0]))
+    assert wait_until(lambda: len(ran) == 8)
+    runner.submit(job("h1", "h"))
+    assert ended == []
+    timer.advance(directory.MIN_FETCH_SECONDS)
+    assert wait_until(lambda: "h1" in ran)
+    assert ended == ["a1"]
+    # No site has more than its share now, so the oldest makes room.
+    runner.submit(job("i1", "i"))
+    assert wait_until(lambda: "i1" in ran)
+    assert ended == ["a1", "b1"]
+    for event in released.values():
+        event.set()
+    assert wait_until(lambda: runner._running == 0 and runner._ending == 0)
+
+
+def test_a_full_queue_takes_a_fetch_of_a_site_with_fewer_waiting():
+    runner, _, job, ran, _, refused, released = _runner(1, 3)
+    for name in ("a1", "a2", "a3", "a4"):
+        assert runner.submit(job(name, "a"))
+    assert not runner.submit(job("a5", "a"))
+    assert runner.submit(job("b1", "b"))
+    assert refused == ["a2"]
+    assert runner.waiting == 3
+    for event in released.values():
+        event.set()
+    assert wait_until(lambda: runner._running == 0)
+    assert sorted(ran) == ["a1", "a3", "a4", "b1"]
+
+
+def _cache_with_keys(names, size):
+    http = StubHttpClient()
+    for name in names:
+        http.add_directory(_url(name), directory_json(ED25519_TEST_KEY))
+    cache = _cache(http, Clock(NOW_SECONDS), size=size)
+    return cache
+
+
+def _held(cache):
+    return [key.split("//")[1].split(".test")[0] for key in cache._slots]
+
+
+def test_a_full_cache_drops_an_address_that_gave_no_keys_first():
+    cache = _cache_with_keys("abc", 4)
+    for name in "axybz":
+        cache.lookup(_agent(name))
+        assert wait_until(lambda: cache._runner._running == 0)
+    assert _held(cache) == ["a", "y", "b", "z"]
+    cache.lookup(_agent("c"))
+    assert _held(cache) == ["a", "b", "z", "c"]
+
+
+def test_a_full_cache_drops_a_directory_of_a_site_over_its_share_next():
+    names = ["one", "a.big", "b.big", "c.big", "two", "three"]
+    cache = _cache_with_keys(names, 5)
+    for name in names:
+        cache.lookup(_agent(name))
+        assert wait_until(lambda: cache._runner._running == 0)
+    assert _held(cache) == ["one", "b.big", "c.big", "two", "three"]
+
+
+def test_a_directory_fetched_after_the_cache_dropped_it_is_not_counted():
+    timer = ManualTimer()
+    http = StubHttpClient()
+    first = Route(directory_json(ED25519_TEST_KEY), held=True)
+    http.add(_url("a"), first)
+    cache = _cache(http, Clock(NOW_SECONDS), wait=0, size=1, timer=timer)
+    slot = cache._slot(_agent("a").key_url, _agent("a").type)
+    cache._drop(slot)
+    again = cache._slot(_agent("a").key_url, _agent("a").type)
+    assert again is not slot
+    cache._keep(slot)
+    assert not slot.has_keys
+    assert cache._slot(_agent("a").key_url, _agent("a").type) is again
+
+
+def test_a_child_process_makes_its_own_tls_settings():
+    client = UrllibHttpClient()
+    settings = client._shared_context()
+    DirectoryFetcher(client, Clock(NOW_SECONDS),
+                     DEFAULT_MAX_RESPONSE_BYTES).after_fork()
+    assert client._shared_context() is not settings
 
 
 # Fetches that stall, each at an address of its own, as a sender may name.
@@ -1887,12 +2165,12 @@ def _connecting_to(monkeypatch):
     targets = []
     connect_one = directory._Exchange._connect_one
 
-    def record(self, sock, target):
+    def record(self, sock, target, share_end=None):
         targets.append(target[0])
         if target[0] != LOOPBACK:
             raise directory._ConnectFailed(
                 errno.ECONNREFUSED, "the connection was refused")
-        return connect_one(self, sock, target)
+        return connect_one(self, sock, target, share_end)
 
     monkeypatch.setattr(directory._Exchange, "_connect_one", record)
     return targets
@@ -2192,12 +2470,13 @@ def test_a_stop_after_the_wait_for_data_still_reads_as_the_stop(
     stop_next = threading.Event()
     wait = directory._Exchange._wait
 
-    def stop_then_wait(self, sock, events=selectors.EVENT_WRITE):
+    def stop_then_wait(self, sock, events=selectors.EVENT_WRITE,
+                       share_end=None):
         if events == selectors.EVENT_READ and stop_next.is_set():
             stop_next.clear()
             self.stop()
             return True
-        return wait(self, sock, events)
+        return wait(self, sock, events, share_end)
 
     monkeypatch.setattr(directory._Exchange, "_wait", stop_then_wait)
     answer = UrllibHttpClient(ManualTimer()).get(
@@ -2364,17 +2643,98 @@ def _reading_stub_bodies():
 
 class _TimerThatCannotStart(ManualTimer):
 
+    def __init__(self, raised):
+        super(_TimerThatCannotStart, self).__init__()
+        self._raised = raised
+
     def call_later(self, seconds, callback):
-        raise RuntimeError("can't start new thread")
+        raise self._raised
 
 
-def test_a_timer_that_cannot_start_gives_a_failure_not_an_exception():
+def _not_read(caplog, count=None):
+    # The level of each line that says a directory could not be read, and why
+    # it could not, once there are as many as count.
+    start = "The key directory at '%s' could not be read because " \
+        % AGENT_DIRECTORY_URL
+
+    def found():
+        return [(record.levelname,
+                 record.getMessage()[len(start):].split(". The request")[0])
+                for record in caplog.records
+                if record.getMessage().startswith(start)]
+
+    if count is not None:
+        assert wait_until(lambda: len(found()) >= count)
+    return found()
+
+
+# What an exception gives as the reason, and how a log line carries it.
+NOT_STARTED = [
+    (RuntimeError("no new thread"), "no new thread"),
+    (MemoryError(), "MemoryError"),
+]
+
+
+@pytest.mark.parametrize("raised,reason", NOT_STARTED)
+def test_a_timer_that_cannot_start_gives_a_failure_and_one_debug_line(
+        caplog, raised, reason):
     http = _directory_http()
-    cache = _cache(http, Clock(NOW_SECONDS), timer=_TimerThatCannotStart())
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    cache = _cache(http, Clock(NOW_SECONDS),
+                   timer=_TimerThatCannotStart(raised))
     pending, entry = cache.lookup(AGENT)
     assert not pending
-    assert entry.failure_reason == "can't start new thread"
+    assert entry.failure_reason == reason
     assert http.call_count == 0
+    assert wait_until(lambda: cache._runner._running == 0)
+    assert _not_read(caplog, 1) == [("DEBUG", reason)]
+    # The address still has its warning.
+    assert cache._fetcher._warned == set()
+
+
+@pytest.mark.parametrize("raised,reason", NOT_STARTED)
+def test_a_fetch_with_no_thread_gives_a_failure_and_one_debug_line(
+        caplog, monkeypatch, raised, reason):
+    http = _directory_http()
+    clock = Clock(NOW_SECONDS)
+    cache = _cache(http, clock)
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+
+    def refuse(thread):
+        raise raised
+
+    with monkeypatch.context() as patch:
+        patch.setattr(directory.threading.Thread, "start", refuse)
+        # The second lookup is given the failure of the first.
+        for _ in range(2):
+            pending, entry = cache.lookup(AGENT)
+            assert not pending
+            assert entry.failure_reason == reason
+    assert cache.fetch_count == 1
+    assert http.call_count == 0
+    assert _not_read(caplog) == [("DEBUG", reason)]
+    assert cache._fetcher._warned == set()
+    clock.now += NEGATIVE_LIFETIME_SECONDS + 1
+    assert cache.lookup(AGENT)[1].success
+
+
+def test_a_fetch_that_ends_before_its_start_raises_keeps_its_result(
+        caplog, monkeypatch):
+    http = _directory_http()
+    cache = _cache(http, Clock(NOW_SECONDS))
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    start = threading.Thread.start
+
+    def start_and_raise(thread):
+        start(thread)
+        thread.join(HOLD_LIMIT_SECONDS)
+        raise RuntimeError("raised once the thread had run")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(directory.threading.Thread, "start", start_and_raise)
+        assert cache.lookup(AGENT)[1].success
+    assert http.call_count == 1
+    assert _not_read(caplog) == []
 
 
 # The default client's limit covers finding the host's addresses and every
@@ -2386,11 +2746,22 @@ class _UnansweredSocket(socket.socket):
     one to a host that drops every packet. Systems differ in what a
     loopback listener with a full queue does with one more attempt, so the
     attempt is made here rather than left to the system. The socket is one
-    end of a pair whose buffer is full, so it never becomes ready to
-    write."""
+    end of a pair, and _SilentSelector never reports it as connected."""
 
     def connect_ex(self, address):
         return errno.EINPROGRESS
+
+
+class _SilentSelector(selectors.DefaultSelector):
+
+    """The system's selector, for which an unanswered attempt never becomes
+    ready to write. It is waited on for data instead, which the other end of
+    its pair never sends."""
+
+    def register(self, fileobj, events, data=None):
+        if isinstance(fileobj, _UnansweredSocket):
+            events = selectors.EVENT_READ
+        return super().register(fileobj, events, data)
 
 
 class _Unanswering:
@@ -2398,17 +2769,10 @@ class _Unanswering:
     """Makes the sockets the default client connects with, each one an
     unanswered attempt."""
 
-    def __init__(self):
+    def __init__(self, count):
         self._pairs = []
-        for _ in range(UNANSWERING_ADDRESSES):
-            near, far = socket.socketpair()
-            near.setblocking(False)
-            try:
-                while True:
-                    near.send(FILLER)
-            except BlockingIOError:
-                pass
-            self._pairs.append((near, far))
+        for _ in range(count):
+            self._pairs.append(socket.socketpair())
         self._unused = list(self._pairs)
 
     def socket(self, *args, **kwargs):
@@ -2416,6 +2780,11 @@ class _Unanswering:
             raise OSError(errno.EMFILE, "no unanswered socket is left")
         near, _ = self._unused.pop()
         return _UnansweredSocket(fileno=near.detach())
+
+    def used(self):
+        """The far end of each socket made so far."""
+        return [far for pair in self._pairs if pair not in self._unused
+                for far in pair[1:]]
 
     def close(self):
         for near, far in self._pairs:
@@ -2435,10 +2804,15 @@ class _SocketModule:
         return getattr(socket, name)
 
 
+def _connecting_with(monkeypatch, make, selector=_SilentSelector):
+    """The default client connects with the sockets make gives it, and waits
+    for them with the selector."""
+    monkeypatch.setattr(directory, "socket", _SocketModule(make))
+    monkeypatch.setattr(directory.selectors, "DefaultSelector", selector)
+
+
 # The port an unanswering host is asked on, which no socket is opened for.
 UNANSWERED_PORT = 9
-# What fills an unanswered socket's buffer.
-FILLER = b"x" * 65536
 # The addresses an unanswering host resolves to.
 UNANSWERING_ADDRESSES = 3
 
@@ -2471,9 +2845,8 @@ def _fetch_in_thread(timer, url):
 
 def test_the_default_client_stops_connecting_to_unanswering_addresses(
         monkeypatch):
-    unanswering = _Unanswering()
-    monkeypatch.setattr(directory, "socket",
-                        _SocketModule(unanswering.socket))
+    unanswering = _Unanswering(UNANSWERING_ADDRESSES)
+    _connecting_with(monkeypatch, unanswering.socket)
     called = threading.Event()
     _resolving_to(monkeypatch, UNANSWERED_PORT, UNANSWERING_ADDRESSES,
                   called)
@@ -2603,6 +2976,359 @@ def test_a_fetch_that_finishes_before_its_limit_is_not_reported_stopped(
 def _answering_server():
     server = _Server(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
     return server, int(server.url.split(":")[2].split("/")[0])
+
+
+# Each address of a host is tried in turn, in an equal share of the time left.
+
+# A time limit that two, three, and four addresses share exactly.
+SHARED_LIMIT_SECONDS = 12
+# What each address of a host does with a connection.
+SILENT = "silent"
+REFUSES = "refuses"
+ANSWERS = "answers"
+
+
+class _RefusedSocket(socket.socket):
+
+    """A socket whose connection is refused at once, on every system."""
+
+    def connect_ex(self, address):
+        return errno.ECONNREFUSED
+
+
+class _Addresses:
+
+    """The sockets the default client connects with, one for each address in
+    turn, and the time of each attempt."""
+
+    def __init__(self, timer, *kinds):
+        self._timer = timer
+        self._kinds = list(kinds)
+        self._unanswering = _Unanswering(kinds.count(SILENT))
+        self.attempts = []
+
+    def socket(self, *args, **kwargs):
+        self.attempts.append(self._timer.monotonic())
+        kind = self._kinds[len(self.attempts) - 1]
+        if kind == SILENT:
+            return self._unanswering.socket()
+        if kind == REFUSES:
+            return _RefusedSocket(*args, **kwargs)
+        return socket.socket(*args, **kwargs)
+
+    def given_up(self):
+        """The far ends of the silent attempts made so far."""
+        return self._unanswering.used()
+
+    def close(self):
+        self._unanswering.close()
+
+
+def _selector_that_moves(timer, waits):
+    """A selector whose wait for an unanswered connection moves the timer on
+    by as long as the wait may last, so no test waits in real time. Other
+    waits are real ones. Each wait to read is added to waits."""
+
+    class Selector(_SilentSelector):
+
+        def select(self, timeout=None):
+            keys = list(self.get_map().values())
+            if any(isinstance(key.fileobj, _UnansweredSocket)
+                   for key in keys):
+                timer.advance(timeout)
+                return []
+            if any(isinstance(key.fileobj, socket.socket) and
+                   key.events == selectors.EVENT_READ
+                   for key in keys[1:]):
+                waits.append(timeout)
+            return super(Selector, self).select(HOLD_LIMIT_SECONDS)
+
+    return Selector
+
+
+def _host_with(monkeypatch, timer, *kinds, port=443, refused=()):
+    """A host with an address of each kind, after any refused addresses."""
+    addresses = _Addresses(timer, *kinds)
+    waits = []
+    _connecting_with(monkeypatch, addresses.socket,
+                     _selector_that_moves(timer, waits))
+    _resolving_name_to(
+        monkeypatch, *refused, *[LOOPBACK] * len(kinds), port=port)
+    return addresses, waits
+
+
+@pytest.mark.parametrize("kinds,refused,attempts", [
+    pytest.param([SILENT, ANSWERS], [], [0, 6], id="second-of-two"),
+    pytest.param([SILENT, SILENT, ANSWERS], [], [0, 4, 8],
+                 id="third-of-three"),
+    pytest.param([SILENT, ANSWERS], ["10.0.0.1", "169.254.169.254"], [0, 6],
+                 id="an-address-that-may-not-be-fetched-takes-no-share"),
+    pytest.param([REFUSES, SILENT, SILENT, ANSWERS], [], [0, 0, 4, 8],
+                 id="one-that-refuses-gives-its-time-to-the-next"),
+    pytest.param([SILENT, REFUSES, ANSWERS], [], [0, 4, 4],
+                 id="one-that-refuses-after-a-silent-one"),
+    pytest.param([REFUSES] * 7 + [ANSWERS], ["10.0.0.1"], [0] * 8,
+                 id="the-eighth-that-may-be-fetched"),
+    pytest.param([SILENT, ANSWERS] + [REFUSES] * 7, [], [0, 1.5],
+                 id="nine-share-the-time-as-eight"),
+])
+def test_each_address_of_a_host_has_an_equal_share_of_the_time_left(
+        monkeypatch, kinds, refused, attempts):
+    timer = ManualTimer()
+    server, port = _answering_server()
+    addresses, _ = _host_with(
+        monkeypatch, timer, *kinds, port=port, refused=refused)
+    try:
+        answer = UrllibHttpClient(timer).get(
+            "http://agent.test:%d/keys" % port, {}, SHARED_LIMIT_SECONDS)
+        assert answer.status == 200
+        assert b"".join(answer.chunks) == b"{}"
+        answer.close()
+        assert addresses.attempts == attempts
+    finally:
+        addresses.close()
+        server.close()
+
+
+def test_the_addresses_are_tried_in_the_order_the_resolver_gave(monkeypatch):
+    server, port = _answering_server()
+    hosts = ["10.0.0.2", "10.0.0.1", LOOPBACK]
+    # Each address stands for one that may be fetched, and all but the last
+    # are refused without a connection.
+    monkeypatch.setattr(directory, "_connectable", lambda host: True)
+    _resolving_name_to(monkeypatch, *hosts, port=port)
+    targets = _connecting_to(monkeypatch)
+    try:
+        answer = UrllibHttpClient(ManualTimer()).get(
+            "http://agent.test:%d/keys" % port, {}, HOLD_LIMIT_SECONDS)
+        assert answer.status == 200
+        answer.close()
+        assert targets == hosts
+    finally:
+        server.close()
+
+
+def test_a_host_has_at_most_eight_of_its_addresses_tried(monkeypatch):
+    timer = ManualTimer()
+    server, port = _answering_server()
+    addresses, _ = _host_with(
+        monkeypatch, timer, *[REFUSES] * 8, ANSWERS, port=port)
+    try:
+        with pytest.raises(urllib.error.URLError) as raised:
+            UrllibHttpClient(timer).get(
+                "http://agent.test:%d/keys" % port, {}, SHARED_LIMIT_SECONDS)
+        assert raised.value.reason.errno == errno.ECONNREFUSED
+        assert len(addresses.attempts) == 8
+    finally:
+        addresses.close()
+        server.close()
+
+
+@pytest.mark.parametrize("kinds,attempts", [
+    ([SILENT], [0]),
+    ([SILENT, SILENT], [0, 6]),
+    ([SILENT, SILENT, SILENT], [0, 4, 8]),
+    ([REFUSES, SILENT], [0, 0]),
+])
+def test_a_fetch_no_address_answers_ends_at_its_time_limit(
+        monkeypatch, kinds, attempts):
+    timer = ManualTimer()
+    addresses, _ = _host_with(monkeypatch, timer, *kinds)
+    try:
+        entry = DirectoryFetcher(
+            UrllibHttpClient(timer), Clock(NOW_SECONDS),
+            DEFAULT_MAX_RESPONSE_BYTES, timer=timer).fetch(
+            AGENT_DIRECTORY_URL, AGENT_TYPE_DIRECTORY, SHARED_LIMIT_SECONDS)
+        assert entry.failure_reason == TIMED_OUT
+        assert timer.monotonic() == SHARED_LIMIT_SECONDS
+        assert addresses.attempts == attempts
+    finally:
+        addresses.close()
+
+
+def test_the_reason_is_the_failure_of_the_last_address(monkeypatch):
+    timer = ManualTimer()
+    addresses, _ = _host_with(monkeypatch, timer, SILENT, REFUSES)
+    try:
+        entry = DirectoryFetcher(
+            UrllibHttpClient(timer), Clock(NOW_SECONDS),
+            DEFAULT_MAX_RESPONSE_BYTES, timer=timer).fetch(
+            AGENT_DIRECTORY_URL, AGENT_TYPE_DIRECTORY, SHARED_LIMIT_SECONDS)
+        assert "the connection was refused" in entry.failure_reason
+        assert addresses.attempts == [0, 6]
+        assert timer.monotonic() == 6
+    finally:
+        addresses.close()
+
+
+def test_no_address_is_tried_once_the_time_is_up(monkeypatch):
+    timer = ManualTimer()
+    # The time runs out during the first share, before the timer's stop.
+    monkeypatch.setattr(
+        timer, "advance",
+        lambda seconds: setattr(timer, "now", SHARED_LIMIT_SECONDS))
+    addresses, _ = _host_with(monkeypatch, timer, SILENT, SILENT)
+    try:
+        entry = DirectoryFetcher(
+            UrllibHttpClient(timer), Clock(NOW_SECONDS),
+            DEFAULT_MAX_RESPONSE_BYTES, timer=timer).fetch(
+            AGENT_DIRECTORY_URL, AGENT_TYPE_DIRECTORY, SHARED_LIMIT_SECONDS)
+        assert entry.failure_reason == TIMED_OUT
+        assert addresses.attempts == [0]
+    finally:
+        addresses.close()
+
+
+def test_a_lookup_that_takes_all_the_time_is_a_fetch_that_timed_out(
+        monkeypatch):
+    timer = ManualTimer()
+    exchange = directory._Exchange(timer, SHARED_LIMIT_SECONDS)
+
+    def resolve(host, port):
+        timer.now = SHARED_LIMIT_SECONDS
+        return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "",
+                 ("10.0.0.1", port))]
+
+    monkeypatch.setattr(exchange, "_resolve", resolve)
+    try:
+        with pytest.raises(TimeoutError):
+            exchange.connect(("agent.test", 443))
+    finally:
+        exchange.finish()
+
+
+def test_the_response_has_all_the_time_left_and_not_a_share(monkeypatch):
+    timer = ManualTimer()
+    server, port = _answering_server()
+    addresses, waits = _host_with(
+        monkeypatch, timer, SILENT, ANSWERS, SILENT, port=port)
+    try:
+        answer = UrllibHttpClient(timer).get(
+            "http://agent.test:%d/keys" % port, {}, SHARED_LIMIT_SECONDS)
+        assert b"".join(answer.chunks) == b"{}"
+        answer.close()
+        assert addresses.attempts == [0, 4]
+        assert waits and set(waits) == {SHARED_LIMIT_SECONDS - 4}
+    finally:
+        addresses.close()
+        server.close()
+
+
+def _tls_host_with(monkeypatch, tmp_path, timer, *kinds):
+    """A host as _host_with makes, which answers over TLS. Gives the names
+    its server is asked for too."""
+    server = _TlsServer(TLS_RESPONSE, tmp_path)
+    _trust(monkeypatch, server)
+    names = []
+    server.context.sni_callback = \
+        lambda connection, name, context: names.append(name)
+    port = int(server.url.split(":")[2].split("/")[0])
+    addresses, waits = _host_with(monkeypatch, timer, *kinds, port=port)
+    return server, port, addresses, waits, names
+
+
+def test_tls_at_a_later_address_has_the_name_of_the_host(
+        monkeypatch, tmp_path):
+    timer = ManualTimer()
+    server, port, addresses, waits, names = _tls_host_with(
+        monkeypatch, tmp_path, timer, SILENT, ANSWERS, SILENT)
+    try:
+        answer = UrllibHttpClient(timer).get(
+            "https://%s:%d/keys" % (TUNNELED_HOST, port), {},
+            SHARED_LIMIT_SECONDS)
+        assert b"".join(answer.chunks) == TLS_BODY
+        answer.close()
+        assert names == [TUNNELED_HOST]
+        assert addresses.attempts == [0, 4]
+        # The handshake and the response have all the time left.
+        assert waits and set(waits) == {SHARED_LIMIT_SECONDS - 4}
+    finally:
+        addresses.close()
+        server.close()
+
+
+def test_tls_at_a_later_address_checks_the_name_of_the_host(
+        monkeypatch, tmp_path):
+    timer = ManualTimer()
+    server, port, addresses, _, names = _tls_host_with(
+        monkeypatch, tmp_path, timer, SILENT, ANSWERS, ANSWERS)
+    try:
+        # A name the server's certificate does not have.
+        with pytest.raises(urllib.error.URLError) as raised:
+            UrllibHttpClient(timer).get(
+                "https://other.test:%d/keys" % port, {},
+                SHARED_LIMIT_SECONDS)
+        assert isinstance(raised.value.reason, ssl.SSLCertVerificationError)
+        assert names == ["other.test"]
+        # The third address isn't tried.
+        assert addresses.attempts == [0, 4]
+    finally:
+        addresses.close()
+        server.close()
+
+
+def test_giving_up_one_connection_leaves_another_to_be_stopped():
+    exchange = directory._Exchange(ManualTimer(), SHARED_LIMIT_SECONDS)
+    given_up, given_up_far = socket.socketpair()
+    kept, kept_far = socket.socketpair()
+    try:
+        kept_copy = exchange.track(kept)
+        exchange._give_up(given_up, exchange.track(given_up))
+        given_up_far.settimeout(HOLD_LIMIT_SECONDS)
+        assert given_up_far.recv(1) == b""
+        assert kept_copy.fileno() != -1
+        # The kept socket is open, so only the stop ends its connection.
+        kept_far.settimeout(SHORT_WAIT_SECONDS)
+        with pytest.raises(socket.timeout):
+            kept_far.recv(1)
+        exchange.stop()
+        kept_far.settimeout(HOLD_LIMIT_SECONDS)
+        assert kept_far.recv(1) == b""
+    finally:
+        exchange.finish()
+        for sock in (given_up, given_up_far, kept, kept_far):
+            sock.close()
+
+
+def test_an_attempt_to_connect_ends_when_the_next_address_is_tried(
+        monkeypatch):
+    timer = ManualTimer()
+    server, port = _answering_server()
+    addresses, _ = _host_with(monkeypatch, timer, SILENT, ANSWERS, port=port)
+    try:
+        answer = UrllibHttpClient(timer).get(
+            "http://agent.test:%d/keys" % port, {}, SHARED_LIMIT_SECONDS)
+        far, = addresses.given_up()
+        far.settimeout(HOLD_LIMIT_SECONDS)
+        assert far.recv(1) == b""
+        answer.close()
+    finally:
+        addresses.close()
+        server.close()
+
+
+# A host with as many addresses as are tried, so that the first one's share is
+# short. All but the last of the others refuse at once, so the last one has
+# most of the time limit left.
+MANY_ADDRESSES = directory.MAX_ADDRESSES_TRIED
+
+
+def test_the_share_of_an_address_ends_in_real_time(monkeypatch):
+    timer = SystemTimer()
+    server, port = _answering_server()
+    addresses = _Addresses(
+        timer, SILENT, *[REFUSES] * (MANY_ADDRESSES - 2), ANSWERS)
+    _connecting_with(monkeypatch, addresses.socket)
+    _resolving_name_to(monkeypatch, *[LOOPBACK] * MANY_ADDRESSES, port=port)
+    try:
+        answer = UrllibHttpClient(timer).get(
+            "http://agent.test:%d/keys" % port, {}, HOLD_LIMIT_SECONDS)
+        assert answer.status == 200
+        answer.close()
+        assert len(addresses.attempts) == MANY_ADDRESSES
+    finally:
+        addresses.close()
+        server.close()
 
 
 # More descriptors than select.select can wait on.

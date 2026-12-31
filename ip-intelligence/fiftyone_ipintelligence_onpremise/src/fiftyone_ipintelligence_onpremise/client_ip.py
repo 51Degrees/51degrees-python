@@ -32,6 +32,7 @@ PREFIXES = ("query.", "server.")
 BRACKETED = re.compile(r"\[([^\[\]]*)\](?::([0-9]+))?")
 WITH_PORT = re.compile(r"([0-9.]+):([0-9]+)")
 MAX_PORT = 65535
+MAX_PORT_DIGITS = 5
 
 
 def client_ip_keys(keys):
@@ -77,7 +78,7 @@ def read_client_ip(value):
         match = WITH_PORT.fullmatch(text)
         if match:
             text, port, version = match.group(1), match.group(2), 4
-    if port is not None and int(port) > MAX_PORT:
+    if port is not None and not _is_port(port):
         return None
     try:
         address = ipaddress.ip_address(text)
@@ -88,6 +89,20 @@ def read_client_ip(value):
     if address.version == 6 and address.ipv4_mapped is not None:
         address = address.ipv4_mapped
     return address
+
+
+def _is_port(text):
+
+    """!
+    Whether the digits given are a port, whose value is no more than 65535.
+    Leading zeros don't count.
+
+    @rtype: bool
+    """
+
+    digits = text.lstrip("0")
+    return len(digits) <= MAX_PORT_DIGITS and (
+        not digits or int(digits) <= MAX_PORT)
 
 
 def readable_client_ips(evidence, keys):

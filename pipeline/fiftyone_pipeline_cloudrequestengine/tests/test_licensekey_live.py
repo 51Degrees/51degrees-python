@@ -29,7 +29,7 @@ from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import \
 from fiftyone_pipeline_cloudrequestengine.cloudengine import CloudEngine
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 
-from .live_cloud import read_environment
+from .live_cloud import live_requests, read_environment
 
 # The cloud license key the live tests authenticate with. It is not
 # _51DEGREES_LICENSE_KEY, which holds the data license for the data files,

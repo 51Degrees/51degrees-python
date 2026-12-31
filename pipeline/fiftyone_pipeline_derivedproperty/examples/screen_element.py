@@ -26,6 +26,8 @@ scripts read. It is in a module of its own so that the example's
 configuration file can name it, as it names any other element.
 """
 
+import re
+
 from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
     BasicListEvidenceKeyFilter
 from fiftyone_pipeline_core.elementdata_dictionary import \
@@ -37,6 +39,9 @@ from fiftyone_pipeline_core.flowelement import FlowElement
 SCREEN_WIDTH = "query.screenwidth"
 SCREEN_HEIGHT = "query.screenheight"
 
+# A width or height in pixels.
+PIXELS = re.compile("[0-9]{1,5}")
+
 
 class ScreenElement(FlowElement):
 
@@ -44,7 +49,7 @@ class ScreenElement(FlowElement):
     Gives the width and height of a screen in pixels, as the properties
     Width and Height under the element data key screen, so a script names
     them screen.Width and screen.Height. A property is given only when the
-    request carries its evidence as a whole number.
+    request carries its evidence as a whole number of up to five digits.
     """
 
     def __init__(self):
@@ -88,7 +93,7 @@ class ScreenElement(FlowElement):
         result = {}
         for name, key in (("Width", SCREEN_WIDTH), ("Height", SCREEN_HEIGHT)):
             value = flowdata.evidence.get(key)
-            if value is not None and str(value).strip().isdecimal():
+            if value is not None and PIXELS.fullmatch(str(value).strip()):
                 result[name] = int(value)
 
         flowdata.set_element_data(ElementDataDictionary(self, result))

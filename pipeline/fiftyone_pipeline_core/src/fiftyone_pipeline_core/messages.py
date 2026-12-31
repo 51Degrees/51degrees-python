@@ -61,12 +61,6 @@ class Messages():
         "FlowElement that writes it has finished processing. ElementData is "
         "written only while the FlowElement that provides it processes.")
 
-    # A value set in ElementData that the FlowElement now processing neither
-    # provides nor shares. This takes the data key as a format argument.
-    ELEMENT_DATA_NOT_SHARED = (
-        "Element data under key '{}' cannot be written, because the element "
-        "now processing neither provides nor shares it.")
-
     # A read of ElementData whose FlowData has been closed, once the data
     # has gone back to its FlowElement's pool. This takes the key read and
     # the element's data key as format arguments.
@@ -75,6 +69,13 @@ class Messages():
         "FlowData has been closed. Read the values needed before closing "
         "the FlowData.")
 
+    # The evidence a Flow Element accepts could not be read for a client-side
+    # response. This takes the data key of each element, with the type of the
+    # exception it raised, as one format argument.
+    CLIENT_SIDE_FILTER_NOT_READ = (
+        "The evidence accepted by {} could not be read, so the client-side "
+        "response has no ETag and no max-age.")
+
     # The usage sharing element is not the last Flow Element. This takes the
     # element's class name, its position counting from 1 and the number of
     # Flow Elements as format arguments.
@@ -82,24 +83,3 @@ class Messages():
         "The usage sharing element must be the last Flow Element and "
         "outside any parallel group. {} is Flow Element {} of {} in this "
         "Pipeline.")
-
-    # A Flow Element writes the data of one that gives an instance of its
-    # data to more than one request, as an engine with a results cache
-    # does. This takes the class name and data key of each, the one with
-    # the cache first, as format arguments.
-    SHARED_DATA_REUSED = (
-        "{} with data key '{}' cannot have a cache that gives one instance "
-        "of its data to more than one request, because {} with data key "
-        "'{}' writes that data in the same Pipeline. Remove the cache, or "
-        "use one that gives each request a copy of its own.")
-
-    # A Flow Element writes the data of one that takes a cache through
-    # set_cache and does not say it refuses one given once the Pipeline is
-    # built. This takes the class name and data key of each, the one taking
-    # the cache first, as format arguments.
-    SHARED_DATA_CACHE_NOT_REFUSED = (
-        "{} with data key '{}' cannot be in a Pipeline where {} with data "
-        "key '{}' writes its data, because it takes a cache with set_cache "
-        "and does not say it refuses a cache given once the Pipeline is "
-        "built. Use an engine that refuses such a cache, as an Engine of "
-        "fiftyone_pipeline_engines 4.6.3 or later does.")

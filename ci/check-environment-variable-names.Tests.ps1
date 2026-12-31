@@ -105,7 +105,6 @@ Describe 'Find-EnvironmentNameProblem in a workflow' {
     It 'leaves <Line> alone' -ForEach @(
         @{ Line = '          _51DEGREES_EXAMPLE_SETTING: ${{ secrets._51DEGREES_EXAMPLE_SETTING }}' }
         @{ Line = '          CLOUD_STAGING_ENDPOINT: ${{ vars.CLOUD_STAGING_ENDPOINT }}' }
-        @{ Line = '          RESOURCE_KEY_BESPOKE_STAGING: ${{ secrets.RESOURCE_KEY_BESPOKE_STAGING }}' }
         @{ Line = '          GITHUB_TOKEN: ${{ github.token }}' }
         @{ Line = '        uses: actions/checkout@v4' }
         @{ Line = '    runs-on: ubuntu-latest' }
@@ -134,7 +133,6 @@ Describe 'Test-EnvironmentName' {
         @{ Name = 'PSModulePath' }
         # Names only CI uses.
         @{ Name = 'CLOUD_STAGING_ENDPOINT' }
-        @{ Name = 'RESOURCE_KEY_BESPOKE_STAGING' }
     ) {
         Test-EnvironmentName $Name | Should -BeTrue
     }
@@ -151,6 +149,9 @@ Describe 'Test-EnvironmentName' {
         @{ Name = 'CLOUD_ENDPOINT' }
         @{ Name = 'RESOURCE_KEY_BESPOKE' }
         @{ Name = 'RESOURCE_KEY_BASIC_STAGING' }
+        # The Human Confidence tests' staging key, which nothing reads now
+        # that they call the production cloud.
+        @{ Name = 'RESOURCE_KEY_BESPOKE_STAGING' }
     ) {
         Test-EnvironmentName $Name | Should -BeFalse
     }

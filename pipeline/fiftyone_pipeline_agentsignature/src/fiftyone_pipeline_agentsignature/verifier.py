@@ -37,7 +37,10 @@ from .constants import (
     ALGORITHM_HMAC_SHA256,
     ALGORITHM_RSA_PSS_SHA512,
     MAX_RSA_MODULUS_BITS,
+    MAX_RSA_PUBLIC_EXPONENT,
+    MAX_RSA_PUBLIC_EXPONENT_BYTES,
     MIN_RSA_MODULUS_BITS,
+    MIN_RSA_PUBLIC_EXPONENT,
 )
 from .keys import base64url_decode
 
@@ -175,8 +178,16 @@ def _verify_rsa_pss(key, signature_base, signature):
     # hold it, so one that starts with a zero byte cannot be read.
     if modulus[0] == 0:
         return False
+    # A key whose public exponent is even or outside the limits counts as one
+    # that cannot be read.
+    public_exponent = int.from_bytes(exponent, "big")
+    if len(exponent) > MAX_RSA_PUBLIC_EXPONENT_BYTES or \
+            public_exponent % 2 == 0 or not \
+            MIN_RSA_PUBLIC_EXPONENT <= public_exponent <= \
+            MAX_RSA_PUBLIC_EXPONENT:
+        return False
     public = rsa.RSAPublicNumbers(
-        int.from_bytes(exponent, "big"),
+        public_exponent,
         int.from_bytes(modulus, "big")).public_key()
     public.verify(
         signature,
