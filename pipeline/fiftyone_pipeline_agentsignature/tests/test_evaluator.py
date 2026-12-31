@@ -40,6 +40,8 @@ from fiftyone_pipeline_agentsignature import (
     AgentSignatureEvaluator,
 )
 from fiftyone_pipeline_agentsignature import constants as c
+from fiftyone_pipeline_agentsignature.directory import (
+    WaitAllowance, WaitBudget)
 from fiftyone_pipeline_agentsignature import evaluator as evaluator_module
 from fiftyone_pipeline_agentsignature.messages import Messages
 from fiftyone_pipeline_agentsignature.structured_field import (
@@ -123,6 +125,39 @@ def test_a_period_out_of_range_is_refused(name, value):
 def test_a_size_below_one_is_refused(name):
     with pytest.raises(ValueError):
         AgentSignatureConfiguration(**{name: 0})
+
+
+# The time the requests of one evaluator share for waiting.
+
+def test_the_shared_time_is_given_back_at_a_tenth_of_the_time_passing():
+    timer = ManualTimer()
+    allowance = WaitAllowance(timer, 2)
+    for _ in range(3):
+        budget = WaitBudget(timer, 2, allowance)
+        assert budget.remaining() == 2
+        timer.advance(2)
+        budget.end()
+    # Six seconds were taken, and 0.6 given back meanwhile.
+    assert WaitBudget(timer, 2, allowance).remaining() == 2
+    assert WaitBudget(timer, 2, allowance).remaining() == 0
+    timer.advance(13)
+    assert WaitBudget(timer, 2, allowance).remaining() == 0
+    timer.advance(2)
+    assert WaitBudget(timer, 2, allowance).remaining() == 2
+
+
+def test_a_request_gives_back_the_time_it_did_not_wait():
+    timer = ManualTimer()
+    allowance = WaitAllowance(timer, 1)
+    for _ in range(20):
+        budget = WaitBudget(timer, 1, allowance)
+        assert budget.remaining() == 1
+        budget.end()
+        budget.end()
+    # One that waits for nothing takes nothing.
+    WaitBudget(timer, 1, allowance).end()
+    assert [WaitBudget(timer, 1, allowance).remaining()
+            for _ in range(4)] == [1, 1, 1, 0]
 
 
 # A request with no signature.
