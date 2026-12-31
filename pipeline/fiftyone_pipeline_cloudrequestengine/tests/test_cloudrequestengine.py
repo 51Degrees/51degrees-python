@@ -153,8 +153,8 @@ class TestCloudRequestEngine(CloudRequestEngineTestsBase):
 
     @parameterized.expand([
         (False, "query.User-Agent=iPhone", "header.User-Agent=iPhone"),
-        (False, "query.User-Agent=iPhone", "cookie.User-Agent=iPhone"),
-        (True, "header.User-Agent=iPhone", "cookie.User-Agent=iPhone"),
+        (False, "query.51D_value=1", "cookie.51D_value=1"),
+        (True, "header.51D_value=1", "cookie.51D_value=1"),
         (False, "query.value=1", "a.value=1"),
         (True, "a.value=1", "b.value=1"),
         (True, "e.value=1", "f.value=1")
@@ -198,13 +198,9 @@ class TestCloudRequestEngine(CloudRequestEngineTestsBase):
             # Verify warning is thrown.
             self.assertTrue(len(w) == 1)
             self.assertTrue(issubclass(w[-1].category, UserWarning))
-            self.assertIn(
+            self.assertEqual(
                 TestConstants.PRECENDENCE_WARNING.format(
-                    evidence1_parts[0],
-                    evidence1_parts[1],
-                    evidence2_parts[0],
-                    evidence2_parts[1]
-                ),
+                    evidence1_parts[0], evidence2_parts[0]),
                 str(w[-1].message),
             )
         else:
@@ -239,10 +235,10 @@ class TestCloudRequestEngine(CloudRequestEngineTestsBase):
 
     @parameterized.expand([
         ({"query.User-Agent": "query-iPhone", "header.User-Agent": "header-iPhone"},  "query-iPhone"),
-        ({"header.User-Agent": "header-iPhone", "cookie.User-Agent": "cookie-iPhone"}, "header-iPhone"),
+        ({"header.51D_value": "header-value", "cookie.51D_value": "cookie-value"}, "header-value", "51D_value"),
         ({"a.User-Agent": "a-iPhone", "b.User-Agent": "b-iPhone", "z.User-Agent": "z-iPhone"}, "a-iPhone")
     ])
-    def test_get_content(self, evidence, expected_value):
+    def test_get_content(self, evidence, expected_value, name="User-Agent"):
         """!
         Test Content to send in the POST request is generated as
         per the precedence rule of The evidence keys. These are
@@ -265,7 +261,7 @@ class TestCloudRequestEngine(CloudRequestEngineTestsBase):
 
         result = engine.get_content(data)
 
-        self.assertEqual(expected_value, result["User-Agent"])
+        self.assertEqual(expected_value, result[name])
 
     def test_no_exception_on_cloud_request_engine_init(self):
         """

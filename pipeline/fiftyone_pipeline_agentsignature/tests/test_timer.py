@@ -75,7 +75,7 @@ def test_a_callback_and_its_log_line_stop_no_later_one_whatever_they_raise(
     def no_log(*args):
         raise log_raises("no log")
 
-    monkeypatch.setattr(timer_module.LOGGER, "exception", no_log)
+    monkeypatch.setattr(timer_module.LOGGER, "error", no_log)
     timer = SystemTimer()
     timer.call_later(0, fail)
     ran = threading.Event()

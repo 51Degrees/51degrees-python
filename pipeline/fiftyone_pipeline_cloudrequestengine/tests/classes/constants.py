@@ -97,4 +97,4 @@ class Constants():
                     } \
                 } \
             }
-    PRECENDENCE_WARNING = "WARNING: '{}:{}' evidence conflicts with {}:{}"
+    PRECENDENCE_WARNING = "WARNING: '{}' evidence conflicts with {}"

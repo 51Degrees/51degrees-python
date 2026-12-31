@@ -33,7 +33,7 @@ from fiftyone_ipintelligence_shared.example_constants import ASN_DATAFILE_NAME
 from fiftyone_ipintelligence_shared.example_constants import EVIDENCE_FILE_NAME
 
 from . import known_address
-from .live_cloud import find_resource_key, no_resource_key
+from .live_cloud import find_resource_key, live_requests, no_resource_key
 
 # The tests run against the freely available ASN data file the data
 # repository links to, so they only rely on properties that the free data

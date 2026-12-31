@@ -1,0 +1,16 @@
+[
+    {
+        "Path": "device-detection/fiftyone_devicedetection_examples",
+        "Test": "tests/test_builder_browser_tests.py::BuilderBrowserTestsTests::test_a_cloud_pipeline_carries_the_browser_tests",
+        "Package": "fiftyone_devicedetection",
+        "Until": "4.6.2",
+        "Needs": "the browser tests in the cloud pipelines (#318)"
+    },
+    {
+        "Path": "device-detection/fiftyone_devicedetection_examples",
+        "Test": "tests/test_onpremiseperformance.py::OnPremisePerformanceTests::test_the_pipeline_is_the_engine_alone",
+        "Package": "fiftyone_devicedetection_onpremise",
+        "Until": "4.6.2",
+        "Needs": "use_predictive_graph=False doing what it says (#349)"
+    }
+]

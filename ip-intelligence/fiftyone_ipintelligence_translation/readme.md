@@ -27,7 +27,7 @@ already returns them in their final form.
 
 ## Requirements
 
-* Python 3.8+
+* Python 3.10+
 
 ## This package fiftyone_ipintelligence_translation
 

@@ -63,6 +63,8 @@ from .signing import (
     b64url_decode,
     b64url_encode,
     public_part,
+    rsa_jwk,
+    rsa_private_key,
     sign_bytes,
 )
 
@@ -361,6 +363,47 @@ def test_an_rsa_key_shorter_than_2048_bits_is_not_checked(bits, verified):
     assert verify("rsa-pss-sha512", key, signed, signature) is verified
 
 
+@pytest.mark.parametrize("exponent,verified", [
+    (3, True),
+    (65537, True),
+    (2 ** 31 - 1, True),
+    (2 ** 31 + 1, False),
+    (2 ** 32 + 1, False),
+    (2 ** 2047 + 1, False),
+])
+def test_an_rsa_key_is_checked_when_its_exponent_is_within_the_limits(
+        exponent, verified):
+    private = rsa_private_key(exponent)
+    signed = b"a signature base"
+    signature = sign_bytes(private, signed)
+    # The signature is good for the key, checked here without the limits.
+    private.public_key().verify(
+        signature, signed,
+        padding.PSS(mgf=padding.MGF1(hashes.SHA512()), salt_length=64),
+        hashes.SHA512())
+    key = JsonWebKey.parse(rsa_jwk(private, "rsa"))
+    assert verify("rsa-pss-sha512", key, signed, signature) is verified
+
+
+@pytest.mark.parametrize("exponent,verified", [
+    (b"\x01\x00\x01", True),
+    (b"\x00\x01\x00\x01", True),
+    (b"\x00\x00\x01\x00\x01", False),
+    (b"\x01\x00\x00", False),
+    (b"\x01", False),
+    (b"\x00", False),
+    (b"", False),
+])
+def test_an_rsa_exponent_is_read_by_its_bytes(exponent, verified):
+    vector = _vector("B.2.1")
+    key = JsonWebKey.parse(dict(vector["key"], e=b64url_encode(exponent)))
+    assert verify(
+        vector["algorithm"],
+        key,
+        vector["signature_base"].encode("ascii"),
+        _signature(vector)) is verified
+
+
 def test_modulus_bits_ignore_leading_zero_bytes():
     assert modulus_bits(b"\x00\x00\x01") == 1
     assert modulus_bits(b"\x00\x80\x00") == 16
@@ -537,11 +580,18 @@ def test_different_components_are_not_repeats():
     (" ", "https", None),
     ("\t ", "https", None),
     ("[::1]:443", "https", "[::1]"),
+    ("example.com:", "http", "example.com"),
+    ("example.com:", "https", "example.com"),
+    ("[::1]:", "http", "[::1]"),
+    ("[::1]:", "https", "[::1]"),
+    ("example.com:80:", "http", "example.com:80:"),
+    ("example.com::", "https", "example.com::"),
+    ("2001:db8::", "https", "2001:db8::"),
     ("[::1]", "https", "[::1]"),
     ("", "https", None),
     (None, "https", None),
 ])
-def test_authority_is_lower_case_without_the_default_port(
+def test_authority_is_lower_case_without_a_default_or_empty_port(
         host, scheme, authority):
     assert build_authority(host, scheme) == authority
 

@@ -78,6 +78,48 @@ class IpIntelligenceDataModelTests(unittest.TestCase):
                 self.assertIsInstance(
                     flowdata.get(self.engine.datakey), AspectData)
 
+    def test_every_property_is_given_as_weighted_values(self):
+        """!
+        Every property, and the address, is given as a list of weighted
+        values, which has the value get gives.
+        """
+
+        flowdata = self.process(TestConstants.IPV4_ADDRESS)
+        data = flowdata.get(self.engine.datakey)
+        names = list(self.engine.properties)
+        self.assertIn("registeredname", names)
+
+        for name in names + ["ip", "ipv6"]:
+            with self.subTest(name=name):
+                value = data.get(name)
+                weighted = data.get_weighted(name.upper())
+                self.assertEqual(value.has_value(), weighted.has_value())
+                if not value.has_value():
+                    self.assertEqual(
+                        value.no_value_message(), weighted.no_value_message())
+                elif isinstance(value.value(), list):
+                    self.assertEqual(value.value(), weighted.value())
+                else:
+                    self.assertEqual(
+                        [{"value": value.value(), "weighting": 1.0}],
+                        weighted.value())
+
+    def test_a_missing_property_raises_as_get_does(self):
+        """!
+        A property the engine doesn't have raises what get raises.
+        """
+
+        data = self.process(TestConstants.IPV4_ADDRESS).get(
+            self.engine.datakey)
+
+        with self.assertRaises(Exception) as expected:
+            data.get("notaproperty")
+        with self.assertRaises(Exception) as raised:
+            data.get_weighted("notaproperty")
+
+        self.assertIn("notaproperty", str(raised.exception))
+        self.assertEqual(str(expected.exception), str(raised.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

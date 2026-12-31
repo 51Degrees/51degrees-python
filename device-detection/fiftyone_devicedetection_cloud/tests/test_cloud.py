@@ -30,7 +30,7 @@ from fiftyone_devicedetection_cloud.devicedetection_cloud_pipelinebuilder import
 
 from fiftyone_devicedetection_cloud.devicedetection_cloud import DeviceDetectionCloud
 
-from .live_cloud import find_resource_key, no_resource_key
+from .live_cloud import find_resource_key, live_requests, no_resource_key
 
 pytestmark = pytest.mark.live
 

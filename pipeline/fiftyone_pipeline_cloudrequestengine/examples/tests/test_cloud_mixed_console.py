@@ -35,6 +35,7 @@ from fiftyone_pipeline_examples.cloud.mixed.gettingstarted_console import (
 from fiftyone_pipeline_examples.example_utils import ExampleUtils
 
 from helpers import KEYS, credentials
+from live_cloud import live_requests
 
 SEPARATOR = "=" * 79
 

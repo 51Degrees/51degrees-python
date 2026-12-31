@@ -28,7 +28,11 @@ section of the cloud response, with no network and no resource key.
 import json
 import unittest
 
+from fiftyone_pipeline_core.aspectproperty_value import (
+    AspectPropertyValue)
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+from fiftyone_pipeline_cloudrequestengine.clouddata import CloudData
+from fiftyone_pipeline_cloudrequestengine.cloudengine import CloudEngine
 from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import (
     CloudRequestEngine)
 
@@ -36,6 +40,8 @@ from fiftyone_ipintelligence_cloud.countries_translation_cloud import (
     CountriesTranslationCloud)
 from fiftyone_ipintelligence_cloud.ipintelligence_cloud import (
     IpIntelligenceCloud)
+from fiftyone_ipintelligence_cloud.weighted_cloud_data import (
+    WeightedCloudData)
 from fiftyone_ipintelligence_cloud.weighted_cloud_engine import (
     WeightedCloudEngine)
 
@@ -194,6 +200,93 @@ class CountriesTranslationCloudTests(unittest.TestCase):
         self.assertEqual(
             data.get("registeredname").value(),
             "51 Degrees Mobile Experts Limited")
+
+    def test_any_ip_intelligence_property_is_given_as_weighted_values(self):
+        """
+        Each property is also exposed as a weighted value.
+
+        See
+        https://github.com/51Degrees/specifications/blob/main/ip-intelligence-specification/data-model.md#user-facing-structure
+        """
+
+        data = process(build_pipeline()).get("ip")
+
+        self.assertEqual(
+            [{"value": "51 Degrees Mobile Experts Limited", "weighting": 1}],
+            data.get_weighted("RegisteredName").value())
+        self.assertEqual(
+            data.get("countrycodesgeographical").value(),
+            data.get_weighted("CountryCodesGeographical").value())
+
+    def test_a_weighted_read_gives_the_reason_get_gives(self):
+
+        engine = build_pipeline().flow_elements_list["ip"]
+        data = WeightedCloudData(engine, {
+            "asnname": AspectPropertyValue(no_value_message="no name"),
+            "added": 12})
+
+        with self.assertRaises(Exception) as caught:
+            data.get_weighted("asnname").value()
+        self.assertEqual("no name", str(caught.exception))
+        self.assertEqual(
+            [{"value": 12, "weighting": 1}],
+            data.get_weighted("added").value())
+        with self.assertRaises(Exception) as missing:
+            data.get("notaproperty")
+        with self.assertRaises(Exception) as caught:
+            data.get_weighted("notaproperty")
+        self.assertEqual(str(missing.exception), str(caught.exception))
+
+    def test_data_of_the_callers_own_class_is_kept(self):
+
+        class OwnData(CloudData):
+            pass
+
+        class OwnEngine(IpIntelligenceCloud):
+            _data_class = CloudData
+
+        class OwnBase(CloudEngine):
+            def process_internal(self, flowdata):
+                super().process_internal(flowdata)
+                flowdata.set_element_data(
+                    OwnData(self, flowdata.get(self.datakey).contents))
+
+        class OwnIpEngine(IpIntelligenceCloud, OwnBase):
+            pass
+
+        for engine, expected in (
+                (IpIntelligenceCloud(), WeightedCloudData),
+                (OwnEngine(), CloudData), (OwnIpEngine(), OwnData)):
+            pipeline = (PipelineBuilder()
+                .add(CloudRequestEngine({
+                    "resource_key": "resource_key",
+                    "http_client": TranslatedRequestClient()}))
+                .add(engine)
+                .build())
+            self.assertIs(expected, type(process(pipeline).get("ip")))
+
+    def test_a_weighted_read_after_a_failed_request_raises_as_get_does(self):
+
+        class FailingRequestClient(TranslatedRequestClient):
+            def request(self, type, url, content, originHeader):
+                if ".json" in url:
+                    raise Exception("no answer")
+                return super().request(type, url, content, originHeader)
+
+        pipeline = (PipelineBuilder({"suppress_process_exceptions": True})
+            .add(CloudRequestEngine({
+                "resource_key": "resource_key",
+                "http_client": FailingRequestClient()}))
+            .add(IpIntelligenceCloud())
+            .build())
+        data = process(pipeline).get("ip")
+
+        with self.assertRaises(Exception) as missing:
+            data.get("registeredname")
+        with self.assertRaises(Exception) as caught:
+            data.get_weighted("registeredname")
+        self.assertIn("request failed", str(caught.exception))
+        self.assertEqual(str(missing.exception), str(caught.exception))
 
     def test_both_engines_share_one_weighting_conversion(self):
         """

@@ -23,9 +23,8 @@
 
 """
 Human Confidence, run by the derived property element after the agent
-signature element, reads the IsCrawler the element set. A request that
-carries a Web Bot Auth signature gives Low whatever its outcome, and one
-that carries none gives what it gives with no agent signature element.
+signature element, gives what it gives with no agent signature element,
+whatever signature the request carries.
 """
 
 import pytest
@@ -106,11 +105,13 @@ def test_without_the_element_a_desktop_chrome_is_high():
                  {"wait_budget_seconds": SHORT_WAIT_SECONDS},
                  c.STATUS_TIMEOUT, id="timeout"),
 ])
-def test_a_web_bot_auth_signature_gives_low(make, settings, status):
+def test_a_signature_leaves_human_confidence_as_it_is(
+        make, settings, status):
     flowdata = run(make(), **settings)
     assert outcome(flowdata)[0] == status
-    assert is_crawler(flowdata) is True
-    assert confidence(flowdata) == "Low"
+    assert is_crawler(flowdata) is False
+    assert confidence(flowdata) == confidence(
+        run(make(), with_element=False)) == "High"
 
 
 @pytest.mark.parametrize("make", [

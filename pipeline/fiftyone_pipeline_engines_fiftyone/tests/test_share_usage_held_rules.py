@@ -54,7 +54,7 @@ QUEUE_ONLY = {
 }
 
 # The tracker reads the time through this name.
-TIME = "fiftyone_pipeline_engines_fiftyone.share_usage_tracker.time.time"
+TIME = "fiftyone_pipeline_engines_fiftyone.share_usage_tracker.time.monotonic"
 
 INTERVAL_SECONDS = 60
 START = 1000000.0

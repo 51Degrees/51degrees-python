@@ -24,22 +24,6 @@ from .basiclist_evidence_keyfilter import BasicListEvidenceKeyFilter
 from .elementdata_pool import ElementDataPool
 
 
-def cache_reuses_data(cache):
-
-    """!
-    Whether a results cache gives one instance of the data it holds to more
-    than one request, being true for any cache but None and one whose
-    gives_copies is true, which stores a copy of each value and gives each
-    request a copy of its own.
-
-    @param cache: The cache, or None
-    @rtype: bool
-    @return: True if the cache gives one instance to several requests
-    """
-
-    return cache is not None and not getattr(cache, "gives_copies", False)
-
-
 class FlowElement(object):
 
     """!
@@ -47,15 +31,8 @@ class FlowElement(object):
     It receives Evidence via a FlowData object
     It uses this to optionally create ElementData on the FlowData
     Any errors in processing are caught in the FlowData's errors object
-
+    
     """
-
-    # The data keys of other elements' ElementData that this element
-    # shares, so it may set values in that data with FlowData.set_value
-    # while it processes, as the thread safety page of the specification
-    # allows. A class default, so an element whose constructor does not
-    # call this one shares nothing too.
-    shared_data_keys = ()
 
     def __init__(self):
 
@@ -100,64 +77,6 @@ class FlowElement(object):
         """
 
         pass
-
-    def reuses_element_data(self):
-
-        """!
-        Whether the element can give one instance of its ElementData to
-        more than one FlowData, as an engine with a results cache does. No
-        other element may then write that data, so a Pipeline is not built
-        where another element names this element's data key in its
-        shared_data_keys. This is true where the element holds a cache as
-        its cache attribute, unless the cache's gives_copies is true.
-
-        @rtype: bool
-        @return: True if one instance of the data can reach several
-        FlowData
-
-        """
-
-        return cache_reuses_data(getattr(self, "cache", None))
-
-    def hold_cache(self):
-
-        """!
-        Called by a Pipeline before its last check of its elements, so that
-        an element that reads a results cache holds the one it has now, and
-        reads no other until one is given to it by its own checked way.
-        This element reads no cache, so it holds nothing.
-
-        @rtype: bool
-        @return: True if the element now holds a cache it did not hold
-        before, which release_cache lets go
-
-        """
-
-        return False
-
-    def release_cache(self):
-
-        """!
-        Called by a Pipeline that is not made, to let go the cache it made
-        the element hold with hold_cache. This element holds none.
-
-        """
-
-        pass
-
-    def element_data_keys(self):
-
-        """!
-        The data keys the element's ElementData is held under in a FlowData,
-        being its data key. An element that also puts the same instance
-        under another key overrides this to name it, so the checks of a
-        cache see an element that writes the data under that key.
-
-        @rtype: tuple
-        @return: The data keys
-        """
-
-        return (self.datakey,)
 
     def close(self):
 
@@ -235,6 +154,26 @@ class FlowElement(object):
 
         return filter.filter_evidence_key(key)
 
+    def keeps_evidence_key(self, key):
+
+        """!
+        Whether evidence stays readable with FlowData.evidence.get() because
+        of this FlowElement, though it doesn't accept the key. A kept key
+        isn't accepted, so filter_evidence_key is what anything that sends
+        or shares evidence asks.
+        A Pipeline looks for this method once, when it is built, so an
+        element has to have its own by then.
+
+        @type key: string
+        @param key: The evidence key
+
+        @rtype: bool
+        @return: False, unless a FlowElement overrides this
+
+        """
+
+        return False
+
     def process_internal(self, flowdata):
 
         """!
@@ -264,6 +203,25 @@ class FlowElement(object):
         """
 
         return {k.lower(): v for k, v in self.properties.items()}
+
+    def error_log_text(self, text, flowdata, error):
+        """!
+        The text kept and logged about an error of any element of the
+        Pipeline. An element can change it here.
+
+        @type text: string
+        @param text: the traceback of the error, or the text set_error was
+        given
+        @type flowdata: FlowData
+        @param flowdata: the FlowData the error is recorded on
+        @type error: Exception
+        @param error: the error, or None where the text is part of another
+        log entry about the request
+        @rtype: string
+        @return: the text to keep and log
+        """
+
+        return text
 
     def _log(self, level, message):
         if self.pipelines:

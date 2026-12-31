@@ -39,7 +39,6 @@ DOCUMENTED = [
     (FlowData.get, ["Exception"]),
     (FlowData.__getattr__, ["Exception"]),
     (FlowData.__getitem__, ["Exception"]),
-    (FlowData.set_value, ["Exception"]),
     (Pipeline.close, ["Exception"]),
     (Pipeline.element_not_found, ["Exception"]),
     (AspectPropertyValue.value, ["Exception"]),

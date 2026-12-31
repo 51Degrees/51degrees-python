@@ -41,7 +41,12 @@ from types import MappingProxyType
 from flask import has_request_context, make_response, request, session
 
 from .evidence import HTTP_REQUEST_KEY
+from .flowelement import FlowElement
 from .messages import Messages
+
+# The parts of the request line, which are on the web request alone.
+_REQUEST_LINE_KEYS = (
+    "server.request-method", "server.request-path", "server.request-query")
 
 # How long the browser alone may keep a client-side response to a request
 # whose processing recorded no errors, unless the caller gives another time.
@@ -73,17 +78,56 @@ _FIELD_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9a-z-]+\Z")
 # 5.6.3.
 _OWS = " \t"
 
+# The scheme and authority of a request target in absolute form, RFC 9112
+# section 3.2.2, each in a group. An http or https target is in absolute form
+# without the two slashes as well, and then has no authority.
+_ABSOLUTE_FORM = re.compile(
+    r"(https?(?=:)|[a-z][a-z0-9+.-]*(?=://)):(?://([^/?#]*))?", re.IGNORECASE)
+
+def _request_target(request):
+
+    # The scheme and the authority, which is empty where the target has none,
+    # or None where the target is not in absolute form, and the rest of the request target as the server received
+    # it, or None for all three when the server does not say what that was.
+    raw = request.environ.get("RAW_URI") or request.environ.get("REQUEST_URI")
+    if not raw:
+        return None, None, None
+    absolute = _ABSOLUTE_FORM.match(raw)
+    if absolute is None:
+        return None, None, raw
+    return (absolute.group(1).lower(), absolute.group(2) or "",
+            raw[absolute.end():])
+
+def request_line_host(request):
+
+    """!
+    The host of the request line, with any port and without any user name,
+    or None when its target is not in absolute form. It is used rather than
+    the Host header, as RFC 9112 section 3.2.2 says. An http or https target
+    must have a host (RFC 9110 section 4.2.1), so one without gives an empty
+    host. A target of another scheme without one gives None.
+    """
+
+    scheme, authority, _ = _request_target(request)
+    if authority is None:
+        return None
+    host = authority.rpartition("@")[2]
+    return host if host or scheme in ("http", "https") else None
+
 def request_line_path(request):
 
     """!
-    The path of the request line as the server received it, when the server
-    says what that was, and otherwise the path Flask decoded.
+    The path of the request line as the server received it, or None when the
+    server does not say what that was, because the path Flask gives has been
+    decoded. The path of a target in absolute form is what comes after its
+    authority, or / when nothing does.
     """
 
-    raw = request.environ.get("RAW_URI") or request.environ.get("REQUEST_URI")
-    if raw:
-        return raw.split("?", 1)[0].split("#", 1)[0]
-    return request.path
+    _, authority, target = _request_target(request)
+    if target is None:
+        return None
+    path = target.split("?", 1)[0].split("#", 1)[0]
+    return path if path or authority is None else "/"
 
 def request_line_query(request):
 
@@ -94,11 +138,30 @@ def request_line_query(request):
     leaves undecoded.
     """
 
-    raw = request.environ.get("RAW_URI") or request.environ.get("REQUEST_URI")
-    if raw:
-        target = raw.split("#", 1)[0]
-        return target.split("?", 1)[1] if "?" in target else ""
-    return request.environ.get("QUERY_STRING", "")
+    _, _, target = _request_target(request)
+    if target is None:
+        return request.environ.get("QUERY_STRING", "")
+    target = target.split("#", 1)[0]
+    return target.split("?", 1)[1] if "?" in target else ""
+
+def connection_scheme(request):
+    """!
+    The scheme of the connection as the server gives it to WSGI. Werkzeug's
+    ProxyFix keeps the value it finds, so that one is read where it is there.
+    Of several, the one nearest the application is the last to keep its own,
+    so what it found is read. A server or another middleware that takes the
+    scheme from a header itself leaves nothing to tell it by.
+
+    @type request: Request
+    @param request: A Request object
+    @rtype: str
+    @return: "http" or "https"
+    """
+    environ = request.environ
+    replaced = environ.get("werkzeug.proxy_fix.orig") or environ
+    return "https" if replaced.get("wsgi.url_scheme") in ("https", "wss") \
+        else "http"
+
 
 def webevidence(request):
 
@@ -118,6 +181,12 @@ def webevidence(request):
 
     for header in request.headers:
         webevidence["header." + header[0].lower()] = header[1]
+
+    # The host of a request target in absolute form replaces the Host header,
+    # whether or not the two are the same.
+    host = request_line_host(request)
+    if host is not None:
+        webevidence["header.host"] = host
 
     for cookieKey, cookieValue in request.cookies.items():
         webevidence["cookie." + cookieKey] = cookieValue
@@ -151,20 +220,23 @@ def webevidence(request):
 
     webevidence["server.host-ip"] =  request.host
 
-    if (request.is_secure):
-        webevidence["header.protocol"] = "https"
-    else:
-        webevidence["header.protocol"] = "http"
+    # The scheme as the application has it, which a middleware in front of it,
+    # such as ProxyFix, can take from a header.
+    webevidence["header.protocol"] = "https" if request.is_secure else "http"
+    webevidence["server.request-scheme"] = connection_scheme(request)
 
     # The request itself, for the usage sharing element, which accepts no
     # evidence and shares what it finds. A read-only view of the parts above
     # and the method, path and query string of the request line, keyed as
     # evidence is. It leaves out the Cookie header, which cookies already
-    # cover. Evidence keeps it from every other element.
+    # cover. Evidence sets it aside, and an element that accepts the parts of
+    # the request line can read them from it.
     view = {key: value for key, value in webevidence.items()
             if key not in ("header.cookie", "server.host-ip")}
     view["server.request-method"] = request.method
-    view["server.request-path"] = request_line_path(request)
+    path = request_line_path(request)
+    if path is not None:
+        view["server.request-path"] = path
     view["server.request-query"] = request_line_query(request)
     webevidence[HTTP_REQUEST_KEY] = MappingProxyType(view)
 
@@ -201,7 +273,11 @@ def javascript_response(
     the web integration specification sets.
 
     The ETag is a weak entity tag, W/"...", hashed from the evidence the
-    request supplied that the pipeline's elements accept. A GET or HEAD
+    request supplied that the pipeline's elements accept, the method, path
+    and query of its request line included. So a GET and a HEAD for the same
+    address have ETags of their own where an element accepts the method, and
+    share one where none does. The path is not in it when the server gives the
+    request target in neither RAW_URI nor REQUEST_URI. A GET or HEAD
     request whose If-None-Match header matches it, by the weak comparison of
     RFC 9110 section 13.1.2, gets a 304 without being processed, so a
     browser keeps a good copy while processing fails. A request by any other
@@ -214,8 +290,11 @@ def javascript_response(
     pipeline's elements accept, whether or not the request carried them.
 
     A request is processed whatever its If-None-Match when the evidence an
-    element accepts can't be read. A warning is logged, and the response is
-    given the headers of one after errors.
+    element accepts can't be read. The response then carries
+    'Cache-Control: private, no-cache' and no ETag, its Vary header names
+    the headers the other elements accept, and a warning is logged. An
+    element that can't be read only once the response is made is still in the
+    Vary header.
 
     @type pipeline: Pipeline
     @param pipeline: A pipeline holding the JavaScriptBuilder
@@ -264,19 +343,18 @@ def _client_side_response(
         evidence = webevidence(request)
         flowdata.evidence.add_from_dict(evidence)
 
-        elements, not_read = _readable_elements(pipeline, evidence)
-        vary = _vary(elements, request)
+        supplied = _supplied(evidence)
+        accepted, vary, not_read = _accepted(pipeline, supplied, request)
+        _warn_not_read(pipeline, not_read)
         if not_read:
             # The ETag stands for the evidence the elements accept, so there
             # is none to match or to send.
             etag = None
-            pipeline.log("warning", Messages.CLIENT_SIDE_FILTER_NOT_READ
-                         .format(", ".join(not_read)))
         else:
             # From the request's own evidence, because processing adds to it.
             # The sequence element gives a request with no session id a new
             # one.
-            opaque_tag = _opaque_tag(pipeline, evidence)
+            opaque_tag = _opaque_tag(accepted, supplied)
             # Weak, because the response can change while the evidence does
             # not, for example when the data file is updated (RFC 9110
             # section 8.8.3).
@@ -299,10 +377,12 @@ def _client_side_response(
             flowdata.process()
             response = make_response(content(flowdata))
             response.headers["Content-Type"] = content_type
-            # The elements are asked again, as one can stop answering while
-            # the response is made.
-            if flowdata.errors or etag is None or \
-                    _readable_elements(pipeline, evidence)[1]:
+            if etag is not None and not flowdata.errors:
+                # The elements are asked again, as one can stop answering
+                # while the response is made.
+                not_read = _accepted(pipeline, supplied, request)[2]
+                _warn_not_read(pipeline, not_read)
+            if flowdata.errors or not_read:
                 response.headers["Cache-Control"] = _CACHE_CONTROL_AFTER_ERRORS
             else:
                 response.headers["Cache-Control"] = cache_control
@@ -314,57 +394,101 @@ def _client_side_response(
     finally:
         flowdata.close()
 
-def _readable_elements(pipeline, evidence):
+def _accepted(pipeline, supplied, request):
 
-    # The pipeline's elements that say whether they accept each key of the
-    # evidence and each key they list, and the data keys of the others. A
-    # Cloud Request Engine's filter raises while its list of keys can't be
-    # fetched.
-    elements = []
+    # The keys of the evidence that the pipeline's elements accept, the Vary
+    # header, and the data key of each element that can't be read, with the
+    # type of the exception it raised. A Cloud Request Engine's filter raises
+    # while its list of keys can't be fetched. What an element accepts is
+    # left out when any of its answers raises. The ETag and the Vary header
+    # are made from these answers, so no element is asked while they are.
+    #
+    # The Vary header names the headers in the elements' evidence key
+    # filters, whether or not this request carried them, so a cache
+    # re-fetches when one that was absent appears. An element whose filter is
+    # a list names every header in it, and those in the filter's
+    # unlisted_vary, which it accepts without listing. A filter that cannot
+    # list its keys is asked about the request's own headers one by one
+    # instead.
+    carried = ["header." + name.lower() for name, _ in request.headers]
+    accepted = set()
+    names = set()
     not_read = []
     for element in pipeline.flow_elements:
         try:
-            accepted = element.get_evidence_key_filter()
-            for key in [*evidence, *(getattr(accepted, "list", None) or ())]:
-                accepted.filter_evidence_key(key)
-            elements.append(element)
-        except Exception:
-            not_read.append(str(element.datakey))
-    return elements, not_read
+            asked = element.get_evidence_key_filter()
+            listed = getattr(asked, "list", None)
+            keys = [str(key).lower() for key in (
+                *(carried if listed is None else listed),
+                *getattr(asked, "unlisted_vary", ()))]
+            used = {key for key in supplied if _uses(element, key)}
+            named = {
+                key[len("header."):] for key in keys
+                if key.startswith("header.") and _uses(element, key)
+                and _FIELD_NAME.match(key[len("header."):])}
+        except Exception as error:
+            not_read.append(
+                str(element.datakey) + " (" + type(error).__name__ + ")")
+        else:
+            accepted |= used
+            names |= named
+    vary = ", ".join(
+        "-".join(part.capitalize() for part in name.split("-"))
+        for name in sorted(names))
+    return accepted, vary, not_read
 
-def _uses(pipeline, key):
+def _warn_not_read(pipeline, not_read):
 
-    # Whether the key is evidence one of the pipeline's elements accepts,
-    # which the pipeline's own evidence key filter says. An element in place
-    # of the pipeline is asked about its own evidence. The web request
-    # itself, which the usage sharing element reads, is evidence no element
-    # uses, whatever the filters accept.
+    if not_read:
+        pipeline.log("warning", Messages.CLIENT_SIDE_FILTER_NOT_READ.format(
+            ", ".join(not_read)))
+
+def _uses(asked, key):
+
+    # Whether the key is evidence a FlowElement accepts, or for a pipeline
+    # evidence one of its elements accepts. An element is asked through its
+    # own method, as the pipeline's evidence key filter asks it. The web
+    # request itself, which the usage sharing element reads, is evidence no
+    # element uses, whatever the filters accept, so it is never hashed as one
+    # value. _supplied takes the request line from it.
     if key.lower() == HTTP_REQUEST_KEY:
         return False
     if key.startswith("header.") and \
             key[len("header."):] in _REVALIDATION_HEADERS:
         return False
-    return pipeline.get_evidence_key_filter().filter_evidence_key(key)
+    if isinstance(asked, FlowElement):
+        return asked.filter_evidence_key(key)
+    return asked.get_evidence_key_filter().filter_evidence_key(key)
 
-def _opaque_tag(pipeline, evidence):
+def _supplied(evidence):
+
+    # The request's evidence, with the parts of the request line, which are on
+    # the web request alone, under their own keys.
+    web_request = evidence.get(HTTP_REQUEST_KEY) or {}
+    supplied = dict(evidence)
+    supplied.update((key, web_request[key]) for key in _REQUEST_LINE_KEYS
+                    if key in web_request)
+    return supplied
+
+def _opaque_tag(accepted, supplied):
 
     # SHA-256 rather than hash(), which Python seeds afresh in each process,
     # so a browser revalidating against another process, after a restart or
     # behind a load balancer, still matches.
     digest = hashlib.sha256()
-    for key in sorted(evidence):
-        if _uses(pipeline, key):
-            digest.update(key.encode("utf-8"))
-            digest.update(b"\0")
-            digest.update(str(evidence[key]).encode("utf-8"))
-            digest.update(b"\0")
+    for key in sorted(accepted):
+        digest.update(key.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(str(supplied[key]).encode("utf-8"))
+        digest.update(b"\0")
     return digest.hexdigest()[:32]
 
 def _if_none_match_matches(if_none_match, opaque_tag):
 
-    # RFC 9110 section 13.1.2. "*" matches, as there is always a response.
-    # A list of entity tags matches when one of them has the same opaque
-    # tag, whether or not either is weak. Anything else matches nothing.
+    # RFC 9110 section 13.1.2. This is asked only when the response has an
+    # ETag, so "*" matches. A list of entity tags matches when one of them has
+    # the same opaque tag, whether or not either is weak. Anything else
+    # matches nothing.
     if if_none_match is None:
         return False
     value = if_none_match.strip(_OWS)
@@ -398,25 +522,3 @@ def _entity_tags(value):
             if value[position] != ",":
                 return None
         position += 1
-
-def _vary(elements, request):
-
-    # The headers in the elements' evidence key filters, whether or not this
-    # request carried them, so a cache re-fetches when one that was absent
-    # appears. An element whose filter is a list names every header in it. A
-    # filter that cannot list its keys is asked about the request's own
-    # headers one by one instead.
-    carried = [name.lower() for name, _ in request.headers]
-    names = set()
-    for element in elements:
-        listed = getattr(element.get_evidence_key_filter(), "list", None)
-        keys = listed if listed is not None else \
-            ["header." + name for name in carried]
-        for key in keys:
-            key = str(key).lower()
-            if key.startswith("header.") and _uses(element, key) and \
-                    _FIELD_NAME.match(key[len("header."):]):
-                names.add(key[len("header."):])
-    return ", ".join(
-        "-".join(part.capitalize() for part in name.split("-"))
-        for name in sorted(names))
