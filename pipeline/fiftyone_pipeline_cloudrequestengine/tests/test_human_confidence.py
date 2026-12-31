@@ -1582,6 +1582,14 @@ class HumanConfidenceTests(unittest.TestCase):
                     name != "sealed, not sent",
                     "transaction" in self.cloud.data_requests[-1])
 
+    def test_a_warning_of_an_evidence_conflict_lists_the_keys_of_that_name(self):
+        texts = self.conflict_warnings(lambda: self.process(
+            self.pipeline(), sealed=None, page=None, **{
+                "server_x": "first", "header_X": "second",
+                "server_x-other": "third", "header_max": "fourth"}))
+        self.assertEqual(
+            ["WARNING: 'header.X' evidence conflicts with server.x"], texts)
+
     def test_a_transaction_in_a_name_is_left_out_of_a_warning(self):
         given = "from-the-request"
         texts = self.conflict_warnings(lambda: self.process(
