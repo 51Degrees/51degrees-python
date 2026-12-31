@@ -27,13 +27,15 @@ sharing, and every thread's JSON, JavaScript and response headers must be
 the ones a single thread gives for the same evidence. This runs the caches
 those elements keep from many threads at once. Usage sharing posts to a
 server in the test process, never to a real endpoint. On a free-threaded
-build of Python the threads run at the same time. The check runs in a new
-interpreter, so a crash fails the test rather than ending the test run.
+build of Python the GIL must stay off, so that the threads run at the same
+time. The check runs in a new interpreter, so a crash fails the test rather
+than ending the test run.
 """
 
 import os
 import subprocess
 import sys
+import sysconfig
 import unittest
 
 DATA_FILE = os.path.join(
@@ -122,8 +124,11 @@ CHECK = "\n".join([
     "while posts[0] == 0 and time.time() < waited:",
     "    time.sleep(0.1)",
     "headers = sum(1 for output in expected if output[2])",
+    "print(getattr(sys, '_is_gil_enabled', lambda: True)())",
     "print(lookups[0] > 0, headers > 0, posts[0] > 0, wrong[0], errors[:3])",
 ])
+
+FREE_THREADED = sysconfig.get_config_var("Py_GIL_DISABLED") == 1
 
 
 @unittest.skipUnless(
@@ -136,7 +141,10 @@ class ThreadsDefaultPipelineTests(unittest.TestCase):
             [sys.executable, "-c", CHECK, DATA_FILE, EVIDENCE_FILE],
             capture_output=True, text=True, timeout=600)
         self.assertEqual(0, result.returncode, result.stderr[-2000:])
-        self.assertEqual("True True True 0 []", result.stdout.strip())
+        gil, outputs = result.stdout.strip().split("\n")
+        if FREE_THREADED:
+            self.assertEqual("False", gil, "the GIL was on after the run")
+        self.assertEqual("True True True 0 []", outputs)
 
 
 if __name__ == "__main__":
