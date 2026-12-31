@@ -126,19 +126,26 @@ try {
         & $py -m pip install -e . @local
     }
     if ($LASTEXITCODE -ne 0) { throw "failed to install the examples package" }
+    # run_live.py, which starts the cloud example, reads live_cloud.py, and
+    # that has a fixture of pytest's.
+    & $py -m pip install pytest
+    if ($LASTEXITCODE -ne 0) { throw "failed to install pytest" }
 } finally { Pop-Location }
 
 # Starts one of this repository's web examples on the given port, waits for it
-# to answer, runs the contract tests against it and stops it again. Returns a
+# to answer, runs the contract tests against it and stops it again. With
+# -Live the example gives the cloud service the time the live tests give it,
+# as a page without the cloud's values fails the contract. Returns a
 # description of the failure, or nothing when every test passed.
-function Test-Example([string]$Name, [string]$Module, [int]$Port) {
+function Test-Example([string]$Name, [string]$Module, [int]$Port, [switch]$Live) {
     Write-Host "Running Selenium tests against the $Name example on port $Port..."
     $example = $null
     try {
         Push-Location $examplesDir
         try {
             $env:_51DEGREES_EXAMPLE_HTTP_PORTS = $Port
-            $example = & $py -m $Module 2>&1 &
+            $start = $Live ? 'tests/run_live.py' : '-m'
+            $example = & $py $start $Module 2>&1 &
         } finally { Pop-Location }
 
         # Wait for the example to come up, or to stop.
@@ -183,7 +190,7 @@ if ($runCloud) {
     $env:_51DEGREES_RESOURCE_KEY = $env:_51DEGREES_RESOURCE_KEY_BESPOKE
     try {
         $failures += Test-Example -Name 'cloud' `
-            -Module 'fiftyone_devicedetection_examples.cloud.gettingstarted_web' -Port 8097
+            -Module 'fiftyone_devicedetection_examples.cloud.gettingstarted_web' -Port 8097 -Live
     } finally {
         Remove-Item Env:_51DEGREES_RESOURCE_KEY
     }
