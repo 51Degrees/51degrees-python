@@ -33,7 +33,7 @@ from fiftyone_ipintelligence_examples.cloud.gettingstarted_web \
     import app as example
 
 from . import known_address
-from .live_cloud import find_resource_key, no_resource_key
+from .live_cloud import find_resource_key, live_requests, no_resource_key
 
 pytestmark = pytest.mark.live
 

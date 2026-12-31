@@ -24,7 +24,7 @@ import os
 import unittest
 
 from fiftyone_location.location_pipelinebuilder import LocationPipelineBuilder
-from .live_cloud import find_resource_key, no_resource_key
+from .live_cloud import find_resource_key, live_requests, no_resource_key
 
 location_LAT = '51.4578261';
 location_LON = '-0.975922996290084';
@@ -33,15 +33,6 @@ resource_key = find_resource_key()
 if not resource_key:
     raise unittest.SkipTest(no_resource_key(
         "the location product", "the location properties", several=True))
-
-# Create a simple pipeline to access the engine with and process it with flow data
-pipeline = LocationPipelineBuilder(resource_key = resource_key, location_provider =  "fiftyonedegrees").build()
-
-location_engine = pipeline.get_element("location")
-flowData = pipeline.create_flowdata();
-flowData.evidence.add('query.51D_Pos_latitude', location_LAT);
-flowData.evidence.add('query.51D_Pos_longitude', location_LON);
-flowData.process()
 
 # The Python types the value of a property can have, by the name of its type in
 # the cloud's metadata. A Double that is a whole number can be sent without a
@@ -57,16 +48,32 @@ PYTHON_TYPES = {
 
 class PropertyTests(unittest.TestCase):
 
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        # Create a simple pipeline to access the engine with and process it
+        # with flow data
+        pipeline = LocationPipelineBuilder(
+            resource_key=resource_key,
+            location_provider="fiftyonedegrees").build()
+        cls.addClassCleanup(pipeline.close)
+        cls.location_engine = pipeline.get_element("location")
+        cls.flowData = pipeline.create_flowdata()
+        cls.addClassCleanup(cls.flowData.close)
+        cls.flowData.evidence.add('query.51D_Pos_latitude', location_LAT)
+        cls.flowData.evidence.add('query.51D_Pos_longitude', location_LON)
+        cls.flowData.process()
+
     def test_available_properties_fiftyonedegrees(self):
 
         """!
         Tests value types of the properties present present in the engine
         """
 
-        location = flowData.get(location_engine.datakey)
+        location = self.flowData.get(self.location_engine.datakey)
 
         # Get list of all the properties in the engine
-        properties_list = location_engine.get_properties()
+        properties_list = self.location_engine.get_properties()
         for propertykey, propertymeta in properties_list.items():
             property = propertymeta["name"].lower()
             dd_property_value = location[property]
@@ -82,10 +89,10 @@ class PropertyTests(unittest.TestCase):
         Tests whether the all the properties present in the engine when initialised with a resource key are accessible.
         """
 
-        location = flowData.get(location_engine.datakey)
+        location = self.flowData.get(self.location_engine.datakey)
 
         # Get list of all the properties in the engine
-        properties_list = location_engine.get_properties()
+        properties_list = self.location_engine.get_properties()
 
         # Every property whose value is not of the type its metadata names.
         wrong = []

@@ -36,7 +36,7 @@ from fiftyone_devicedetection_examples.cloud.gettingstarted_console import Getti
 from fiftyone_devicedetection_examples.cloud.configurator_console import ConfiguratorConsole
 
 from .hardware_lookup_output import lookup_fault
-from .live_cloud import find_resource_key, no_resource_key
+from .live_cloud import find_resource_key, live_requests, no_resource_key
 
 NO_KEY = no_resource_key(
     "the device product, and the hardware product for the lookups",
@@ -54,6 +54,17 @@ FAULT_MARKERS = [
     "Unknown ()",
     "Unknown (None)"
 ]
+
+# Runs an example as a script in a process of its own, with the time the live
+# tests give the cloud service. The arguments are the folder of live_cloud.py
+# and the example.
+RUN_LIVE = """
+import runpy, sys
+sys.path.insert(0, sys.argv[1])
+import live_cloud
+live_cloud.live_client().start()
+runpy.run_path(sys.argv[2], run_name="__main__")
+"""
 
 # The values the TAC and native model examples look up.
 TACS = ("35925406", "86386802")
@@ -168,8 +179,9 @@ class DeviceDetectionExampleTests(unittest.TestCase):
         environment[ExampleUtils.RESOURCE_KEY_ENV_VAR] = self.resource_key
 
         finished = subprocess.run(
-            [sys.executable, example], capture_output=True, text=True,
-            env=environment, timeout=120)
+            [sys.executable, "-c", RUN_LIVE, os.path.dirname(__file__),
+             example],
+            capture_output=True, text=True, env=environment, timeout=300)
 
         output = finished.stdout + finished.stderr
         self.assertEqual(0, finished.returncode, output)
