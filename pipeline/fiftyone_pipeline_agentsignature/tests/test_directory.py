@@ -66,6 +66,8 @@ from fiftyone_pipeline_agentsignature.directory import (
     is_safe_url,
 )
 from fiftyone_pipeline_agentsignature import directory
+from fiftyone_pipeline_agentsignature.evaluator import (
+    AgentSignatureConfiguration, AgentSignatureEvaluator)
 from fiftyone_pipeline_agentsignature.signature_agent import (
     SignatureAgentEntry, parse_signature_agent)
 from fiftyone_pipeline_agentsignature.timer import SystemTimer, TimerHandle
@@ -1579,7 +1581,10 @@ def test_no_more_fetches_run_at_once_than_the_concurrency():
         assert cache.lookup(_agent(name))[1].success
 
 
-def test_a_fetch_waiting_for_a_thread_is_not_failed_by_the_wait():
+def test_a_fetch_waiting_for_a_thread_is_not_failed_by_the_wait(monkeypatch):
+    # The fetch that runs keeps its thread until its time limit here.
+    monkeypatch.setattr(
+        directory, "MIN_FETCH_SECONDS", FETCH_TIMEOUT_SECONDS + 1)
     timer = ManualTimer()
     http = StubHttpClient()
     held = Route(directory_json(ED25519_TEST_KEY), held=True)
@@ -1601,6 +1606,215 @@ def test_a_fetch_waiting_for_a_thread_is_not_failed_by_the_wait():
     assert wait_until(lambda: cache.lookup(_agent("b"))[1] is not None)
     assert cache.lookup(_agent("b"))[1].success
     assert cache.fetch_count == 2
+
+
+def test_a_waiting_fetch_takes_the_thread_of_one_that_has_run_long_enough():
+    timer = ManualTimer()
+    http = StubHttpClient()
+    held = Route(directory_json(ED25519_TEST_KEY), held=True)
+    http.add(_url("a"), held)
+    http.add_directory(_url("b"), directory_json(ED25519_TEST_KEY))
+    cache = _cache(http, Clock(NOW_SECONDS), wait=0, concurrency=1,
+                   timer=timer)
+    cache.lookup(_agent("a"))
+    assert wait_until(lambda: http.running == 1)
+    assert cache.lookup(_agent("b")) == (True, None)
+    timer.advance(directory.MIN_FETCH_SECONDS)
+    assert wait_until(lambda: cache.lookup(_agent("b"))[1] is not None)
+    assert cache.lookup(_agent("b"))[1].success
+    held.release()
+    assert wait_until(lambda: cache._runner._running == 0)
+    # The one that made room is not remembered as a failure, so it is asked
+    # for again.
+    assert wait_until(lambda: cache.lookup(_agent("a"))[1] is not None)
+    assert cache.lookup(_agent("a"))[1].success
+
+
+@pytest.mark.parametrize("host, site", [
+    ("example.com", "example.com"), ("a.b.example.com", "example.com"),
+    ("A.Example.COM.", "example.com"), ("a.example.co.uk", "example.co.uk"),
+    ("co.uk", "co.uk"), ("a.abc.io", "abc.io"), ("a.t.co", "t.co"),
+    ("a.xyz.de", "xyz.de"), ("localhost", "localhost"),
+    ("192.0.2.1", directory.IP_ADDRESSES),
+    ("[2001:db8::1]", directory.IP_ADDRESSES)])
+def test_the_site_of_an_address_is_the_end_of_its_host(host, site):
+    assert directory.site_of("https://" + host + "/keys") == site
+
+
+def test_the_default_client_makes_its_tls_settings_once():
+    client = UrllibHttpClient()
+    settings = client._shared_context()
+    assert client._shared_context() is settings
+    assert settings.verify_mode == ssl.CERT_REQUIRED
+    assert settings.check_hostname
+    assert UrllibHttpClient()._shared_context() is not settings
+
+
+def test_the_default_client_looks_up_four_names_for_each_fetch():
+    assert UrllibHttpClient()._lookups._limit == 256
+    assert UrllibHttpClient(concurrency=100)._lookups._limit == 400
+    evaluator = AgentSignatureEvaluator(
+        AgentSignatureConfiguration(concurrency=2))
+    client = evaluator._cache._fetcher._http
+    assert client._lookups._limit == 8
+    client._after_fork()
+    assert client._lookups._limit == 8
+
+
+def test_the_lookups_of_a_site_are_counted_until_they_end():
+    lookups = directory._Lookups(16)
+    for _ in range(8):
+        lookups.start("a.test")
+    with pytest.raises(directory.LookupsFull):
+        lookups.start("a.test")
+    lookups.start("b.test")
+    for _ in range(7):
+        lookups.end("a.test")
+    lookups.start("b.test")
+    assert lookups._total == 3
+
+
+def _runner(limit, max_waiting):
+    # A runner whose threads each run one job until it is released, and what
+    # the test reads: the jobs that ran, were ended, and were refused.
+    timer = ManualTimer()
+    runner = directory._FetchRunner(limit, max_waiting, timer)
+    ran, ended, refused, released = [], [], [], {}
+
+    def job(name, site):
+        released[name] = threading.Event()
+
+        def run():
+            ran.append(name)
+            released[name].wait(HOLD_LIMIT_SECONDS)
+
+        def end():
+            ended.append(name)
+            released[name].set()
+
+        return directory._FetchJob(
+            run, site, end, lambda: refused.append(name))
+
+    return runner, timer, job, ran, ended, refused, released
+
+
+def test_the_sites_that_wait_take_turns():
+    runner, _, job, ran, ended, _, released = _runner(1, 10)
+    for name, site in (("a1", "a"), ("a2", "a"), ("a3", "a"), ("b1", "b")):
+        assert runner.submit(job(name, site))
+    for count, name in enumerate(("a1", "a2", "b1", "a3"), 1):
+        assert wait_until(lambda: len(ran) == count)
+        assert ran[-1] == name
+        released[name].set()
+    assert wait_until(lambda: runner._running == 0)
+    assert ended == []
+
+
+def test_a_thread_counts_as_running_as_it_takes_the_next_fetch(monkeypatch):
+    runner, _, job, ran, _, _, released = _runner(1, 10)
+    counts = []
+    following = runner._next
+
+    def count():
+        counts.append(runner._running)
+        return following()
+
+    monkeypatch.setattr(runner, "_next", count)
+    for name in ("a1", "a2", "a3"):
+        runner.submit(job(name, "a"))
+    for event in released.values():
+        event.set()
+    assert wait_until(lambda: runner._running == 0)
+    assert ran == ["a1", "a2", "a3"]
+    assert counts == [1, 1, 1]
+
+
+def test_the_oldest_fetch_of_a_site_over_its_share_makes_room_first():
+    runner, timer, job, ran, ended, _, released = _runner(8, 10)
+    names = ["b1", "a1", "a2", "c1", "d1", "e1", "f1", "g1"]
+    for name in names:
+        runner.submit(job(name, name[0]))
+    assert wait_until(lambda: len(ran) == 8)
+    runner.submit(job("h1", "h"))
+    assert ended == []
+    timer.advance(directory.MIN_FETCH_SECONDS)
+    assert wait_until(lambda: "h1" in ran)
+    assert ended == ["a1"]
+    # No site has more than its share now, so the oldest makes room.
+    runner.submit(job("i1", "i"))
+    assert wait_until(lambda: "i1" in ran)
+    assert ended == ["a1", "b1"]
+    for event in released.values():
+        event.set()
+    assert wait_until(lambda: runner._running == 0 and runner._ending == 0)
+
+
+def test_a_full_queue_takes_a_fetch_of_a_site_with_fewer_waiting():
+    runner, _, job, ran, _, refused, released = _runner(1, 3)
+    for name in ("a1", "a2", "a3", "a4"):
+        assert runner.submit(job(name, "a"))
+    assert not runner.submit(job("a5", "a"))
+    assert runner.submit(job("b1", "b"))
+    assert refused == ["a2"]
+    assert runner.waiting == 3
+    for event in released.values():
+        event.set()
+    assert wait_until(lambda: runner._running == 0)
+    assert sorted(ran) == ["a1", "a3", "a4", "b1"]
+
+
+def _cache_with_keys(names, size):
+    http = StubHttpClient()
+    for name in names:
+        http.add_directory(_url(name), directory_json(ED25519_TEST_KEY))
+    cache = _cache(http, Clock(NOW_SECONDS), size=size)
+    return cache
+
+
+def _held(cache):
+    return [key.split("//")[1].split(".test")[0] for key in cache._slots]
+
+
+def test_a_full_cache_drops_an_address_that_gave_no_keys_first():
+    cache = _cache_with_keys("abc", 4)
+    for name in "axybz":
+        cache.lookup(_agent(name))
+        assert wait_until(lambda: cache._runner._running == 0)
+    assert _held(cache) == ["a", "y", "b", "z"]
+    cache.lookup(_agent("c"))
+    assert _held(cache) == ["a", "b", "z", "c"]
+
+
+def test_a_full_cache_drops_a_directory_of_a_site_over_its_share_next():
+    names = ["one", "a.big", "b.big", "c.big", "two", "three"]
+    cache = _cache_with_keys(names, 5)
+    for name in names:
+        cache.lookup(_agent(name))
+        assert wait_until(lambda: cache._runner._running == 0)
+    assert _held(cache) == ["one", "b.big", "c.big", "two", "three"]
+
+
+def test_a_directory_fetched_after_the_cache_dropped_it_is_not_counted():
+    timer = ManualTimer()
+    http = StubHttpClient()
+    first = Route(directory_json(ED25519_TEST_KEY), held=True)
+    http.add(_url("a"), first)
+    cache = _cache(http, Clock(NOW_SECONDS), wait=0, size=1, timer=timer)
+    slot = cache._slot(_agent("a").key_url, _agent("a").type)
+    cache._drop(slot)
+    again = cache._slot(_agent("a").key_url, _agent("a").type)
+    assert again is not slot
+    cache._keep(slot)
+    assert not slot.has_keys
+    assert cache._slot(_agent("a").key_url, _agent("a").type) is again
+
+
+def test_a_child_process_makes_its_own_tls_settings():
+    client = UrllibHttpClient()
+    settings = client._shared_context()
+    DirectoryFetcher(client, Clock(NOW_SECONDS),
+                     DEFAULT_MAX_RESPONSE_BYTES).after_fork()
+    assert client._shared_context() is not settings
 
 
 # Fetches that stall, each at an address of its own, as a sender may name.
