@@ -81,6 +81,11 @@ The packages support Python 3.10 and later. The
 [tested versions](https://51degrees.com/documentation/_product_summaries__tested_versions.html?utm_source=github&utm_medium=readme&utm_campaign=51degrees-python&utm_content=readme.md&utm_term=tested-versions)
 page lists the versions each release is tested against.
 
+On a free-threaded build of Python, lookups on several threads that share one
+on-premise engine run at the same time.
+[`ci/measure-threads.py`](ci/measure-threads.py) measures that. It is run by
+hand before a release, because the result depends on the machine.
+
 ## Versions
 
 Each package has its own version and is released only when it, or a package
