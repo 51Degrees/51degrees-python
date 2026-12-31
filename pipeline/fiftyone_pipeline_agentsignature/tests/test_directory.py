@@ -1710,6 +1710,25 @@ def test_the_sites_that_wait_take_turns():
     assert ended == []
 
 
+def test_a_thread_counts_as_running_as_it_takes_the_next_fetch(monkeypatch):
+    runner, _, job, ran, _, _, released = _runner(1, 10)
+    counts = []
+    following = runner._next
+
+    def count():
+        counts.append(runner._running)
+        return following()
+
+    monkeypatch.setattr(runner, "_next", count)
+    for name in ("a1", "a2", "a3"):
+        runner.submit(job(name, "a"))
+    for event in released.values():
+        event.set()
+    assert wait_until(lambda: runner._running == 0)
+    assert ran == ["a1", "a2", "a3"]
+    assert counts == [1, 1, 1]
+
+
 def test_the_oldest_fetch_of_a_site_over_its_share_makes_room_first():
     runner, timer, job, ran, ended, _, released = _runner(8, 10)
     names = ["b1", "a1", "a2", "c1", "d1", "e1", "f1", "g1"]

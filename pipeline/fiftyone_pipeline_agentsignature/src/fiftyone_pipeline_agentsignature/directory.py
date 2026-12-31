@@ -1612,6 +1612,7 @@ class _FetchRunner:
         taken = True
         with self._lock:
             if self._running < self._limit:
+                self._running += 1
                 self._take_place(job)
                 starts, wait = [(job, None)], None
             else:
@@ -1631,7 +1632,8 @@ class _FetchRunner:
         return taken
 
     def _take_place(self, job):
-        self._running += 1
+        # The place is counted already: a free one that was taken, or that of
+        # the fetch before.
         job.started = self._timer.monotonic()
         self._jobs[job] = True
 
@@ -1671,7 +1673,6 @@ class _FetchRunner:
                 break
             ended.ended = True
             del self._jobs[ended]
-            self._running -= 1
             self._ending += 1
             job = self._next()
             self._take_place(job)
@@ -1764,9 +1765,10 @@ class _FetchRunner:
                     self._ending -= 1
                     return
                 del self._jobs[job]
-                self._running -= 1
                 job = self._next()
-                if job is not None:
+                if job is None:
+                    self._running -= 1
+                else:
                     self._take_place(job)
 
     @staticmethod
