@@ -57,6 +57,8 @@ from .constants import (
     JSON_MEDIA_TYPE,
     TAG_DIRECTORY,
     TEXT_MEDIA_TYPE,
+    WAIT_ALLOWANCE_BUDGETS,
+    WAIT_ALLOWANCE_SHARE,
 )
 from .keys import AgentCard, KeyDirectory
 from .log import LOG_GUARD, trace_of, type_of
@@ -1487,19 +1489,85 @@ class WaitBudget:
     waits no longer than one budget in all.
     """
 
-    def __init__(self, timer, seconds):
+    def __init__(self, timer, seconds, allowance=None):
         self._timer = timer
         self._seconds = seconds
+        self._allowance = allowance
+        self._started = None
         self._deadline = None
 
     def remaining(self):
         """!
         The seconds left of the budget, which starts with the first call.
+        That call takes the whole budget from the allowance, and the budget is
+        zero where there was none left to take.
         """
         now = self._timer.monotonic()
         if self._deadline is None:
-            self._deadline = now + self._seconds
+            if self._allowance is None:
+                self._deadline = now + self._seconds
+            elif self._allowance.take(self._seconds):
+                self._started = now
+                self._deadline = now + self._seconds
+            else:
+                self._deadline = now
         return max(0.0, self._deadline - now)
+
+    def end(self):
+        """!
+        Give the allowance back what is left of the budget. The request
+        waits for nothing after this.
+        """
+        if self._started is not None:
+            self._allowance.give_back(self.remaining())
+            self._started = None
+
+
+class WaitAllowance:
+
+    """!
+    The time that the requests of one evaluator may spend waiting, together.
+    It is WAIT_ALLOWANCE_BUDGETS wait budgets when it is whole. A request
+    takes its budget before it waits and gives back what it didn't use, and
+    the rest comes back at WAIT_ALLOWANCE_SHARE of the time passing.
+    """
+
+    def __init__(self, timer, wait_budget_seconds):
+        self._timer = timer
+        self._whole = WAIT_ALLOWANCE_BUDGETS * wait_budget_seconds
+        self._left = self._whole
+        self._at = timer.monotonic()
+        self._lock = threading.Lock()
+
+    def take(self, seconds):
+        """!
+        Take the time a request may wait.
+
+        @rtype: bool
+        @return: False when none was left, and nothing was taken
+        """
+        with self._lock:
+            self._bring_up_to_date()
+            if self._left <= 0:
+                return False
+            self._left -= seconds
+            return True
+
+    def give_back(self, seconds):
+        """!
+        Give back time that was taken and not waited.
+        """
+        with self._lock:
+            self._bring_up_to_date()
+            self._left = min(self._whole, self._left + seconds)
+
+    def _bring_up_to_date(self):
+        # The caller holds the lock.
+        now = self._timer.monotonic()
+        self._left = min(
+            self._whole,
+            self._left + (now - self._at) * WAIT_ALLOWANCE_SHARE)
+        self._at = now
 
 
 class DirectoryCache:

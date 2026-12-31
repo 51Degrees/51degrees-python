@@ -137,6 +137,11 @@ DEFAULT_CACHE_LIFETIME_SECONDS = 24 * 60 * 60
 DEFAULT_NEGATIVE_CACHE_LIFETIME_SECONDS = 5 * 60
 # How long a request waits for a key directory before it reads Timeout.
 DEFAULT_WAIT_BUDGET_SECONDS = 0.35
+# The time the requests of one evaluator may spend waiting, together, as a
+# number of whole wait budgets and as the share of the time passing that is
+# given back. A request that comes when it is spent doesn't wait.
+WAIT_ALLOWANCE_BUDGETS = 3
+WAIT_ALLOWANCE_SHARE = 0.1
 # The time limit on one key directory fetch, from when it starts on a thread
 # to the last byte read.
 DEFAULT_FETCH_TIMEOUT_SECONDS = 5.0

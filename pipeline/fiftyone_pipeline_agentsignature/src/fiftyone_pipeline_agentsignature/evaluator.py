@@ -36,9 +36,9 @@ from functools import cached_property
 
 from . import constants as c
 from .directory import (
-    DirectoryCache, DirectoryFetcher, UrllibHttpClient, WaitBudget,
-    WARNINGS_RESET_MINUTES, _after_fork, _log_text, _loggable, _shown_address,
-    is_safe_url)
+    DirectoryCache, DirectoryFetcher, UrllibHttpClient, WaitAllowance,
+    WaitBudget, WARNINGS_RESET_MINUTES, _after_fork, _log_text, _loggable,
+    _shown_address, is_safe_url)
 from .keys import MAX_UNIX_SECONDS, MIN_UNIX_SECONDS
 from .log import LOG_GUARD
 from .messages import Messages
@@ -106,7 +106,8 @@ class AgentSignatureConfiguration:
     remembered
     @param wait_budget_seconds: How long a request waits in all for its
     fetches, the key directory, the agent card and those of every signature
-    it carries, counted from its first wait, before it reads Timeout
+    it carries, counted from its first wait, before it reads Timeout. The
+    requests of one evaluator share the time to wait, which is three times this
     @param fetch_timeout_seconds: The time limit on one fetch, from when it
     starts on a thread to the last byte read. Time spent waiting for a free
     thread does not count.
@@ -341,6 +342,8 @@ class AgentSignatureEvaluator:
             configuration.fetch_timeout_seconds,
             configuration.concurrency,
             timer)
+        self._allowance = WaitAllowance(
+            timer, configuration.wait_budget_seconds)
         self._cards = RegistryCards(
             self._registries_to_read(),
             DirectoryFetcher(
@@ -369,6 +372,8 @@ class AgentSignatureEvaluator:
     def _after_fork(self):
         # A thread of the parent may have held the lock.
         self._warned_lock = threading.Lock()
+        self._allowance = WaitAllowance(
+            self._configuration.timer, self._configuration.wait_budget_seconds)
         self._cards.after_fork()
 
     def _registries_to_read(self):
@@ -513,28 +518,32 @@ class AgentSignatureEvaluator:
         # One wait budget for the request, however many signatures it
         # carries, counted from its first wait.
         budget = WaitBudget(self._configuration.timer,
-                            self._configuration.wait_budget_seconds)
+                            self._configuration.wait_budget_seconds,
+                            self._allowance)
         resolver = _ComponentResolver(
             get, source, self._configuration.fixed_scheme,
             self._configuration.trust_forwarded_evidence, read)
-        for candidate in candidates:
-            if candidate.tag != c.TAG_WEB_BOT_AUTH:
-                continue
-            if checked >= c.MAXIMUM_SIGNATURES_CHECKED:
-                break
-            checked += 1
-            attempt = AgentSignatureResult(
-                missing_message=Messages.NO_VALUE_DETAIL_NOT_SENT)
-            attempt.agent = outcome.agent
-            result = self._evaluate_candidate(
-                resolver, candidate, agents, attempt, stop_event, budget,
-                log_text)
-            if result.status == c.STATUS_VERIFIED:
-                return self._described(result, budget, stop_event)
-            if first_tagged is None:
-                first_tagged = result
-        if first_tagged is not None:
-            return self._described(first_tagged, budget, stop_event)
+        try:
+            for candidate in candidates:
+                if candidate.tag != c.TAG_WEB_BOT_AUTH:
+                    continue
+                if checked >= c.MAXIMUM_SIGNATURES_CHECKED:
+                    break
+                checked += 1
+                attempt = AgentSignatureResult(
+                    missing_message=Messages.NO_VALUE_DETAIL_NOT_SENT)
+                attempt.agent = outcome.agent
+                result = self._evaluate_candidate(
+                    resolver, candidate, agents, attempt, stop_event, budget,
+                    log_text)
+                if result.status == c.STATUS_VERIFIED:
+                    return self._described(result, budget, stop_event)
+                if first_tagged is None:
+                    first_tagged = result
+            if first_tagged is not None:
+                return self._described(first_tagged, budget, stop_event)
+        finally:
+            budget.end()
         return outcome._fail(
             c.STATUS_INVALID, c.REASON_TAG_MISMATCH,
             Messages.NO_VALUE_DETAIL_WRONG_TAG)
