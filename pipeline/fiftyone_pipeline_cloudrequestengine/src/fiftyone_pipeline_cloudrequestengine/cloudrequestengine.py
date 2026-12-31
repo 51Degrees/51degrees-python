@@ -1704,6 +1704,14 @@ class CloudRequestEngine(Engine):
         @param evidence: Evidence to add to the query Data.
         """        
 
+        # Each name added, in lower case, to the name as it was added.
+        added = {}
+        for name in query_data:
+            added.setdefault(name.lower(), name)
+        # The evidence keys of each name and the values to hide, which are
+        # worked out for the first warning.
+        keys_of = hidden = None
+
         for evidenceKey, evidenceValue in evidence.items():
 
             # The prefix is the text before the first separator, and the
@@ -1730,8 +1738,7 @@ class CloudRequestEngine(Engine):
             # Evidence keys ignore letter case, so a name already added in
             # other letters is the same name, and the later, higher
             # precedence value replaces it under its own spelling.
-            existing = next((name for name in query_data
-                             if name.lower() == suffix.lower()), None)
+            existing = added.get(suffix.lower())
 
             # Check and add the evidence to the query parameters.
             if existing is None:
@@ -1744,10 +1751,15 @@ class CloudRequestEngine(Engine):
                 # is expected to overwrite any existing evidence with the same
                 # suffix.
                 if (prefix.lower() != Constants.EVIDENCE_QUERY_PREFIX):
+                    if keys_of is None:
+                        keys_of = {}
+                        for key in all_evidence:
+                            keys_of.setdefault(
+                                humanconfidence.evidence_name(key),
+                                []).append(key)
                     conflicts = [
-                        key for key in all_evidence
-                        if key.lower() != evidenceKey.lower()
-                        and suffix.lower() in key.lower()]
+                        key for key in keys_of.get(suffix.lower(), ())
+                        if key.lower() != evidenceKey.lower()]
 
                     warningMessage = Constants.WARNING_MESSAGE \
                                         .format(evidenceKey)
@@ -1760,14 +1772,17 @@ class CloudRequestEngine(Engine):
                         # a request is being processed. get_content adds
                         # those of the evidence it leaves out of
                         # all_evidence.
-                        hidden = self._values_to_hide(
-                            humanconfidence._values_to_hide_in(all_evidence))
+                        if hidden is None:
+                            hidden = self._values_to_hide(
+                                humanconfidence._values_to_hide_in(
+                                    all_evidence))
                         warnings.warn(self.masked(
                             warningMessage + conflictStr, hidden))
                     
                 # Overwrite the existing queryParameter value.
                 del query_data[existing]
                 query_data[suffix] = evidenceValue
+            added[suffix.lower()] = suffix
 
     def get_selected_evidence(self, evidence, type):
         
