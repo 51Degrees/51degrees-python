@@ -27,9 +27,10 @@ key of RFC 9421 Appendix B.1.4 unless a test gives another key.
 
 import base64
 import json
+import math
 
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
 from cryptography.hazmat.primitives.asymmetric.utils import (
     decode_dss_signature)
 
@@ -94,6 +95,34 @@ def sign_bytes(key, content):
         content,
         padding.PSS(mgf=padding.MGF1(hashes.SHA512()), salt_length=64),
         hashes.SHA512())
+
+
+def rsa_private_key(exponent, bits=2048):
+    """An RSA private key with the public exponent given."""
+    while True:
+        made = rsa.generate_private_key(65537, bits).private_numbers()
+        p, q = made.p, made.q
+        order = (p - 1) * (q - 1)
+        if math.gcd(exponent, order) == 1:
+            break
+    d = pow(exponent, -1, order)
+    return rsa.RSAPrivateNumbers(
+        p, q, d,
+        rsa.rsa_crt_dmp1(d, p), rsa.rsa_crt_dmq1(d, q),
+        rsa.rsa_crt_iqmp(p, q),
+        rsa.RSAPublicNumbers(exponent, p * q)).private_key()
+
+
+def rsa_jwk(private, key_id):
+    """The public part of an RSA private key, as a JSON Web Key."""
+    numbers = private.public_key().public_numbers()
+
+    def encode(value):
+        return b64url_encode(value.to_bytes(
+            (value.bit_length() + 7) // 8, "big"))
+
+    return {"kty": "RSA", "kid": key_id,
+            "n": encode(numbers.n), "e": encode(numbers.e)}
 
 
 class Signed:
