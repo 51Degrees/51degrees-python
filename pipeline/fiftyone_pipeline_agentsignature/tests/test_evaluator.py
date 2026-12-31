@@ -58,6 +58,8 @@ from .signing import (
     directory_json,
     merge,
     public_part,
+    rsa_jwk,
+    rsa_private_key,
     sign,
     sign_bytes,
 )
@@ -475,6 +477,21 @@ def test_a_request_signed_with_an_rsa_key_shorter_than_2048_bits_is_invalid():
     signed = sign(key=private, key_id="rsa-1536", algorithm="rsa-pss-sha512")
     result = _evaluator(http).evaluate(signed.evidence())
     assert _outcome(result) == (c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH)
+
+
+def test_an_rsa_key_with_an_exponent_outside_the_limits_is_not_used():
+    # Both keys are in one directory, and each signature is good for its key.
+    good = rsa_private_key(65537)
+    other = rsa_private_key(2 ** 32 + 1)
+    http = StubHttpClient().add_directory(AGENT_DIRECTORY_URL, json.dumps(
+        {"keys": [rsa_jwk(other, "other"), rsa_jwk(good, "good")]}))
+    evaluator = _evaluator(http)
+    outcomes = [_outcome(evaluator.evaluate(sign(
+        key=private, key_id=key_id, algorithm="rsa-pss-sha512").evidence()))
+        for private, key_id in ((other, "other"), (good, "good"))]
+    assert outcomes == [
+        (c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH),
+        (c.STATUS_VERIFIED, c.REASON_VERIFIED)]
 
 
 class _WaitRecordingTimer(ManualTimer):

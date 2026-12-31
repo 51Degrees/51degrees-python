@@ -180,6 +180,13 @@ MAX_RSA_MODULUS_BITS = 8192
 # key counts as one that cannot be read, so it reads Invalid with the
 # SignatureMismatch reason too.
 MIN_RSA_MODULUS_BITS = 2048
+# The smallest and the largest RSA public exponent a signature is checked
+# with. A key whose exponent is outside them, or is even, counts as one that
+# cannot be read, so it reads Invalid with the SignatureMismatch reason too.
+# FIPS 186-5 section A.1.1 also has an exponent that is odd and at least
+# 65537.
+MIN_RSA_PUBLIC_EXPONENT = 65537
+MAX_RSA_PUBLIC_EXPONENT = 2 ** 32 - 1
 # The most signatures tagged web-bot-auth checked for one request, because
 # each can cost a directory wait and the sender writes the header.
 MAXIMUM_SIGNATURES_CHECKED = 3
