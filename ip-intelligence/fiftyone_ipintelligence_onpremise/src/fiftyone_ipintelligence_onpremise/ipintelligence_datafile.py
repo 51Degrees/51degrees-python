@@ -223,5 +223,7 @@ class IpIntelligenceDataFile(DataFile):
             # The update is written to the file the engine was built from.
             self.flow_element.engine.refreshData()
 
-        # The new data may accept other Evidence keys.
+        # The new data may accept other Evidence keys, and have other
+        # properties.
         self.flow_element.read_evidence_keys()
+        self.flow_element.read_properties()

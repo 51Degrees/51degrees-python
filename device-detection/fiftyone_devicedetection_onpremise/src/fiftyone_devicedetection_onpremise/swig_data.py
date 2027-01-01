@@ -200,7 +200,10 @@ class SwigData(AspectData):
             
         # End special properties
 
-        this_property = self.flow_element.properties[key]
+        this_property = self.flow_element.properties.get(key)
+        if this_property is None:
+            # The data may have had it only before the last refresh.
+            this_property = self.flow_element.earlier_properties[key]
 
         if this_property:
 

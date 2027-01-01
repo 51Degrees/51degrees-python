@@ -165,7 +165,8 @@ class PropertyTests(unittest.TestCase):
                 "datafiles": ["Lite", "Premium", "Enterprise", "TAC"],
                 "category": "Device Metrics",
                 "description": description,
-                "component": "Metrics"},
+                "component": "Metrics",
+                "available": True},
                 properties_list[name.lower()])
 
     def test_components_include_metrics(self):

@@ -152,6 +152,10 @@ class IpIntelligenceOnPremise(Engine):
         # get_evidence_key_filter.
         self._evidence_key_filter = None
 
+        # The properties listed before the last refresh, which the data in
+        # use may not have. See read_properties.
+        self.earlier_properties = {}
+
         # The names given that are not options, which are logged once the
         # engine has a pipeline to log them with.
         self._unknown_options = sorted(set(kwargs) - PIPELINE_OPTIONS)
@@ -316,9 +320,16 @@ class IpIntelligenceOnPremise(Engine):
 
         self.read_evidence_keys()
 
-        # Get properties list
+        self.read_properties()
 
-        properties_internal = engine.getMetaData().getProperties()
+    def read_properties(self):
+
+        """!
+        Reads the properties the data in use has. They come from the data
+        file, so they are read at start-up and again after every refresh.
+        """
+
+        properties_internal = self.engine.getMetaData().getProperties()
 
         properties = {}
 
@@ -331,14 +342,20 @@ class IpIntelligenceOnPremise(Engine):
                 "datafiles": list(current_property.getDataFilesWherePresent()),
                 "category": current_property.getCategory(),
                 "description": current_property.getDescription(),
-                "component": self.get_component(current_property)
+                "component": self.get_component(current_property),
+                "available": current_property.getAvailable()
             }
-
-        self.properties = properties
 
         # Special properties
         for metric_property_name, metric_property in self.get_metric_properties().items():
-            self.properties[metric_property_name] = metric_property
+            properties[metric_property_name] = metric_property
+
+        # A property that the data no longer has can still be read, and gives
+        # the native reason that it has no value. Each dict is set once it is
+        # whole, as another thread can read it meanwhile.
+        self.earlier_properties = {
+            **self.earlier_properties, **self.properties}
+        self.properties = properties
 
     def get_date_published_from_file(self, path):
 
@@ -410,14 +427,16 @@ class IpIntelligenceOnPremise(Engine):
           "type": 'string',
           "category": 'IP Metrics',
           "description": IP_DESCRIPTION,
-          "component": "IP Metrics"
+          "component": "IP Metrics",
+          "available": True
         },
         "ipv6": {
           "name": 'IpV6',
           "type": 'string',
           "category": 'IP Metrics',
           "description": IPV6_DESCRIPTION,
-          "component": "IP Metrics"
+          "component": "IP Metrics",
+          "available": True
         }}
 
     def get_evidence_key_filter(self):

@@ -197,7 +197,7 @@ class SwigData(AspectData):
             return value
 
         try:
-            property_type = self.flow_element.properties[name]["type"].lower()
+            property_type = self.__metadata(name)["type"].lower()
             return self.__read(
                 name, WEIGHTED_TYPES.get(property_type, "weightedstring"))
         except Exception as error:
@@ -345,7 +345,7 @@ class SwigData(AspectData):
 
         # End special properties
 
-        this_property = self.flow_element.properties[key]
+        this_property = self.__metadata(key)
 
         if this_property:
 
@@ -358,6 +358,21 @@ class SwigData(AspectData):
                 property_type = "weightedstring"
 
             return self.__read(key, property_type)
+
+    def __metadata(self, key):
+
+        """!
+        The metadata of a property, which the data may have had only before
+        the last refresh
+        @type key: string
+        @param key: The key of the property, in lower case
+        @rtype: dict
+        """
+
+        metadata = self.flow_element.properties.get(key)
+        if metadata is None:
+            metadata = self.flow_element.earlier_properties[key]
+        return metadata
 
     def __read(self, key, property_type):
 
@@ -375,7 +390,7 @@ class SwigData(AspectData):
         # table. A name outside the table is read by name, which gives
         # the native no value message.
         target = getattr(self.flow_element, "property_indexes", {}).get(
-            key, self.flow_element.properties[key]["name"])
+            key, self.__metadata(key)["name"])
 
         if property_type in ("weightedstring", "weightedwkbr", "weightedwkb"):
             return self.weighted_list_to_value(
