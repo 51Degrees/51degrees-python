@@ -255,5 +255,27 @@ class ConfiguredProductTests(unittest.TestCase):
                 self.assertNotIn("product", url.lower())
 
 
+
+class ProductWithoutTheFormatterTests(unittest.TestCase):
+
+    def url_params(self, **options):
+        return DeviceDetectionOnPremise(
+            data_file_path=LITE, data_update_url="https://updates.test/file",
+            data_update_use_url_formatter=False,
+            **options).data_file.update_url_params
+
+    def test_the_data_file_is_given_the_configured_product(self):
+        self.assertEqual(
+            {"base_url": "https://updates.test/file", "product": "V4TAC"},
+            self.url_params(data_update_product_type="V4TAC"))
+
+    def test_no_product_is_given_when_none_is_configured(self):
+        for product in (None, ""):
+            with self.subTest(product=product):
+                self.assertEqual(
+                    {"base_url": "https://updates.test/file"},
+                    self.url_params(data_update_product_type=product))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -279,6 +279,9 @@ class IpIntelligenceOnPremise(Engine):
             "base_url": data_update_url
         }
 
+        if data_update_product_type:
+            update_url_params["product"] = data_update_product_type
+
         if data_update_use_url_formatter:
             update_url_params = {
                 "base_url": data_update_url,
