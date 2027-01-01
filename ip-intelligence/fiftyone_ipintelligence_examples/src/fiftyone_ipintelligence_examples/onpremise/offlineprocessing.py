@@ -79,6 +79,17 @@ class OfflineProcessing():
 
         pipeline = IpIntelligencePipelineBuilder(
             data_file_path = data_file,
+            # LowMemory reads the data file from disk as it is needed, so it
+            # uses the least memory and is the slowest. It is used here
+            # because the Enterprise data file, which this example can be
+            # given, is several gigabytes. The other profiles hold more of
+            # the file in memory. MaxPerformance holds all of it, which is
+            # the fastest where there is memory for it. To compare them, use
+            # one of these in place of the line below.
+            # performance_profile = "MaxPerformance",
+            # performance_profile = "HighPerformance",
+            # performance_profile = "Balanced",
+            # performance_profile = "BalancedTemp",
             performance_profile = "LowMemory",
             # Usage sharing is off for this example. In production turn it on,
             # because the requests shared improve the data every user gets.
