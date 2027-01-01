@@ -85,6 +85,7 @@ class IpIntelligenceDataFile(DataFile):
         query_params = {
             "Type": self.update_url_params["type"],
             "licenseKeys": self.update_url_params.get("license_keys"),
+            "Download": "True",
             "Product": self._product_to_add(base_url)
         }
 

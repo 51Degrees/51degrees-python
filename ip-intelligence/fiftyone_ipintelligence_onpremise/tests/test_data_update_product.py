@@ -241,7 +241,7 @@ class ConfiguredProductTests(unittest.TestCase):
     def test_a_configured_product_is_named_in_the_update_url(self):
         self.assertEqual(
             "https://example.com/update?Type=IPIV41&"
-            "licenseKeys=ABCDEFGHIJKL&Product=IPIV4Enterprise",
+            "licenseKeys=ABCDEFGHIJKL&Download=True&Product=IPIV4Enterprise",
             formatted("IPIV4Enterprise"))
 
     def test_no_product_is_named_when_none_is_configured(self):
@@ -250,11 +250,11 @@ class ConfiguredProductTests(unittest.TestCase):
                 url = formatted(product)
                 self.assertEqual(
                     "https://example.com/update?Type=IPIV41&"
-                    "licenseKeys=ABCDEFGHIJKL", url)
+                    "licenseKeys=ABCDEFGHIJKL&Download=True", url)
                 self.assertNotIn("product", url.lower())
 
     def test_the_parameters_follow_those_of_the_base_url(self):
-        added = "Type=IPIV41&licenseKeys=ABCDEFGHIJKL"
+        added = "Type=IPIV41&licenseKeys=ABCDEFGHIJKL&Download=True"
         for base_url, product, expected in (
                 ("https://example.com/f?a=b%20c", None,
                  "https://example.com/f?a=b%20c&" + added),
@@ -273,12 +273,12 @@ class ConfiguredProductTests(unittest.TestCase):
             with self.subTest(name):
                 base_url = "https://example.com/f?" + name + "=IPIV4Enterprise"
                 self.assertEqual(
-                    base_url + "&Type=IPIV41&licenseKeys=ABCDEFGHIJKL",
+                    base_url + "&Type=IPIV41&licenseKeys=ABCDEFGHIJKL&Download=True",
                     formatted("IPIV4TAC", base_url))
 
     def test_an_empty_product_in_the_base_url_is_not_a_configured_one(self):
         base_url = "https://example.com/f?Product=&a=b"
-        added = "&Type=IPIV41&licenseKeys=ABCDEFGHIJKL"
+        added = "&Type=IPIV41&licenseKeys=ABCDEFGHIJKL&Download=True"
         self.assertEqual(
             "https://example.com/f?a=b" + added + "&Product=IPIV4Enterprise",
             formatted("IPIV4Enterprise", base_url))

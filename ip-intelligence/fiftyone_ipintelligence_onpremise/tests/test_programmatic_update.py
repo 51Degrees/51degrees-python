@@ -206,7 +206,8 @@ class UpdateNowTests(unittest.TestCase):
         self.build()
         self.assertFileInPlaceIsChecked()
         self.assertEqual(
-            "https://distributor.51degrees.com/api/v2/download?Type=IPIV41",
+            "https://distributor.51degrees.com/api/v2/download?Type=IPIV41"
+            "&Download=True",
             self.element.data_file.get_update_url())
 
     def test_which_urls_need_a_license_key(self):
