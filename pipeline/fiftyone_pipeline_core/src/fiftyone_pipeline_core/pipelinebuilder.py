@@ -278,7 +278,8 @@ class PipelineBuilder(object):
 
     def build_from_configuration(self, config):
         """
-        Build a pipeline from a configuration file
+        Build a pipeline from a configuration file. The logger and the data
+        file update service are the ones given to this builder, as in build.
 
         @type config: dict
         @param config: pipeline configuration
@@ -311,7 +312,7 @@ class PipelineBuilder(object):
                     flow_element = flow_element()
                 flow_elements.append(flow_element)
 
-            return Pipeline(flow_elements, suppress_process_exceptions=self._get_suppress_process_exceptions(config), auto_close_elements=self.auto_close_elements)
+            return Pipeline(flow_elements, logger=self.logger, suppress_process_exceptions=self._get_suppress_process_exceptions(config), data_file_update_service=self.data_file_update_service, auto_close_elements=self.auto_close_elements)
         except BaseException:
             # A failure to close is logged rather than raised, so the caller
             # sees the error that stopped the build.
