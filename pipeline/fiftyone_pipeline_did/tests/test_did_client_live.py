@@ -57,6 +57,7 @@ from fiftyone_pipeline_did.did_client import USER_AGENT
 
 from .live_cloud import (
     answered_without, find_resource_key, no_resource_key, read_environment)
+from .live_names import live_names
 
 pytestmark = pytest.mark.live
 

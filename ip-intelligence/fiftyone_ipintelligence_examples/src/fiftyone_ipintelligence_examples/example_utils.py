@@ -529,7 +529,7 @@ class ExampleUtils:
     @staticmethod
     def get_data_file_date(pipeline):
         engine = pipeline.flow_elements_list["ip"]
-        return engine.data_file.get_date_published() if engine.data_file else None
+        return engine.data_file.get_published_date() if engine.data_file else None
 
     @staticmethod
     def usable_processors():

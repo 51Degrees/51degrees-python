@@ -32,7 +32,6 @@ import tempfile
 import threading
 import traceback
 import unittest
-from email.utils import formatdate
 from unittest import mock
 from urllib.parse import parse_qsl, urlsplit
 
@@ -253,7 +252,8 @@ class UpdateServiceTestCase(unittest.TestCase):
 
 
 # If-Modified-Since is an HTTP date (RFC 9110 section 5.6.7), set to the
-# publication date, or the file system last modified time without one.
+# date the data in use was published. The time a file was last changed says
+# nothing about the data in it, so it is never sent.
 class IfModifiedSinceTests(UpdateServiceTestCase):
 
     def testPublishedDateIsSentAsHttpDate(self):
@@ -263,23 +263,19 @@ class IfModifiedSinceTests(UpdateServiceTestCase):
             "Tue, 03 Nov 2026 10:30:00 GMT",
             self.sent[0]["If-Modified-Since"])
 
-    def testLastModifiedTimeIsUsedWithoutPublishedDate(self):
+    def testNoHeaderWithoutAPublishedDate(self):
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
         path = os.path.join(folder, "data.dat")
         with open(path, "w") as file:
             file.write("x")
-        os.utime(path, (1700000000, 1700000000))
-        self.data_file = HttpDataFile(path)
-        self.data_file.published = Exception("no published date")
-        self.get(response(304))
-        self.service.update_data_file(self.data_file)
-        self.assertEqual(
-            formatdate(1700000000, usegmt=True),
-            self.sent[0]["If-Modified-Since"])
-        self.assertEqual(
-            "Tue, 14 Nov 2023 22:13:20 GMT",
-            self.sent[0]["If-Modified-Since"])
+        for published in (None, Exception("no published date")):
+            with self.subTest(published=published):
+                self.data_file = HttpDataFile(path)
+                self.data_file.published = published
+                self.get(response(304))
+                self.service.update_data_file(self.data_file)
+                self.assertEqual([{}], self.sent)
 
     def testNoHeaderWhenDisabled(self):
         self.data_file.verify_if_modified_since = False

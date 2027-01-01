@@ -6,6 +6,7 @@ param (
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
 . (Join-Path $PSScriptRoot 'packages.ps1')
+. (Join-Path $PSScriptRoot 'pip-retries.ps1')
 
 # The plan is read before anything is tagged, because the tags made below
 # change what the plan would say.
