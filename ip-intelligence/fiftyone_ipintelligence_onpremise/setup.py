@@ -315,7 +315,8 @@ setup(
         # The first version with ElementDataPool, which the engine of this
         # package keeps its Element Data in for reuse.
         "fiftyone_pipeline_core>=4.5.44",
-        # The release this package is built and tested with.
-        "fiftyone_pipeline_engines>=4.5.44",
+        # The first version whose data file update service asks a data file
+        # for get_published_date.
+        "fiftyone_pipeline_engines>=4.6.3",
     ],
 )

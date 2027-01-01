@@ -31,7 +31,10 @@ import os
 import shutil
 import tempfile
 import time
+from unittest import mock
 
+from fiftyone_pipeline_engines.datafile import DataFile
+from fiftyone_pipeline_engines.datafile_update_service import DataUpdateException
 from fiftyone_pipeline_engines.datafile_update_service import UpdateStatus
 
 from .test_datafile_update_http import FileDataFile
@@ -277,6 +280,15 @@ class WatchedFileTests(PublishedDateTestCase):
         self.assertEqual([new], self.data_file.refreshed)
         self.assertEqual([UpdateStatus.AUTO_UPDATE_SUCCESS], self.statuses)
 
+    def testAnEngineRefreshedFromMemoryIsGivenTheFile(self):
+        self.data_file.download = False
+        self.data_file.data = self.old
+        new = content(IN_USE + ONE_DAY)
+        self.replace(new)
+        self.run_next_check()
+        self.assertEqual([new], self.data_file.refreshed)
+        self.assertEqual([UpdateStatus.AUTO_UPDATE_SUCCESS], self.statuses)
+
     def testAFileOfTheSameOrAnEarlierDayIsNotLoaded(self):
         for published in (IN_USE, IN_USE - ONE_DAY):
             with self.subTest(published=published):
@@ -320,3 +332,223 @@ class WatchedFileTests(PublishedDateTestCase):
         self.run_next_check()
         self.assertEqual([new], self.data_file.refreshed)
         self.assertEqual([UpdateStatus.AUTO_UPDATE_SUCCESS], self.statuses)
+
+
+# Before the engine has loaded data, If-Modified-Since is the published date
+# in the header of the file in place.
+class IfModifiedSinceAtStartUpTests(PublishedDateTestCase):
+
+    def start(self):
+        self.data_file.published = None
+        self.data_file.update_on_start = True
+        self.data_file.updated_on_start = False
+        self.get(response(304))
+        self.service.register_data_file(self.data_file)
+        self.assertEqual(1, len(self.sent))
+        return self.sent[0]
+
+    def testTheDateInTheHeaderOfTheFileInPlaceIsSent(self):
+        self.assertEqual(
+            {"If-Modified-Since": "Tue, 03 Nov 2026 00:00:00 GMT"},
+            self.start())
+
+    def testNothingIsSentWhenTheHeaderCannotBeRead(self):
+        with open(self.path, "wb") as file:
+            file.write(b"not a data file")
+        self.assertEqual({}, self.start())
+
+    def testNothingIsSentWhenThereIsNoFile(self):
+        os.remove(self.path)
+        self.assertEqual({}, self.start())
+
+
+# A programmatic update of a data file with no update URL checks the file in
+# place at once and makes no request, whether or not the file system watcher
+# is on. With a URL it makes its request, and does not look at the file.
+class FileInPlaceTests(PublishedDateTestCase):
+
+    def setUp(self):
+        super(FileInPlaceTests, self).setUp()
+        self.get(response(304))
+
+    def make_data_file(self):
+        super(FileInPlaceTests, self).make_data_file()
+        self.data_file.url = None
+
+    def put(self, new):
+        with open(self.path, "wb") as file:
+            file.write(new)
+
+    def testALaterFileIsLoaded(self):
+        for watcher in (True, False):
+            with self.subTest(watcher=watcher):
+                self.make_data_file()
+                self.data_file.file_system_watcher = watcher
+                new = content(IN_USE + ONE_DAY)
+                self.put(new)
+                self.assertTrue(self.service.update_data_file(self.data_file))
+                self.assertEqual([new], self.data_file.refreshed)
+                self.assertEqual(
+                    [UpdateStatus.AUTO_UPDATE_SUCCESS], self.statuses)
+                self.assertEqual([], self.requested)
+
+    def testAFileOfTheSameOrAnEarlierDayIsNotLoaded(self):
+        for published in (IN_USE, IN_USE - ONE_DAY):
+            with self.subTest(published=published):
+                self.make_data_file()
+                self.put(content(published))
+                self.assertFalse(
+                    self.service.update_data_file(self.data_file))
+                self.assertEqual([], self.data_file.refreshed)
+                self.assertEqual(
+                    [UpdateStatus.AUTO_UPDATE_NOT_NEEDED], self.statuses)
+                self.assertEqual(content(published), self.on_disk())
+                self.assertEqual([], self.requested)
+
+    def testTheWatcherDoesNotReportTheSameFileAgain(self):
+        self.hold_timers()
+        self.data_file.last_changed_time = 0
+        self.put(content(IN_USE + ONE_DAY))
+        self.service.update_data_file(self.data_file)
+        self.service.track_local_data_file_changes(self.data_file)
+        self.assertEqual([UpdateStatus.AUTO_UPDATE_SUCCESS], self.statuses)
+        self.assertEqual(1, len(self.data_file.refreshed))
+
+    def testAFileThatCannotBeOpenedIsAFailedRefresh(self):
+        os.remove(self.path)
+        error = self.assertCheckFails(
+            UpdateStatus.AUTO_UPDATE_REFRESH_FAILED,
+            "An error occurred when applying a data update to engine "
+            "'DatedEngine' after 10 tries.")
+        self.assertIsInstance(error.__cause__, FileNotFoundError)
+        self.assertEqual(
+            [UpdateStatus.AUTO_UPDATE_REFRESH_FAILED], self.statuses)
+
+    def testAFileWhoseHeaderCannotBeReadIsAnyOtherError(self):
+        self.put(b"not a data file")
+        self.assertCheckFails(
+            UpdateStatus.AUTO_UPDATE_UNKNOWN_ERROR, UNHANDLED)
+        self.assertEqual([], self.data_file.refreshed)
+
+    def testAnEngineRefreshedFromMemoryIsGivenTheFile(self):
+        self.data_file.download = False
+        self.data_file.data = self.old
+        new = content(IN_USE + ONE_DAY)
+        self.put(new)
+        self.assertTrue(self.service.update_data_file(self.data_file))
+        self.assertEqual([new], self.data_file.refreshed)
+
+    def testAnEngineRefreshedFromMemoryKeepsItsDataWhenThatFails(self):
+        self.data_file.download = False
+        self.data_file.data = self.old
+        self.data_file.refresh_error = ValueError("refused")
+        self.put(content(IN_USE + ONE_DAY))
+        with self.assertRaises(DataUpdateException):
+            self.service.update_data_file(self.data_file)
+        self.assertEqual(self.old, self.data_file.data)
+        del self.data_file.data
+        with self.assertRaises(DataUpdateException):
+            self.service.update_data_file(self.data_file)
+        self.assertFalse(hasattr(self.data_file, "data"))
+
+    def testDataHeldInMemoryHasNoFileToCheck(self):
+        del self.data_file.path
+        self.assertFalse(self.service.update_data_file(self.data_file))
+        self.assertEqual([UpdateStatus.AUTO_UPDATE_NOT_NEEDED], self.statuses)
+        self.assertEqual([], self.requested)
+
+    def testAFileLoadedForACallerDoesNotStartTheUpdateOnStartUp(self):
+        # The request on start-up failed, and the update URL then went.
+        self.data_file.update_on_start = True
+        self.data_file.updated_on_start = False
+        self.put(content(IN_USE + ONE_DAY))
+        self.assertTrue(self.service.update_data_file(self.data_file))
+        self.assertEqual([], self.requested)
+        self.assertEqual([UpdateStatus.AUTO_UPDATE_SUCCESS], self.statuses)
+
+    def testUpdatePollingDoesNotLookAtTheFile(self):
+        self.put(content(IN_USE + ONE_DAY))
+        self.poll()
+        self.assertEqual([None], self.requested)
+        self.assertEqual([UpdateStatus.AUTO_UPDATE_NOT_NEEDED], self.statuses)
+        self.assertEqual([], self.errors())
+        self.assertEqual([], self.engine.read)
+        self.assertEqual([], self.data_file.refreshed)
+
+    def testAUrlThatNeedsALicenseKeyCountsAsNoneForTheCallerOnly(self):
+        self.data_file.url = "https://example.com/update"
+        self.data_file._needs_license_key = lambda url: True
+        self.assertFalse(self.service.update_data_file(self.data_file))
+        self.assertEqual([], self.requested)
+        self.assertEqual([self.path], self.engine.read)
+        self.poll()
+        self.assertEqual(["https://example.com/update"], self.requested)
+        self.assertEqual("https://example.com/update",
+                         self.data_file.get_update_url())
+
+    def testWithAnUpdateUrlTheRequestIsMadeInstead(self):
+        self.data_file.url = "https://example.com/update"
+        self.put(content(IN_USE + ONE_DAY))
+        self.assertFalse(self.service.update_data_file(self.data_file))
+        self.assertEqual(["https://example.com/update"], self.requested)
+        self.assertEqual([], self.engine.read)
+        self.assertEqual([], self.data_file.refreshed)
+
+
+# A data file that is given no parameters for its update URL has none, and
+# one that isn't told when its data was published gives no date.
+class DataFileDefaultsTests(PublishedDateTestCase):
+
+    def testWithNoParametersThereIsNoUrlAndNoDate(self):
+        data_file = DataFile(self.engine, "dated", path=self.path)
+        self.assertIsNone(data_file.get_update_url())
+        self.assertIsNone(data_file.get_published_date())
+
+    def testTheOlderMethodStillGivesToday(self):
+        data_file = DataFile(self.engine, "dated", path=self.path)
+        before = datetime.date.today()
+        with self.assertWarnsRegex(
+                DeprecationWarning, "Use get_published_date") as warned:
+            published = data_file.get_date_published()
+        self.assertIn(published, (before, datetime.date.today()))
+        self.assertEqual(__file__, warned.filename)
+
+    def testTheOlderMethodSetOnOneDataFileIsAskedForItsDate(self):
+        data_file = DataFile(self.engine, "dated", path=self.path)
+        data_file.get_date_published = lambda: IN_USE
+        self.assertEqual(IN_USE, data_file.get_published_date())
+
+    def testPollingDoesNotSendTheDateOfAFileThatIsNotLoaded(self):
+        # The data in use has no date, and the file in place is another.
+        data_file = DataFile(
+            self.engine, "dated", path=self.path, update_on_start=True,
+            auto_update=False, file_system_watcher=False,
+            update_url_params=mock.Mock(url="https://example.com/update"))
+        self.get(response(304))
+        self.service.register_data_file(data_file)
+        self.service.update_data_file(data_file)
+        self.assertEqual(
+            [{"If-Modified-Since": "Tue, 03 Nov 2026 00:00:00 GMT"}, {}],
+            self.sent)
+
+    def testAClassWithTheOlderMethodAloneIsAskedForItsDate(self):
+        class Older(DataFile):
+            def get_date_published(self):
+                return IN_USE
+        data_file = Older(
+            self.engine, "dated", path=self.path,
+            update_url_params=mock.Mock(url="https://example.com/update"))
+        self.assertEqual(IN_USE, data_file.get_published_date())
+        self.get(response(304))
+        self.service.update_data_file(data_file)
+        self.assertEqual(
+            [{"If-Modified-Since": "Tue, 03 Nov 2026 00:00:00 GMT"}],
+            self.sent)
+
+    def testTheServiceDoesNotSendToday(self):
+        data_file = DataFile(
+            object(), "undated", path=self.path,
+            update_url_params=mock.Mock(url="https://example.com/update"))
+        self.get(response(304))
+        self.service.update_data_file(data_file)
+        self.assertEqual([{}], self.sent)
