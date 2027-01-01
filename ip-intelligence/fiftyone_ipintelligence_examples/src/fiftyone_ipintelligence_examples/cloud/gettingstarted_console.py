@@ -30,6 +30,7 @@
 # 1. How to create a Pipeline that uses the 51Degrees cloud service
 # 2. How to pass input data (evidence) to the Pipeline
 # 3. How to retrieve the results
+# 4. How to handle a request to the cloud service that fails
 #
 # A resource key is required. You can obtain one from
 # https://51degrees.com/configure/?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-gettingstarted_console.py&utm_term=top
@@ -39,7 +40,8 @@
 
 import sys
 from fiftyone_ipintelligence.ipintelligence_pipelinebuilder import IpIntelligencePipelineBuilder
-from fiftyone_ipintelligence_examples.example_utils import ExampleUtils
+from fiftyone_ipintelligence_examples.example_utils import (
+    CloudRequestFailed, ExampleUtils)
 from fiftyone_pipeline_core.logger import Logger
 from fiftyone_ipintelligence_shared.constants import Constants
 
@@ -105,30 +107,39 @@ class GettingStartedConsole():
         if cloud_endpoint:
             settings["cloud_endpoint"] = cloud_endpoint
 
-        # Usage sharing is off for this example, as nothing adds a usage
-        # sharing element to this pipeline. In production turn it on, because
-        # the requests shared improve the data every user gets, by adding a
-        # ShareUsage element (from the fiftyone_pipeline_engines_fiftyone
-        # package) after every other element.
-        pipeline = IpIntelligencePipelineBuilder(**settings) \
-            .add_logger(logger) \
-            .build()
+        # A request to the cloud service can fail, for example when the
+        # network is down, the service takes too long, or the resource key is
+        # not valid. Some requests are made when the pipeline is built and
+        # one for each address looked up, so both are handled here. The
+        # message hides the resource key.
+        try:
+            # Usage sharing is off for this example, as nothing adds a usage
+            # sharing element to this pipeline. In production turn it on, because
+            # the requests shared improve the data every user gets, by adding a
+            # ShareUsage element (from the fiftyone_pipeline_engines_fiftyone
+            # package) after every other element.
+            pipeline = IpIntelligencePipelineBuilder(**settings) \
+                .add_logger(logger) \
+                .build()
 
-        # One pipeline serves every request, so an application makes it once
-        # and keeps it for as long as it runs. This one is closed at the end
-        # of the with block.
-        with pipeline:
-            # carry out some sample lookups, noting the properties that the
-            # resource key cannot return
-            missing = []
-            for values in EVIDENCE_VALUES:
-                missing += self.analyseEvidence(values, pipeline, output)
+            # One pipeline serves every request, so an application makes it once
+            # and keeps it for as long as it runs. This one is closed at the end
+            # of the with block.
+            with pipeline:
+                # carry out some sample lookups, noting the properties that the
+                # resource key cannot return
+                missing = []
+                for values in EVIDENCE_VALUES:
+                    missing += self.analyseEvidence(values, pipeline, output)
 
-            # Say once what to do about them.
-            if missing:
-                output(ExampleUtils.get_paid_key_note(
-                    missing, CONTACT_US,
-                    pro_only=ExampleUtils.needs_pro_key(missing)))
+                # Say once what to do about them.
+                if missing:
+                    output(ExampleUtils.get_paid_key_note(
+                        missing, CONTACT_US,
+                        pro_only=ExampleUtils.needs_pro_key(missing)))
+        except ExampleUtils.CLOUD_FAILURES + (CloudRequestFailed,) as error:
+            logger.log("error",
+                ExampleUtils.get_cloud_failure_message(error, resource_key))
 
     def analyseEvidence(self, evidence, pipeline, output):
 
@@ -150,8 +161,9 @@ class GettingStartedConsole():
             # Add the evidence values to the flow data
             data.evidence.add_from_dict(evidence)
 
-            # Process the flow data.
-            data.process()
+            # Process the flow data. This raises CloudRequestFailed when the
+            # request to the cloud service fails, which run() handles.
+            ExampleUtils.process(data)
 
             message = []
             message.append("Results:\n")
