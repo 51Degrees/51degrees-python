@@ -44,6 +44,7 @@
 # not the Flow Data.
 
 from flask import Flask, request
+from markupsafe import escape
 
 from fiftyone_pipeline_core.logger import Logger
 from fiftyone_pipeline_core.web import webevidence
@@ -137,13 +138,14 @@ def index():
 
         ip_data = flowdata.ip
 
+        # Every value is escaped, so that the page shows it as it is.
         return f"""
     <h2>51Degrees IP Intelligence - Getting Started Web (Cloud)</h2>
-    <p>IP address: {client_ip}</p>
+    <p>IP address: {escape(client_ip)}</p>
     <ul>
-        <li>Registered Name: {get_value(ip_data, "registeredname")}</li>
-        <li>Registered Country: {get_value(ip_data, "registeredcountry")}</li>
-        <li>Country: {get_value(ip_data, "country")}</li>
+        <li>Registered Name: {escape(get_value(ip_data, "registeredname"))}</li>
+        <li>Registered Country: {escape(get_value(ip_data, "registeredcountry"))}</li>
+        <li>Country: {escape(get_value(ip_data, "country"))}</li>
     </ul>
     {get_paid_key_note_html(ip_data)}
     <p>Add ?client-ip=x.x.x.x to the url to lookup a different address.</p>

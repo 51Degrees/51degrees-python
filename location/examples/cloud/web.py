@@ -236,7 +236,7 @@ else:
 
         let getLocation = function() {
             fod.complete(function (data) {
-                document.getElementById("country").innerHTML = data.location.country
+                document.getElementById("country").textContent = data.location.country
             }, 'location');
         }
             
