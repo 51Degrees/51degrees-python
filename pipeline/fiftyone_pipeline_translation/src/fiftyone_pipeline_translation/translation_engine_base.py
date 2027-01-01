@@ -47,6 +47,9 @@ class TranslationEngineBase(FlowElement):
     translation, e.g. a string, a list of strings or a weighted list of
     strings; the type of the output property matches the input.
 
+    Several engines in one pipeline with the same data key share one element
+    data, which holds what each of them translated.
+
     The language to translate to is either fixed (set in the constructor) or
     resolved from the evidence, looking through the evidence keys defined in
     EVIDENCE_KEYS in precedence order.
@@ -183,8 +186,12 @@ class TranslationEngineBase(FlowElement):
 
     def process_internal(self, flowdata):
 
-        element_data = self._create_element_data(flowdata)
-        flowdata.set_element_data(element_data)
+        # An engine earlier in the pipeline with the same data key has added
+        # the element data already, and this one adds to it.
+        element_data = flowdata.data.get(self.datakey.lower())
+        if not isinstance(element_data, ElementDataDictionary):
+            element_data = self._create_element_data(flowdata)
+            flowdata.set_element_data(element_data)
 
         source_data = self._get_source_data(flowdata)
         if source_data is None:

@@ -12,6 +12,12 @@ The Pipeline is a generic web request intelligence and data processing solution 
 
 It includes a ShareUsage engine that sends usage data to 51Degrees in zipped batches.
 
+To keep some requests out of what is shared, such as those of your own monitor,
+name their evidence in `ignore_flow_data_evidence_filter`, as in
+`ShareUsage(ignore_flow_data_evidence_filter="header.user-agent:my-monitor")`. It
+takes entries of the form `key:value`, separated by commas or as a list, and a
+request that has any of them is not shared.
+
 ## Requirements 
 
 * Python 3.10+

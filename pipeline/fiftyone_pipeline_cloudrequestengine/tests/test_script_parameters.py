@@ -217,6 +217,8 @@ class ScriptParametersTests(unittest.TestCase):
                 "http_client": cloud})).add(AcceptsMark()) \
                 .add_logger(logger).build()
             self.addCleanup(pipeline.close)
+            # The build logs that the engine could not get its lists.
+            del logger.logged[:]
             first = script()
             logged = [message for level, message in logger.logged
                       if level == "warning"]

@@ -232,6 +232,39 @@ def is_accepted(key, pipeline):
     return False
 
 
+def _is_never_sent(key):
+
+    """!
+    Whether an evidence key is left out of every request, whichever element
+    accepts it, by the rules is_sent applies.
+    """
+
+    lower = str(key).lower()
+    return lower in (HTTP_REQUEST_KEY, Constants.REQUEST_METHOD_HEADER) or \
+        not is_passed_on(lower) or \
+        _is_named(lower, Constants.NEVER_SENT_EVIDENCE) or (
+            lower.startswith(Constants.EVIDENCE_COOKIE_PREFIX
+                             + Constants.EVIDENCE_SEPERATOR)
+            and not is_answer_key(lower))
+
+
+def _is_never_accepted(key):
+
+    """!
+    Whether the engine refuses an evidence key. See
+    https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-request-engine.md#accepted-evidence
+    """
+
+    lower = str(key).lower()
+    if lower in humanconfidence.REDEEM_EVIDENCE:
+        return False
+    name = humanconfidence.evidence_name(lower)
+    return _is_never_sent(lower) or \
+        name in Constants.RESERVED_EVIDENCE_SUFFIXES or \
+        name in map(humanconfidence.evidence_name,
+                    humanconfidence.REDEEM_EVIDENCE)
+
+
 def is_sent(key, pipeline, accepted=False):
 
     """!
@@ -263,16 +296,12 @@ def is_sent(key, pipeline, accepted=False):
 
     key = str(key)
     lower = key.lower()
-    if lower in (HTTP_REQUEST_KEY, Constants.REQUEST_METHOD_HEADER) or \
-            not is_passed_on(lower) or \
-            _is_named(lower, Constants.NEVER_SENT_EVIDENCE):
+    if _is_never_sent(lower):
         return False
     if _is_named(lower, Constants.SENT_IF_ACCEPTED_EVIDENCE) and \
             not (accepted or is_accepted(key, pipeline)):
         return False
     prefix, separator, _ = lower.partition(Constants.EVIDENCE_SEPERATOR)
-    if separator and prefix == Constants.EVIDENCE_COOKIE_PREFIX:
-        return is_answer_key(key)
     if separator and prefix == Constants.EVIDENCE_QUERY_PREFIX:
         return is_answer_key(key) or accepted or is_accepted(key, pipeline)
     return True
@@ -288,12 +317,21 @@ class CloudEvidenceKeyFilter(BasicListEvidenceKeyFilter):
     requests that differ only in an answer never share a cached response.
     The answers have no names to list, so list holds the listed keys alone,
     without the two Human Confidence keys.
+    list has the keys _is_never_accepted allows, and service_keys has every
+    key the service lists, in lower case.
     """
+
+    def __init__(self, keys_list):
+
+        super().__init__(keys_list)
+        self.service_keys = frozenset(self.list)
+        self.list = [key for key in self.list if not _is_never_accepted(key)]
 
     def filter_evidence_key(self, key):
 
-        return super().filter_evidence_key(key) or is_answer_key(key) or \
-            str(key).lower() in humanconfidence.REDEEM_EVIDENCE
+        return super().filter_evidence_key(key) or \
+            str(key).lower() in humanconfidence.REDEEM_EVIDENCE or (
+                is_answer_key(key) and not _is_never_accepted(key))
 
 
 class _RequestValues:
@@ -339,6 +377,11 @@ class CloudRequestEngine(Engine):
         Confidence. The engine makes its own when this is missing. Either
         way it's available as human_confidence_transactions, which offers
         issue and no way to read a transaction back.
+        8) data_endpoint, properties_endpoint and evidence_keys_endpoint,
+        the whole address of one endpoint of the cloud service, used as it
+        is given. One that is missing, None or empty is made from the base
+        URL. The keys are never added to a data_endpoint, as the body of
+        each request carries them.
 
         See the Credentials section of the cloud request engine
         specification for the combinations that are accepted:
@@ -414,6 +457,14 @@ class CloudRequestEngine(Engine):
         if not self.baseURL.endswith("/"):
             self.baseURL = self.baseURL + "/"
 
+        # The address of each endpoint that has a setting of its own, or
+        # empty for one made from baseURL.
+        self.data_endpoint = self.setting_text(settings, "data_endpoint")
+        self.properties_endpoint = self.setting_text(
+            settings, "properties_endpoint")
+        self.evidence_keys_endpoint = self.setting_text(
+            settings, "evidence_keys_endpoint")
+
         # How long each request waits, so a cloud service that takes the
         # connection and never answers cannot hold the constructor or a
         # request.
@@ -447,6 +498,9 @@ class CloudRequestEngine(Engine):
         # The _RequestValues of each FlowData, for as long as it is in use.
         self._request_values = weakref.WeakKeyDictionary()
         self._request_values_lock = threading.Lock()
+
+        # The warnings given before the engine is in a pipeline. See _warn.
+        self._not_logged = []
 
         # The evidence key filter, with the key list it was made from. See
         # get_evidence_key_filter.
@@ -704,9 +758,42 @@ class CloudRequestEngine(Engine):
                 raise error
 
         if errors:
-            warnings.warn(Constants.MESSAGE_DISCOVERY_RETRY.format(
+            self._warn(Constants.MESSAGE_DISCOVERY_RETRY.format(
                 " and ".join(missing),
                 " ".join(self._describe(error) for error in errors)))
+
+    def _warn(self, message):
+        """!
+        Log a warning to the pipelines the engine is in, and then give it as
+        a Python warning. Python may show that once, or raise it, so it is
+        logged first. One given before the engine is in a pipeline is logged
+        to the first it is added to.
+
+        @type message: string
+        @param message: the warning
+        """
+
+        text = self._without_credentials(message)
+        if self.pipelines:
+            self._log("warning", text)
+        else:
+            self._not_logged.append(text)
+        # The warning is the caller's, as Python counts repeats by its line.
+        warnings.warn(text, stacklevel=2)
+
+    def on_registration(self, pipeline):
+        """!
+        Log the warnings given before the engine was in a pipeline, such as
+        the one for a discovery request that failed when it was built.
+
+        @type pipeline: Pipeline
+        @param pipeline: the pipeline the engine is added to
+        """
+
+        super(CloudRequestEngine, self).on_registration(pipeline)
+        not_logged, self._not_logged = self._not_logged, []
+        for text in not_logged:
+            pipeline.log("warning", text)
 
     @staticmethod
     def _is_refusal(error):
@@ -747,7 +834,9 @@ class CloudRequestEngine(Engine):
         @return: Returns list of keys
         """
     
-        evidenceKeyRequest = self.make_cloud_request('GET', self.baseURL + "evidencekeys")
+        evidenceKeyRequest = self.make_cloud_request(
+            'GET',
+            self.evidence_keys_endpoint or self.baseURL + "evidencekeys")
 
         evidenceKeys = json.loads(evidenceKeyRequest)
 
@@ -803,7 +892,7 @@ class CloudRequestEngine(Engine):
             and self._sends(key, flowdata.pipeline)}
         listed = {
             humanconfidence.evidence_name(key)
-            for key in getattr(self.get_evidence_key_filter(), "list", ())}
+            for key in self._service_keys()}
         for key, value in self.sendable_evidence(flowdata.evidence).items():
             name = humanconfidence.evidence_name(key)
             if name not in left_out and (
@@ -811,6 +900,17 @@ class CloudRequestEngine(Engine):
                     or name.startswith(Constants.ANSWER_NAME_START)):
                 kept[key] = value
         return kept
+
+    def _service_keys(self):
+
+        """!
+        Every evidence key the cloud service lists, in lower case, those the
+        engine does not accept included.
+        """
+
+        accepts = self.get_evidence_key_filter()
+        return getattr(
+            accepts, "service_keys", None) or getattr(accepts, "list", ())
 
     def _names_left_out(self, evidence):
 
@@ -858,6 +958,9 @@ class CloudRequestEngine(Engine):
         if str(key).lower() in Constants.CONNECTION_EVIDENCE and \
                 not accepted:
             return False
+        if not accepted and humanconfidence.evidence_name(key) in \
+                Constants.RESERVED_EVIDENCE_SUFFIXES:
+            accepted = str(key).lower() in self._service_keys()
         return is_sent(key, pipeline, accepted)
 
     def get_engine_properties(self):
@@ -874,13 +977,14 @@ class CloudRequestEngine(Engine):
         # The cloud service reads both keys from either place, and answers
         # a licence key alone with every property the licence entitles.
 
-        propertiesURL = self.baseURL + "accessibleProperties"
+        propertiesURL = self.properties_endpoint or \
+            self.baseURL + "accessibleProperties"
 
         if self.license_key == "":
             properties = self.make_cloud_request(
                 'GET',
-                propertiesURL + "?" + Constants.RESOURCE_PARAMETER + "="
-                + self.resource_key)
+                propertiesURL + ("&" if "?" in propertiesURL else "?")
+                + Constants.RESOURCE_PARAMETER + "=" + self.resource_key)
         else:
             properties = self.make_cloud_request(
                 'POST', propertiesURL, self.get_credentials())
@@ -1280,7 +1384,7 @@ class CloudRequestEngine(Engine):
             return
         hidden = self._values_to_hide()
         for entry in entries:
-            warnings.warn(self.masked(entry, hidden))
+            self._warn(self.masked(entry, hidden))
 
     def make_cloud_request(self, type, url, content = None):
 
@@ -1341,14 +1445,23 @@ class CloudRequestEngine(Engine):
         request carries in its route, and the licence key read as hidden.
         """
 
-        endpoint = str(url).split("?", 1)[0]
+        return self.masked(
+            self._without_credentials(str(url).split("?", 1)[0]))
+
+    def _without_credentials(self, text):
+
+        """!
+        A text with the resource key and the licence key of this engine,
+        read as hidden.
+        """
+
         for key in sorted({self.resource_key, self.license_key}, key=len,
                           reverse=True):
             if key:
-                endpoint = endpoint.replace(
+                text = text.replace(
                     urllib.parse.quote(key, safe=""), Constants.HIDDEN_VALUE)
-                endpoint = endpoint.replace(key, Constants.HIDDEN_VALUE)
-        return self.masked(endpoint)
+                text = text.replace(key, Constants.HIDDEN_VALUE)
+        return text
 
     def process_internal(self, flowdata):
 
@@ -1379,8 +1492,10 @@ class CloudRequestEngine(Engine):
         # A resource key names the route. A licence key
         # alone has no resource key to put there, so it uses the data
         # endpoint that takes none and travels in the body with the list
-        # of properties wanted.
-        if self.resource_key != "":
+        # of properties wanted. So does a data_endpoint of its own.
+        if self.data_endpoint:
+            url = self.data_endpoint
+        elif self.resource_key != "":
             url = self.baseURL + self.resource_key + ".json?"
         else:
             url = self.baseURL + Constants.LICENSE_DATA_PATH
@@ -1648,7 +1763,7 @@ class CloudRequestEngine(Engine):
             message = (Constants.MESSAGE_PROPERTIES_NOT_COVERED
                        if self.license_key != ""
                        else Constants.MESSAGE_PROPERTIES_NOT_KNOWN)
-            warnings.warn(message.format(", ".join(not_covered)))
+            self._warn(message.format(", ".join(not_covered)))
 
     def get_content(self, flowData, left_out=()):
 
@@ -1770,7 +1885,7 @@ class CloudRequestEngine(Engine):
             # it expecting an effect can see why there was none. The value
             # is not logged, as it may be a credential.
             if suffix.lower() in Constants.RESERVED_EVIDENCE_SUFFIXES:
-                warnings.warn(
+                self._warn(
                     Constants.WARNING_RESERVED_EVIDENCE.format(evidenceKey))
                 continue
 
@@ -1815,7 +1930,7 @@ class CloudRequestEngine(Engine):
                             hidden = self._values_to_hide(
                                 humanconfidence._values_to_hide_in(
                                     all_evidence))
-                        warnings.warn(self.masked(
+                        self._warn(self.masked(
                             warningMessage + conflictStr, hidden))
                     
                 # Overwrite the existing queryParameter value.
