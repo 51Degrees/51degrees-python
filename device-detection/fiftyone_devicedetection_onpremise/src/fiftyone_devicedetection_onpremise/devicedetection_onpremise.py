@@ -84,6 +84,8 @@ class DeviceDetectionOnPremise(Engine):
         data_update_use_url_formatter=True,
         data_update_verify_md5=True,
         data_update_product_type=None,
+        temp_directory=None,
+        verify_if_modified_since=True,
         **kwargs
     ):
         """!
@@ -148,8 +150,8 @@ class DeviceDetectionOnPremise(Engine):
         @param update_time_maximum_randomisation :
         Maximum randomisation offset in seconds to polling time interval
         @type data_update_verify_md5 : bool
-        @type create_temp_copy: bool
-        @param create_temp_copy: whether to copy datafile to temporary location when updating
+        @type create_temp_data_copy: bool
+        @param create_temp_data_copy: whether the engine works from a temporary copy of the data file, rather than the data file itself. It always does when auto_update is on
         @type data_update_url: string
         @param data_update_url: base url for the datafile update service
         @type use_performance_graph: bool
@@ -160,6 +162,10 @@ class DeviceDetectionOnPremise(Engine):
         @type data_update_use_url_formatter: bool
         @param data_update_product_type: The product to ask the 51Degrees Distributor for, such as V4TAC. When one is given, every request for a data file names it. When none is given, no request names a product unless the Distributor asks which of several is wanted, and the product of the data file in use is then named.
         @type data_update_product_type: string
+        @type temp_directory: string
+        @param temp_directory: folder for the temporary copy of the data file and for a download until it replaces the data file. Left unset, the copy is made in the process's working directory, and the download is in the operating system's default folder
+        @type verify_if_modified_since: bool
+        @param verify_if_modified_since: whether a request for an update sends the date of the data in use in an If-Modified-Since header, so that data which is no newer isn't downloaded
 
         """
 
@@ -175,6 +181,10 @@ class DeviceDetectionOnPremise(Engine):
         # The evidence key filter, with the key list it was made from. See
         # get_evidence_key_filter.
         self._evidence_key_filter = None
+
+        # The names given that are not options, which are logged once the
+        # engine has a pipeline to log them with.
+        self._unknown_options = sorted(set(kwargs) - PIPELINE_OPTIONS)
 
         if not data_file_path and not data:
             raise Exception("data_file_path or data is required")
@@ -281,6 +291,15 @@ class DeviceDetectionOnPremise(Engine):
 
         config.setReuseTempFile(reuse_temp_file)
 
+        # Left unset, the native code makes its copy in the working directory.
+
+        if temp_directory:
+            if not os.path.isdir(temp_directory):
+                raise Exception("There is no folder at " + str(temp_directory))
+            temp_directories = VectorStringSwig()
+            temp_directories.append(str(temp_directory))
+            config.setTempDirectories(temp_directories)
+
         # Left unset, the native default applies, which is on.
         if update_matched_useragent is not None:
             config.setUpdateMatchedUserAgent(update_matched_useragent)
@@ -328,7 +347,10 @@ class DeviceDetectionOnPremise(Engine):
             # Remove keys with None values
             update_url_params = {k: v for k, v in update_url_params.items() if v is not None}
 
-        data_file = DeviceDetectionDataFile(flow_element=self, identifier="HashV41", verify_md5=data_update_verify_md5, auto_update = auto_update, update_on_start = update_on_start, decompress= True, path = data_file_path, data = data, download=download, file_system_watcher=file_system_watcher, polling_interval=polling_interval, update_time_maximum_randomisation=update_time_maximum_randomisation, update_url_params = update_url_params, data_update_use_url_formatter = data_update_use_url_formatter)
+        data_file = DeviceDetectionDataFile(flow_element=self, identifier="HashV41", verify_md5=data_update_verify_md5, auto_update = auto_update, update_on_start = update_on_start, decompress= True, verify_if_modified_since = verify_if_modified_since, path = data_file_path, data = data, download=download, file_system_watcher=file_system_watcher, polling_interval=polling_interval, update_time_maximum_randomisation=update_time_maximum_randomisation, update_url_params = update_url_params, data_update_use_url_formatter = data_update_use_url_formatter)
+
+        if temp_directory:
+            data_file.temp_directory = temp_directory
 
         self.register_data_file(data_file)
 
@@ -503,6 +525,9 @@ class DeviceDetectionOnPremise(Engine):
         after the datafile is registered.
 
         """
+
+        for name in self._unknown_options:
+            pipeline.log("warning", UNKNOWN_OPTION.format(name))
 
         super(DeviceDetectionOnPremise, self).on_registration(pipeline)
         # The native engine is built once, so an engine in several
