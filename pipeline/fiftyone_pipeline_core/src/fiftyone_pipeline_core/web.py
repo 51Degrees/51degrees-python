@@ -43,6 +43,7 @@ from flask import has_request_context, make_response, request, session
 from .evidence import HTTP_REQUEST_KEY, REQUEST_LINE_KEYS
 from .flowelement import FlowElement
 from .messages import Messages
+from .setheaderelement import header_entries
 
 # How long the browser alone may keep a client-side response to a request
 # whose processing recorded no errors, unless the caller gives another time.
@@ -238,10 +239,21 @@ def webevidence(request):
 
     return webevidence
 
+def _header_value(headers, name):
+
+    # The value a response has for a header, or an empty text. Flask's
+    # headers can hold several lines of one header, which are one list.
+    get_list = getattr(headers, "getlist", None)
+    if get_list is None:
+        return headers.get(name) or ""
+    return ", ".join(line for line in get_list(name) if line)
+
 def set_response_header(flowData, response):
     
     """!
-    Set UACH response header in web response (sets Accept-CH header in response)
+    Set UACH response header in web response (sets Accept-CH header in response).
+    A header the response already has keeps its value, and the entries it does
+    not have yet are added to the end.
     
     @type response: Response 
     @param response: A Response object
@@ -254,8 +266,17 @@ def set_response_header(flowData, response):
     # Get response headers dictionary containing key values to be set in response  
     response_header_dict = flowData["set-headers"]["responseheaderdictionary"]
     for response_key, response_value in response_header_dict.items():
+        entries = header_entries(response_value)
         response_value = response_value.replace(",", ", ")
         if response_value != "":
+            present = _header_value(response.headers, response_key)
+            if present:
+                has = {entry.strip() for entry in header_entries(present)}
+                added = [entry.strip() for entry in entries
+                         if entry.strip() and entry.strip() not in has]
+                if not added:
+                    continue
+                response_value = ", ".join([present, *added])
             response.headers[response_key] = response_value
 
     return response

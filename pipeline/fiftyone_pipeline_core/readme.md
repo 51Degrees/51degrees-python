@@ -25,7 +25,8 @@ Engines created by 51Degrees:
 
 The `fiftyone_pipeline_core.web` module helps use a Pipeline in a Flask web
 application. `webevidence` takes the evidence from a request,
-`set_response_header` sets the response headers the results ask for, and
+`set_response_header` sets the response headers the results ask for, adding
+to the value of a header the response already has, and
 `javascript_response` and `json_response` answer the requests of the
 client-side JavaScript. The script's callbacks carry a value from the
 script's address, such as `?tenant=acme`, only where a FlowElement in the

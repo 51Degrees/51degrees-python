@@ -25,6 +25,7 @@ import io
 import requests_mock
 import requests
 import unittest
+from flask import Response
 from parameterized import parameterized
 
 from fiftyone_pipeline_core.messages import Messages
@@ -404,3 +405,61 @@ class SetHeaderValueTests(unittest.TestCase):
         self.assertEqual({"Accept-CH": ""}, headers)
         self.assertEqual(
             [("debug", Messages.ELEMENT_NOT_FOUND.format("device"))], log)
+
+
+# The web integration page of the specification has a value appended to a
+# header the response already has.
+class SetResponseHeaderTests(unittest.TestCase):
+
+    def respond(self, value, present=(), name="Accept-CH", times=1):
+        flowdata = Pipeline([]).create_flowdata()
+        flowdata.data = {
+            "set-headers": {"responseheaderdictionary": {name: value}}}
+        response = Response("")
+        for line in present:
+            response.headers.add(*line)
+        for _ in range(times):
+            self.assertIs(response, set_response_header(flowdata, response))
+        return response.headers.getlist(name)
+
+    def test_a_header_the_response_lacks_is_set(self):
+        self.assertEqual(
+            ["Sec-CH-UA, Sec-CH-UA-Mobile"],
+            self.respond("Sec-CH-UA,Sec-CH-UA-Mobile"))
+
+    def test_a_value_is_appended_to_the_header(self):
+        self.assertEqual(
+            ["Sec-CH-Own, Sec-CH-UA, Sec-CH-UA-Mobile"],
+            self.respond("Sec-CH-UA,Sec-CH-UA-Mobile",
+                         [("accept-ch", "Sec-CH-Own")]))
+
+    def test_every_line_of_the_header_is_kept(self):
+        self.assertEqual(
+            ["A, B, C"],
+            self.respond("B,C", [("Accept-CH", "A"), ("Accept-CH", "B")]))
+
+    def test_an_empty_header_is_set(self):
+        self.assertEqual(["A"], self.respond("A", [("Accept-CH", "")]))
+
+    def test_a_second_call_adds_nothing(self):
+        for present in ([], [("Accept-CH", "Sec-CH-Own")]):
+            with self.subTest(present=present):
+                self.assertEqual(
+                    self.respond("Sec-CH-UA,Sec-CH-UA-Mobile", present),
+                    self.respond(
+                        "Sec-CH-UA,Sec-CH-UA-Mobile", present, times=2))
+
+    def test_a_second_call_adds_nothing_beside_quoted_text(self):
+        own = 'geolocation=(self "https://a.example/?b=1,2")'
+        for times in (1, 2):
+            with self.subTest(times=times):
+                self.assertEqual(
+                    [own + ", ch-ua=*, ch-dpr=*"],
+                    self.respond(
+                        "ch-ua=*,ch-dpr=*", [("Permissions-Policy", own)],
+                        "Permissions-Policy", times))
+
+    def test_an_empty_value_leaves_the_header_alone(self):
+        self.assertEqual(
+            ["Sec-CH-Own"],
+            self.respond("", [("Accept-CH", "Sec-CH-Own")]))
