@@ -68,7 +68,7 @@
 # ## Configuration
 # - the pipeline must be configured to use a temp file
 # ``` {py}
-#      create_temp_copy = True,
+#      create_temp_data_copy = True,
 # ```
 # - a DataFileUpdateService must be supplied
 # ``` {py}
@@ -90,16 +90,16 @@
 # file was published later. This is useful, for example, if you wish to download and update the
 # device detection file "manually" -
 # i.e. you would download it then drop it into place with the same path as the currently loaded
-# file. That location is checked periodically (by default every 30 mins) and this frequency can be
-# configured.
+# file. That location is checked every 10 seconds. polling_interval has no effect on it, as it only
+# sets how often the distributor is asked for an update.
 #
 # ## Pre-Requisites
-# - a license key
+# - no license key is needed, as nothing is downloaded
 # - the file location of the existing file
 # ## Configuration
 # - the pipeline must be configured to use a temp file
 # ``` {py}
-#      create_temp_copy = True,
+#      create_temp_data_copy = True,
 # ```
 # - a DataFileUpdateService must be supplied
 # ``` {py}
@@ -109,9 +109,9 @@
 #  ...
 #      data_file_update_service = update_service,
 # ```
-# - configure the frequency with which the location is checked, in seconds (10 mins as shown)
+# - the file system watcher must be on
 # ``` {py}
-#      polling_interval = (10*60),
+#      file_system_watcher = True,
 # ```
 #
 # ## Daily auto-update
@@ -127,7 +127,7 @@
 # ## Configuration
 # - the pipeline must be configured to use a temp file
 # ``` {py}
-#      create_temp_copy = True,
+#      create_temp_data_copy = True,
 # ```
 # - a DataFileUpdateService must be supplied
 # ``` {py}
@@ -137,10 +137,10 @@
 #  ...
 #      data_file_update_service = update_service,
 # ```
-# - Set the frequency in seconds that the pipeline should check for updates to data files.
+# - Set the frequency in minutes that the pipeline should check for updates to data files.
 # A recommended polling interval in a production environment is around 30 minutes.
 # ``` {py}
-#      polling_interval = (10*60),
+#      polling_interval = 30,
 # ```
 # - Set the max amount of time in seconds that should be added to the polling interval. This is
 # useful in datacenter applications where multiple instances may be polling for  updates at the
@@ -403,9 +403,9 @@ class DataFileUpdateConsole():
 			# A file that is present is overwritten by a download published
 			# later. Because the file may be
 			# overwritten the pipeline must be configured to copy the supplied
-			# file to a temporary file (create_temp_copy parameter == True).
+			# file to a temporary file (create_temp_data_copy parameter == True).
 			data_file_path = data_file,
-			create_temp_copy = True,
+			create_temp_data_copy = True,
 			# pass in the update listener which has been configured
 			# to notify when update complete
 			data_file_update_service = update_service,

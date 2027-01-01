@@ -23,10 +23,16 @@
 ## @example onpremise/metadata_console.py
 # @brief Metadata Console Example - On-premise
 #
-# This example shows how to list the properties available from the
-# on-premise IP intelligence engine, along with their types and
-# descriptions. By default it uses the free Lite data file, which it
-# downloads when it is missing.
+# This example shows the metadata the on-premise IP intelligence engine
+# gives:
+# 1. The tier of the data file in use and the date it was published
+# 2. The properties available, each with its type, category, component and
+#    description
+# 3. The evidence keys the engine accepts, which are the keys that can change
+#    the result when they are added to the evidence in the flow data
+#
+# By default it uses the free Lite data file, which it downloads when it is
+# missing.
 #
 # Required PyPi Dependencies:
 # - fiftyone_ipintelligence
@@ -34,6 +40,7 @@
 import sys
 from fiftyone_ipintelligence.ipintelligence_pipelinebuilder import IpIntelligencePipelineBuilder
 from fiftyone_ipintelligence_examples.example_utils import ExampleUtils
+from fiftyone_pipeline_core.basiclist_evidence_keyfilter import BasicListEvidenceKeyFilter
 from fiftyone_pipeline_core.logger import Logger
 from fiftyone_ipintelligence_shared.example_constants import LITE_DATAFILE_NAME
 
@@ -71,16 +78,48 @@ class MetadataConsole():
         with pipeline:
             engine = pipeline.flow_elements_list["ip"]
 
-            output("IP Intelligence properties:")
-            for property_metadata in engine.properties.values():
-                output(f"  {property_metadata['name']} ({property_metadata['type']}) - "
-                       f"category: {property_metadata['category']}")
-                if property_metadata.get("description"):
-                    output(f"      {property_metadata['description']}")
+            self.output_data_file(pipeline, output)
+            self.output_properties(engine, output)
+            self.output_evidence_key_details(engine, output)
 
             if ExampleUtils.is_free_data_file(engine):
                 output("")
                 output(ExampleUtils.get_enterprise_offer(CONTACT_US))
+
+    def output_data_file(self, pipeline, output):
+        # Both are read from the data the engine has loaded, so they follow
+        # an update of the data file.
+        output("Data file:")
+        output(f"  Tier: {ExampleUtils.get_data_file_tier(pipeline)}")
+        output("  Published: "
+               f"{ExampleUtils.get_data_file_date(pipeline):%Y-%m-%d}")
+        output("")
+
+    def output_properties(self, engine, output):
+        output("IP Intelligence properties:")
+        for property_metadata in engine.properties.values():
+            # Each property belongs to one component of the data file, which
+            # groups properties that describe the same thing.
+            output(f"  {property_metadata['name']} ({property_metadata['type']}) - "
+                   f"category: {property_metadata['category']}, "
+                   f"component: {property_metadata['component']}")
+            if property_metadata.get("description"):
+                output(f"      {property_metadata['description']}")
+        output("")
+
+    def output_evidence_key_details(self, engine, output):
+        evidence_key_filter = engine.get_evidence_key_filter()
+        if isinstance(evidence_key_filter, BasicListEvidenceKeyFilter):
+            # If the evidence key filter extends BasicListEvidenceKeyFilter
+            # then we can display a list of accepted keys.
+            output("Accepted evidence keys:")
+            for key in evidence_key_filter.list:
+                output(f"  {key}")
+        else:
+            output(f"The evidence key filter has type "
+                   f"{type(evidence_key_filter).__name__}. As this does not "
+                   f"extend BasicListEvidenceKeyFilter, a list of accepted "
+                   f"values cannot be displayed.")
 
 
 def main(argv):

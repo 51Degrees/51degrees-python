@@ -26,8 +26,9 @@
 # about the various records in the data model.
 # This example shows how to access this data and display the values available.
 # 
-# A list of the properties will be displayed, along with some additional information about each
-# property.
+# The tier and the publish date of the data file are displayed, then the components, such as the
+# hardware and the browser, and then a list of the properties, along with some additional
+# information about each property, including the component it belongs to.
 # 
 # Finally, the evidence keys that are accepted by device detection are listed. These are the 
 # keys that, when added to the evidence collection in flow data, could have some impact on the
@@ -96,6 +97,8 @@ class MetaDataConsole():
         # The pipeline is closed at the end of the with block, which
         # releases the native data it holds.
         with pipeline:
+            self.outputDataFile(pipeline.get_element("device"), output)
+            self.outputComponents(pipeline.get_element("device"), output)
             self.outputProperties(pipeline.get_element("device"), output)
             self.outputEvidenceKeyDetails(pipeline.get_element("device"), output)
 
@@ -104,6 +107,15 @@ class MetaDataConsole():
                 output("")
                 output(ExampleUtils.get_enterprise_offer(CONTACT_US))
 
+
+    def outputDataFile(self, engine, output):
+        output(f"Data file tier: {ExampleUtils.get_data_file_tier(engine)}")
+        output(f"Data file published: {ExampleUtils.get_data_file_date(engine):%Y-%m-%d}")
+
+    def outputComponents(self, engine, output):
+        output("Components:")
+        for component in engine.get_components():
+            output(f"\t{component}")
 
     def outputEvidenceKeyDetails(self, engine, output):
         if (issubclass(type(engine.get_evidence_key_filter()), BasicListEvidenceKeyFilter)):
@@ -131,7 +143,8 @@ class MetaDataConsole():
             # If we're outputting to console then we also add some formatting to make it 
             # more readable.
             output(f"{bgRed}{fgWhite}Property - {propertyName}{colReset}" +
-                f"[Category: {property['category']}] ({property['type']})")
+                f"[Category: {property['category']}] ({property['type']})" +
+                f" [Component: {property['component']}]")
 
 def main(argv):
     # In this example, by default, the 51degrees "Lite" file needs to be

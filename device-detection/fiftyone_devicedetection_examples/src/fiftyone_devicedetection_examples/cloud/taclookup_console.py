@@ -85,53 +85,64 @@ class TacLookupConsole():
         # For more information about builders in general see the documentation at
         # https://51degrees.com/documentation/_pipeline_api__concepts__configuration__builders__index.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-taclookup_console.py&utm_term=run
 
+        # Usage sharing is off for this example, as nothing adds a usage
+        # sharing element to this pipeline. In production turn it on, because
+        # the requests shared improve the data every user gets, by adding a
+        # ShareUsage element at the end of the configuration file, as the
+        # comment there shows.
+
         # Create the pipeline using the service provider and the configured options.
         pipeline = PipelineBuilder().add_logger(logger).build_from_configuration(config)
 
-        # The hardware engine's properties come from the cloud service's
-        # accessible properties for the resource key. Reading those from the
-        # cloud request engine asks the cloud service again when the request
-        # made while the pipeline was built failed, and raises if it fails
-        # again, so a failed request is never taken for a key without the
-        # hardware lookup. After that, Profiles is among the hardware
-        # engine's properties only when the key carries the lookup.
-        pipeline.get_element("cloud").flow_element_properties
-        hardware = pipeline.get_element("hardware")
-        if not any(name.lower() == "profiles"
-                   for name in hardware.get_properties()):
-            output(NO_HARDWARE_LOOKUP)
-            ExampleUtils.print_find_out_more(FIND_OUT_MORE, output)
-            return
+        # One pipeline serves every request, so an application makes it once
+        # and keeps it for as long as it runs. This one is closed at the end
+        # of the with block.
+        with pipeline:
+            # The hardware engine's properties come from the cloud service's
+            # accessible properties for the resource key. Reading those from the
+            # cloud request engine asks the cloud service again when the request
+            # made while the pipeline was built failed, and raises if it fails
+            # again, so a failed request is never taken for a key without the
+            # hardware lookup. After that, Profiles is among the hardware
+            # engine's properties only when the key carries the lookup.
+            pipeline.get_element("cloud").flow_element_properties
+            hardware = pipeline.get_element("hardware")
+            if not any(name.lower() == "profiles"
+                       for name in hardware.get_properties()):
+                output(NO_HARDWARE_LOOKUP)
+                ExampleUtils.print_find_out_more(FIND_OUT_MORE, output)
+                return
 
-        # Pass a TAC into the pipeline and list the matching devices.
-        self.analyseTac(self._tac1, pipeline, output)
-        # Repeat for an alternative TAC.
-        self.analyseTac(self._tac2, pipeline, output)
+            # Pass a TAC into the pipeline and list the matching devices.
+            self.analyseTac(self._tac1, pipeline, output)
+            # Repeat for an alternative TAC.
+            self.analyseTac(self._tac2, pipeline, output)
 
         ExampleUtils.print_find_out_more(FIND_OUT_MORE, output)
 
     def analyseTac(self, tac, pipeline, output):
-        # Create the FlowData instance.
-        data = pipeline.create_flowdata()
-        # Add the TAC as evidence.
-        data.evidence.add(Constants.EVIDENCE_QUERY_TAC_KEY, tac)
-        # Process the supplied evidence.
-        data.process()
-        output(f"Which devices are associated with the TAC '{tac}'?")
-        # The 'hardware.profiles' list holds one entry for each device.
-        # This is the same interface used for standard device detection, so we have
-        # access to all the same properties.
-        profiles = data.hardware.profiles
+        # Create the FlowData instance. It is for one request, and is closed
+        # at the end of the with block, once the values needed have been read.
+        with pipeline.create_flowdata() as data:
+            # Add the TAC as evidence.
+            data.evidence.add(Constants.EVIDENCE_QUERY_TAC_KEY, tac)
+            # Process the supplied evidence.
+            data.process()
+            output(f"Which devices are associated with the TAC '{tac}'?")
+            # The 'hardware.profiles' list holds one entry for each device.
+            # This is the same interface used for standard device detection, so we have
+            # access to all the same properties.
+            profiles = data.hardware.profiles
 
-        if len(profiles) == 0:
-            output("\tNo devices are associated with this TAC.")
-            return
+            if len(profiles) == 0:
+                output("\tNo devices are associated with this TAC.")
+                return
 
-        for device in profiles:
-            vendor = ExampleUtils.get_human_readable(device, "hardwarevendor")
-            name = ExampleUtils.get_human_readable(device, "hardwarename")
-            model = ExampleUtils.get_human_readable(device, "hardwaremodel")
-            output(f"\t{vendor} {name} ({model})")
+            for device in profiles:
+                vendor = ExampleUtils.get_human_readable(device, "hardwarevendor")
+                name = ExampleUtils.get_human_readable(device, "hardwarename")
+                model = ExampleUtils.get_human_readable(device, "hardwaremodel")
+                output(f"\t{vendor} {name} ({model})")
 
     # Example values to use when looking up device details from TACs.
     _tac1 = "35925406"
