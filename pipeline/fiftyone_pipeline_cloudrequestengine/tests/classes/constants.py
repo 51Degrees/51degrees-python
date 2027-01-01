@@ -41,8 +41,8 @@ class Constants():
     def noDataKeyMessageComplete(endpoint):
         """The error for the no data key from the service at endpoint."""
         return "Error returned from 51Degrees cloud service: 'No data in " + \
-            "response from cloud service at " + endpoint + \
-            "accessibleProperties?resource=nodatakey'"
+            "response from cloud service at '" + endpoint + \
+            "accessibleProperties''"
 
     noErrorNoSuccessKey = "noErrorNoSuccessKey"
     noErrorNoSuccessResponse = {'device': {'value': 'abc'}}
@@ -52,8 +52,9 @@ class Constants():
         """The error for the no error no success key from the service at
         endpoint."""
         return "Error returned from 51Degrees cloud service: 'Cloud " + \
-            "service at '" + endpoint + "' returned status code '400' " + \
-            "with content {'device': {'value': 'abc'}}'"
+            "service at '" + endpoint + "accessibleProperties' returned " + \
+            "status code '400' with content " + \
+            '{"device": {"value": "abc"}}' + "'"
 
     accessibleSubPropertiesResponse = \
             { \
