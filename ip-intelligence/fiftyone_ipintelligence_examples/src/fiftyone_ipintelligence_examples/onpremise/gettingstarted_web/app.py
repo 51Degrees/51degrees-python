@@ -45,6 +45,7 @@
 # not the Flow Data.
 
 from flask import Flask, request
+from markupsafe import escape
 
 from fiftyone_pipeline_core.web import webevidence
 from fiftyone_ipintelligence.ipintelligence_pipelinebuilder import IpIntelligencePipelineBuilder
@@ -152,13 +153,14 @@ def index():
         ip_data = flowdata.ip
         translated = flowdata.get("countrynamestranslated")
 
+        # Every value is escaped, so that the page shows it as it is.
         return f"""
         <h2>51Degrees IP Intelligence - Getting Started Web (On-Premise)</h2>
-        <p>IP address: {client_ip}</p>
+        <p>IP address: {escape(client_ip)}</p>
         <ul>
-            <li>Registered Name: {get_value(ip_data, "registeredname")}</li>
-            <li>Registered Owner: {get_value(ip_data, "registeredowner")}</li>
-            <li>Registered Country: {get_value(ip_data, "registeredcountry")}</li>
+            <li>Registered Name: {escape(get_value(ip_data, "registeredname"))}</li>
+            <li>Registered Owner: {escape(get_value(ip_data, "registeredowner"))}</li>
+            <li>Registered Country: {escape(get_value(ip_data, "registeredcountry"))}</li>
         </ul>
         <h3>Country</h3>
         <p>Most probable country first, then every other country alphabetically.</p>

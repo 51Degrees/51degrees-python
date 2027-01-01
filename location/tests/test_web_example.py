@@ -139,6 +139,8 @@ class LocationWebExampleTests(unittest.TestCase):
         self.assertIn("<h1>Client side evidence</h1>", page)
         # The script posts to the example's JSON route.
         self.assertIn("/json", page)
+        # The button's script shows the country as text.
+        self.assertIn('getElementById("country").textContent', page)
 
     def test_json_route_gives_the_country_at_the_position(self):
         response, text, location = post_position(self.client)
