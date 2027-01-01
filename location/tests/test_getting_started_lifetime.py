@@ -22,7 +22,8 @@
 
 """
 The getting started example makes one pipeline and one FlowData and closes
-both. It runs against a stand-in for the cloud service, so these tests need no key and no network.
+both, and says that usage sharing should be on in production. It runs against
+a stand-in for the cloud service, so these tests need no key and no network.
 """
 
 import unittest
@@ -88,6 +89,12 @@ class GettingStartedLifetimeTests(unittest.TestCase):
         with tracked() as (made, closed):
             cloud.run_getting_started(cloud.COMPLETE)
             assert_all_closed(self, made, closed, 1)
+
+    def test_the_example_says_to_share_usage_in_production(self):
+        source = (cloud.EXAMPLES / "gettingstarted.py").read_text(
+            encoding="utf-8")
+        self.assertIn("In production turn it on", source)
+        self.assertIn("ShareUsage element", source)
 
 
 if __name__ == "__main__":

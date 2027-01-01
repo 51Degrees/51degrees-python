@@ -62,6 +62,12 @@ FIND_OUT_MORE = [
 class ConfiguratorConsole():
     def run(self, resource_key, logger, output):
 
+        # Usage sharing is off for this example, as nothing adds a usage
+        # sharing element to this pipeline. In production turn it on, because
+        # the requests shared improve the data every user gets, by adding a
+        # ShareUsage element (from the fiftyone_pipeline_engines_fiftyone
+        # package) after every other element.
+
         # Create a minimal pipeline to access the cloud engine
         # you only need one pipeline for multiple requests
         pipeline = DeviceDetectionCloudPipelineBuilder(

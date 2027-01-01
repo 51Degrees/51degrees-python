@@ -96,6 +96,12 @@ if resource_key == "!!YOUR_RESOURCE_KEY!!":
     To get a resource key set up for this example go to https://51degrees.com/configure/GCrtGh1L?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=examples-cloud-gettingstarted.py&utm_term=resource-key-required
     """)
 else:
+
+    # Usage sharing is off for this example, as nothing adds a usage
+    # sharing element to this pipeline. In production turn it on, because
+    # the requests shared improve the data every user gets, by adding a
+    # ShareUsage element (from the fiftyone_pipeline_engines_fiftyone
+    # package) after every other element.
     pipeline = LocationPipelineBuilder(resource_key=resource_key).build()
 
     # One pipeline serves every request, so an application makes it once

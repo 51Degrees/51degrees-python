@@ -292,6 +292,12 @@ def create_pipeline(logger, resource_key=None, license_key=None,
     pipelines see the documentation at
     https://51degrees.com/documentation/_pipeline_api__concepts__configuration__builders__index.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-mixed-gettingstarted_console.py&utm_term=create-pipeline
     """
+
+    # Usage sharing is off for this example, as nothing adds a usage
+    # sharing element to this pipeline. In production turn it on, because
+    # the requests shared improve the data every user gets, by adding a
+    # ShareUsage element (from the fiftyone_pipeline_engines_fiftyone
+    # package) after every other element.
     return build_pipeline(
         logger,
         GettingStartedConsole.values(),

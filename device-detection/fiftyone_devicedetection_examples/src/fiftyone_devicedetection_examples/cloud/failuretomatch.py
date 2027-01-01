@@ -59,6 +59,12 @@ if resource_key == "!!YOUR_RESOURCE_KEY!!":
           "https://51degrees.com/configure/bxXqZhLT?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-failuretomatch.py&utm_term=resource-key-required")
 else:
 
+    # Usage sharing is off for this example, as nothing adds a usage
+    # sharing element to this pipeline. In production turn it on, because
+    # the requests shared improve the data every user gets, by adding a
+    # ShareUsage element (from the fiftyone_pipeline_engines_fiftyone
+    # package) after every other element.
+
     pipeline = DeviceDetectionCloudPipelineBuilder({
         "resource_key": resource_key
     }).build()

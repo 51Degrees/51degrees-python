@@ -100,6 +100,12 @@ class CountriesConsole():
         # and the IP intelligence cloud engine. The translated country names
         # engine reads its own section of the same response from the cloud
         # service, so it is added after them.
+
+        # Usage sharing is off for this example, as nothing adds a usage
+        # sharing element to this pipeline. In production turn it on, because
+        # the requests shared improve the data every user gets, by adding a
+        # ShareUsage element (from the fiftyone_pipeline_engines_fiftyone
+        # package) after every other element.
         pipeline = IpIntelligencePipelineBuilder(**settings) \
             .add(CountriesTranslationCloud()) \
             .add_logger(logger) \

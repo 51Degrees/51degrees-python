@@ -22,16 +22,20 @@
 
 """
 The mixed console example makes one pipeline, makes a FlowData for each
-request, and closes every one of them. It runs against a stand-in for the cloud service, so these
+request, and closes every one of them, and says that usage sharing should be
+on in production. It runs against a stand-in for the cloud service, so these
 tests need no key and no network.
 """
 
 import unittest
 from contextlib import contextmanager
+from pathlib import Path
 from unittest import mock
 
 from fiftyone_pipeline_core.flowdata import FlowData
 from fiftyone_pipeline_core.pipeline import Pipeline
+
+from fiftyone_pipeline_examples.cloud.mixed import gettingstarted_console
 
 import test_cloud_mixed_paid_key_note as cloud
 
@@ -90,6 +94,12 @@ class MixedConsoleLifetimeTests(unittest.TestCase):
             cloud.run_example(cloud.EVERY)
             assert_all_closed(
                 self, made, closed, len(cloud.EXAMPLE.EVIDENCE))
+
+    def test_the_example_says_to_share_usage_in_production(self):
+        source = Path(gettingstarted_console.__file__).read_text(
+            encoding="utf-8")
+        self.assertIn("In production turn it on", source)
+        self.assertIn("ShareUsage element", source)
 
 
 if __name__ == "__main__":

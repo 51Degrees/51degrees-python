@@ -19,9 +19,14 @@
         "elementName": "HardwareProfileCloud",
         "elementPath": "fiftyone_devicedetection_cloud.hardwareprofile_cloud"
       }
-    ],
-    "PipelineBuilderParameters": {
-      "share_usage": false
-    }
+      // Usage sharing is off for this example. In production turn it on,
+      // because the requests shared improve the data every user gets, by
+      // adding this element after every other one. It is in the
+      // fiftyone_pipeline_engines_fiftyone package.
+      // , {
+      //     "elementName": "ShareUsage",
+      //     "elementPath": "fiftyone_pipeline_engines_fiftyone.share_usage"
+      // }
+    ]
   }
 }

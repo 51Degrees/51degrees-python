@@ -71,6 +71,12 @@ colReset = "\u001b[0m"
 
 class MetaDataConsole():
     def run(self, resource_key, logger, output):
+
+        # Usage sharing is off for this example, as nothing adds a usage
+        # sharing element to this pipeline. In production turn it on, because
+        # the requests shared improve the data every user gets, by adding a
+        # ShareUsage element (from the fiftyone_pipeline_engines_fiftyone
+        # package) after every other element.
         pipeline = DeviceDetectionCloudPipelineBuilder(
             resource_key = resource_key).add_logger(logger).build()
 

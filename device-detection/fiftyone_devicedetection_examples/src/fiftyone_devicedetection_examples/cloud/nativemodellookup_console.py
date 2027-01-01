@@ -95,6 +95,11 @@ class NativeModelLookupConsole():
         # Create the hardware profile engine to process the response from the
         # request engine.
         propertyKeyedEngine = HardwareProfileCloud()
+        # Usage sharing is off for this example, as nothing adds a usage
+        # sharing element to this pipeline. In production turn it on, because
+        # the requests shared improve the data every user gets, by adding a
+        # ShareUsage element (from the fiftyone_pipeline_engines_fiftyone
+        # package) after every other element.
 
         # Create the pipeline using the engines.
         pipeline = PipelineBuilder().add_logger(logger).add(cloudEngine).add(propertyKeyedEngine).build()

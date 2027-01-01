@@ -104,6 +104,12 @@ class GettingStartedConsole():
         }
         if cloud_endpoint:
             settings["cloud_endpoint"] = cloud_endpoint
+
+        # Usage sharing is off for this example, as nothing adds a usage
+        # sharing element to this pipeline. In production turn it on, because
+        # the requests shared improve the data every user gets, by adding a
+        # ShareUsage element (from the fiftyone_pipeline_engines_fiftyone
+        # package) after every other element.
         pipeline = IpIntelligencePipelineBuilder(**settings) \
             .add_logger(logger) \
             .build()
