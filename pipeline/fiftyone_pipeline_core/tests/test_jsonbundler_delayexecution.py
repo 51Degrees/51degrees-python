@@ -151,6 +151,23 @@ class JsonBuilderDelayExecutionTests(unittest.TestCase):
             section.get("valueevidenceproperties"),
             section)
 
+    def test_evidence_properties_are_matched_in_any_case(self):
+        """Property metadata can name the evidence properties in the letters
+        their own names have. The JSON has them in lower case."""
+
+        element = DiscoveringElement()
+        element.discover()
+        element.properties["value"] = dict(
+            KNOWN_PROPERTIES["value"], evidenceproperties=["JavaScript"])
+        pipeline = PipelineBuilder({}).add(element).build()
+        self.addCleanup(pipeline.close)
+
+        section = process(pipeline)
+        self.assertEqual(
+            ["discovering.javascript"],
+            section.get("valueevidenceproperties"),
+            section)
+
 
 if __name__ == "__main__":
     unittest.main()

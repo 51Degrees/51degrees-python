@@ -201,7 +201,11 @@ class JSONBundlerElement(FlowElement):
 
                     if("evidenceproperties" in propertymeta):
 
-                        delayed_evidence_properties_list = list(filter(lambda x: x in delay_execution_list, propertymeta["evidenceproperties"]))
+                        # The property keys are in lower case, and the
+                        # metadata can name them in any case.
+                        delayed_evidence_properties_list = list(filter(
+                            lambda x: x in delay_execution_list,
+                            [name.lower() for name in propertymeta["evidenceproperties"]]))
 
                         if len(delayed_evidence_properties_list):
                             
