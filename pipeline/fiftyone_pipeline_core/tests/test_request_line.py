@@ -28,6 +28,10 @@ import unittest
 
 from flask import Flask, request
 
+from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
+    BasicListEvidenceKeyFilter
+from fiftyone_pipeline_core.flowelement import FlowElement
+from fiftyone_pipeline_core.pipeline import Pipeline
 from fiftyone_pipeline_core.web import webevidence
 
 
@@ -157,3 +161,67 @@ class RequestLineTests(unittest.TestCase):
         self.assertEqual("a.example", evidence["header.host"])
         self.assertEqual(
             "a.example", evidence["server.http-request"]["header.host"])
+
+
+METHOD, PATH, QUERY = (
+    "server.request-method", "server.request-path", "server.request-query")
+
+
+class AcceptingElement(FlowElement):
+    """Accepts the keys given and keeps what the evidence holds for each of
+    the request line's keys while it processes."""
+
+    def __init__(self, *keys):
+        super(AcceptingElement, self).__init__()
+        self.datakey = "accepting"
+        self.keys = keys
+        self.found = None
+
+    def get_evidence_key_filter(self):
+        return BasicListEvidenceKeyFilter(list(self.keys))
+
+    def process_internal(self, flowdata):
+        self.found = {
+            key: flowdata.evidence.get(key) for key in (METHOD, PATH, QUERY)}
+
+
+class RequestLineEvidenceTests(unittest.TestCase):
+    """An element that accepts a part of the request line reads it from
+    Evidence, and a part no element accepts is not added."""
+
+    def process(self, keys, added=(), **environ):
+        element = AcceptingElement(*keys)
+        app = Flask(__name__)
+        with app.test_request_context(
+                "/page?a=%201", method="PUT", environ_overrides=environ):
+            evidence = webevidence(request)
+        evidence.update(added)
+        flowdata = Pipeline([element]).create_flowdata()
+        flowdata.evidence.add_from_dict(evidence)
+        flowdata.process()
+        self.assertEqual(
+            {key: value for key, value in element.found.items()
+             if value is not None},
+            dict(flowdata.evidence.get_all()))
+        return element.found
+
+    def test_the_parts_an_element_accepts_are_evidence(self):
+        self.assertEqual(
+            {METHOD: "PUT", PATH: "/page", QUERY: "a=%201"},
+            self.process((METHOD, PATH, QUERY)))
+
+    def test_a_part_no_element_accepts_is_not_added(self):
+        self.assertEqual(
+            {METHOD: "PUT", PATH: None, QUERY: None}, self.process((METHOD,)))
+        self.assertEqual(
+            {METHOD: None, PATH: None, QUERY: None}, self.process(()))
+
+    def test_no_part_is_added_without_the_path(self):
+        self.assertEqual(
+            {METHOD: None, PATH: None, QUERY: None},
+            self.process((METHOD, PATH, QUERY), RAW_URI="", REQUEST_URI=""))
+
+    def test_parts_the_caller_added_are_not_mixed_with_the_request(self):
+        self.assertEqual(
+            {METHOD: None, PATH: "/own", QUERY: None},
+            self.process((METHOD, PATH, QUERY), {PATH: "/own"}))

@@ -40,13 +40,9 @@ from types import MappingProxyType
 
 from flask import has_request_context, make_response, request, session
 
-from .evidence import HTTP_REQUEST_KEY
+from .evidence import HTTP_REQUEST_KEY, REQUEST_LINE_KEYS
 from .flowelement import FlowElement
 from .messages import Messages
-
-# The parts of the request line, which are on the web request alone.
-_REQUEST_LINE_KEYS = (
-    "server.request-method", "server.request-path", "server.request-query")
 
 # How long the browser alone may keep a client-side response to a request
 # whose processing recorded no errors, unless the caller gives another time.
@@ -229,8 +225,8 @@ def webevidence(request):
     # evidence and shares what it finds. A read-only view of the parts above
     # and the method, path and query string of the request line, keyed as
     # evidence is. It leaves out the Cookie header, which cookies already
-    # cover. Evidence sets it aside, and an element that accepts the parts of
-    # the request line can read them from it.
+    # cover. Evidence sets it aside, and takes from it the parts of the
+    # request line that an element accepts.
     view = {key: value for key, value in webevidence.items()
             if key not in ("header.cookie", "server.host-ip")}
     view["server.request-method"] = request.method
@@ -466,7 +462,7 @@ def _supplied(evidence):
     # the web request alone, under their own keys.
     web_request = evidence.get(HTTP_REQUEST_KEY) or {}
     supplied = dict(evidence)
-    supplied.update((key, web_request[key]) for key in _REQUEST_LINE_KEYS
+    supplied.update((key, web_request[key]) for key in REQUEST_LINE_KEYS
                     if key in web_request)
     return supplied
 
