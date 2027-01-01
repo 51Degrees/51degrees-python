@@ -61,8 +61,9 @@ to see every property.
 
 - `onpremise/gettingstarted_console.py` - resolve IP addresses from the
   console using a local data file.
-- `onpremise/metadata_console.py` - list the properties available from
-  the data file.
+- `onpremise/metadata_console.py` - show the data file's tier and
+  publish date, the properties it has with the component of each, and the
+  accepted evidence keys.
 - `onpremise/countries_console.py` - list the countries an IP address is
   most likely in, with their names translated (needs the Enterprise data
   file).
