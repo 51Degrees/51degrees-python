@@ -174,8 +174,8 @@ class SwigData(AspectData):
         @param key: The key of the property to retrieve, in any letter case
         @rtype: AspectPropertyValue
         @returns the weighted values, or the reason there are none
-        @raise Exception: where the property is missing, as get does, or the
-        results are closed
+        @raise Exception: where the property is missing or can't be read, as
+        get does, or the results are closed
         """
 
         if self.swig_results is None:
@@ -200,7 +200,9 @@ class SwigData(AspectData):
             property_type = self.flow_element.properties[name]["type"].lower()
             return self.__read(
                 name, WEIGHTED_TYPES.get(property_type, "weightedstring"))
-        except Exception:
+        except Exception as error:
+            if self._is_read_failure(error):
+                raise
             return self.missing_property_service.check(key, self.flow_element)
 
     @staticmethod
@@ -304,6 +306,16 @@ class SwigData(AspectData):
             raw_value = convert(raw_value)
 
         return AspectPropertyValue(value=raw_value)
+
+    def _is_read_failure(self, error):
+
+        """!
+        The native code raises RuntimeError when it can't read a value, such
+        as when the data file can't be read. A property that is missing never
+        gets that far. See AspectData._is_read_failure.
+        """
+
+        return isinstance(error, RuntimeError)
 
     def get_internal(self, key):
 

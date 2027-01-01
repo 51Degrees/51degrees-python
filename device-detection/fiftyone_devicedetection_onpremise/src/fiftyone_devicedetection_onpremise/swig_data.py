@@ -138,6 +138,16 @@ class SwigData(AspectData):
 
         return super(SwigData, self).get(key)
 
+    def _is_read_failure(self, error):
+
+        """!
+        The native code raises RuntimeError when it can't read a value, such
+        as when the data file can't be read. A property that is missing never
+        gets that far. See AspectData._is_read_failure.
+        """
+
+        return isinstance(error, RuntimeError)
+
     def get_internal(self, key):
 
         """!

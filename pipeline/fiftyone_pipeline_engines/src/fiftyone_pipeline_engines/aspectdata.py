@@ -62,7 +62,8 @@ class AspectData(ElementData):
         @return The value stored under the chosen key
         @raise Exception: where the property was left out of the engine's
         restricted properties, saying so, or where the data has no value
-        for it, with the message the missing property service gives
+        for it, with the message the missing property service gives, or
+        where reading the value failed, with the error of that failure
         """
 
         self._check_readable(key)
@@ -80,5 +81,21 @@ class AspectData(ElementData):
             else:
                 return value
 
-        except:
+        except Exception as error:
+            if self._is_read_failure(error):
+                raise
             return self.missing_property_service.check(key, self.flow_element)
+
+    def _is_read_failure(self, error):
+
+        """!
+        Whether an error from get_internal is a failure to read a value the
+        data has, which get raises as it is. Any other means that the
+        property is missing. A class whose reads can fail overrides this.
+        @type error: Exception
+        @param error: the error get_internal raised
+        @rtype: bool
+        @return: False, unless a class knows of such an error
+        """
+
+        return False
