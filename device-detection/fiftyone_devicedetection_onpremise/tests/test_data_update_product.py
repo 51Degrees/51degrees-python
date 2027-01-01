@@ -220,12 +220,14 @@ class UpdateOnStartUpProductTests(unittest.TestCase):
         self.assertEqual([("V4TAC", 304)], requests)
 
 
-def formatted(product, base_url="https://example.com/update"):
-    """The update URL the URL formatter writes for a data file that is
-    configured with the product and the base URL."""
+def formatted(product, base_url="https://example.com/update",
+              use_url_formatter=True):
+    """The update URL of a data file that is configured with the product and
+    the base URL, which the URL formatter writes unless it is off."""
     return DeviceDetectionDataFile(
         flow_element=SimpleNamespace(), identifier="HashV41",
-        path="not-read.hash", data_update_use_url_formatter=True,
+        path="not-read.hash",
+        data_update_use_url_formatter=use_url_formatter,
         update_url_params={
             "base_url": base_url,
             "type": "HashV41",
@@ -285,6 +287,22 @@ class ConfiguredProductTests(unittest.TestCase):
             formatted("V4TAC", base_url))
         # With none configured the URL is sent as it is.
         self.assertEqual(base_url + added, formatted(None, base_url))
+
+    def test_only_a_configured_product_is_added_without_the_formatter(self):
+        for base_url, product, expected in (
+                ("https://example.com/f", None, "https://example.com/f"),
+                ("https://example.com/f", "V4TAC",
+                 "https://example.com/f?Product=V4TAC"),
+                ("https://example.com/f?Product=&a=b", "V4TAC",
+                 "https://example.com/f?a=b&Product=V4TAC"),
+                ("https://example.com/f?Product=&a=b", None,
+                 "https://example.com/f?Product=&a=b"),
+                ("https://example.com/f?product=V4Enterprise", "V4TAC",
+                 "https://example.com/f?product=V4Enterprise")):
+            with self.subTest(base_url, product=product):
+                self.assertEqual(
+                    expected,
+                    formatted(product, base_url, use_url_formatter=False))
 
 
 if __name__ == "__main__":

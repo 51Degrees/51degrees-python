@@ -219,12 +219,14 @@ class UpdateOnStartUpProductTests(unittest.TestCase):
         self.assertEqual([("IPIV4Enterprise", 304)], requests)
 
 
-def formatted(product, base_url="https://example.com/update"):
-    """The update URL the URL formatter writes for a data file that is
-    configured with the product and the base URL."""
+def formatted(product, base_url="https://example.com/update",
+              use_url_formatter=True):
+    """The update URL of a data file that is configured with the product and
+    the base URL, which the URL formatter writes unless it is off."""
     return IpIntelligenceDataFile(
         flow_element=SimpleNamespace(), identifier="IPIV41",
-        path="not-read.ipi", data_update_use_url_formatter=True,
+        path="not-read.ipi",
+        data_update_use_url_formatter=use_url_formatter,
         update_url_params={
             "base_url": base_url,
             "type": "IPIV41",
@@ -284,6 +286,22 @@ class ConfiguredProductTests(unittest.TestCase):
             formatted("IPIV4Enterprise", base_url))
         # With none configured the URL is sent as it is.
         self.assertEqual(base_url + added, formatted(None, base_url))
+
+    def test_only_a_configured_product_is_added_without_the_formatter(self):
+        for base_url, product, expected in (
+                ("https://example.com/f", None, "https://example.com/f"),
+                ("https://example.com/f", "IPIV4Enterprise",
+                 "https://example.com/f?Product=IPIV4Enterprise"),
+                ("https://example.com/f?Product=&a=b", "IPIV4Enterprise",
+                 "https://example.com/f?a=b&Product=IPIV4Enterprise"),
+                ("https://example.com/f?Product=&a=b", None,
+                 "https://example.com/f?Product=&a=b"),
+                ("https://example.com/f?product=IPIV4TAC", "IPIV4Enterprise",
+                 "https://example.com/f?product=IPIV4TAC")):
+            with self.subTest(base_url, product=product):
+                self.assertEqual(
+                    expected,
+                    formatted(product, base_url, use_url_formatter=False))
 
 
 if __name__ == "__main__":

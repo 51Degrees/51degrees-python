@@ -80,8 +80,13 @@ class DeviceDetectionDataFile(DataFile):
         """
 
         base_url = self.update_url_params.get("base_url")
-        if not base_url or not self._data_update_use_url_formatter:
-            return base_url or None
+        if not base_url:
+            return None
+        if not self._data_update_use_url_formatter:
+            # Nothing but a configured product is added to the URL.
+            product = self._product_to_add(base_url)
+            return self._add_to_query(
+                base_url, {"Product": product}) if product else base_url
 
         # A product is named only when one is configured, and then every
         # request carries it. With none configured the URL has no Product
