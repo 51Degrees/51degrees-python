@@ -37,8 +37,13 @@ from fiftyone_ipintelligence_examples.onpremise.gettingstarted_web import (
 
 
 def page_of(example, value, query):
-    """The page the example gives when every property has the value."""
-    with mock.patch.object(example, "pipeline", mock.MagicMock()), \
+    """The page the example gives when every property has the value, and
+    nothing failed."""
+    pipeline = mock.MagicMock()
+    flowdata = pipeline.create_flowdata.return_value
+    flowdata.__enter__.return_value = flowdata
+    flowdata.errors = {}
+    with mock.patch.object(example, "pipeline", pipeline), \
             mock.patch.object(example, "get_value", return_value=value), \
             mock.patch.object(example, "get_paid_key_note_html",
                               return_value="", create=True), \
