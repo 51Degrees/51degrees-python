@@ -264,3 +264,72 @@ class SetHeaderMultiPipelineTests(unittest.TestCase):
         for _ in range(3):
             self.assertEqual({}, response_headers(pipeline))
         self.assertEqual(1, CountingSetHeaderElement.scans)
+
+
+# Element data that raises for a property it does not hold, as an engine's
+# does.
+class RaisingData(ElementDataDictionary):
+
+    def get_internal(self, key):
+        return self.contents[key]
+
+
+# An element with the property metadata and the values given.
+class ValuesElement(FlowElement):
+
+    def __init__(self, datakey, properties, values):
+        super(ValuesElement, self).__init__()
+        self.datakey = datakey
+        self.properties = properties
+        self.values = values
+
+    def process_internal(self, flowdata):
+        if self.values is not None:
+            flowdata.set_element_data(
+                RaisingData(self, dict(self.values)))
+
+
+def source(datakey, **headers):
+    # Each name is the property's name after SetHeader, with _ for -.
+    names = {"SetHeader" + name.replace("_", "-"): value
+             for name, value in headers.items()}
+    return ValuesElement(
+        datakey, {name: {"name": name} for name in names},
+        {name.lower(): value for name, value in names.items()})
+
+
+class SetHeaderRepeatsTests(unittest.TestCase):
+
+    def headers(self, *elements):
+        return response_headers(Pipeline([*elements, SetHeaderElement()]))
+
+    # The Set Headers Element page of the specification has each segment
+    # added only if the header does not have it yet.
+    def test_an_entry_is_given_once(self):
+        self.assertEqual(
+            {"Accept-CH": "Sec-CH-UA,Sec-CH-UA-Mobile,Sec-CH-UA-Model"},
+            self.headers(source(
+                "device",
+                BrowserAccept_CH=AspectPropertyValue(
+                    value="Sec-CH-UA,Sec-CH-UA-Mobile"),
+                HardwareAccept_CH=AspectPropertyValue(
+                    value="Sec-CH-UA-Mobile, Sec-CH-UA,Sec-CH-UA-Model"))))
+
+    def test_a_repeat_in_one_value_is_left_out(self):
+        self.assertEqual(
+            {"Accept-CH": "A,B"},
+            self.headers(source(
+                "device", BrowserAccept_CH=AspectPropertyValue(
+                    value="A,B,A"))))
+
+    # A comma in quoted text or in brackets does not separate entries.
+    @parameterized.expand([
+        ('ch-ua=(self "https://a.example"  "https://b.example"), ch-dpr=*',),
+        ('{"group":"a","max_age":1},{"group":"b","max_age":1}',),
+        ('a="x, x, \\", x", b',),
+        ("A, B",)])
+    def test_a_value_with_no_repeat_is_unchanged(self, value):
+        self.assertEqual(
+            {"X-Example": value},
+            self.headers(source(
+                "own", OwnX_Example=AspectPropertyValue(value=value))))

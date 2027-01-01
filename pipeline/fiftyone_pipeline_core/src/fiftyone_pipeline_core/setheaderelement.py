@@ -30,6 +30,45 @@ from .messages import Messages
 # header.
 SET_HEADER_PREFIX = "SetHeader"
 
+def header_entries(value):
+
+    """!
+    The entries of a header's value, which commas separate, each with any
+    spaces around it. A comma in quoted text or in brackets is part of an
+    entry.
+
+    @type value: string
+    @param value: The value of a header
+    @rtype: list
+    @return: The entries, which joined with commas give the value
+    """
+
+    if not any(character in value for character in '"([{'):
+        return value.split(",")
+
+    entries = []
+    start = depth = 0
+    quoted = escaped = False
+    for index, character in enumerate(value):
+        if quoted:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                quoted = False
+        elif character == '"':
+            quoted = True
+        elif character in "([{":
+            depth += 1
+        elif character in ")]}":
+            depth -= 1
+        elif character == "," and depth <= 0:
+            entries.append(value[start:index])
+            start = index + 1
+    entries.append(value[start:])
+    return entries
+
 class SetHeaderElement(FlowElement):
 
     """!
@@ -152,7 +191,8 @@ class SetHeaderElement(FlowElement):
     def get_response_header_value(self, flowData, setHeader_properties_dict):
 
         """!
-        Get response header value using set header properties from FlowData
+        Get response header value using set header properties from FlowData.
+        An entry that several values for one header have is given once.
         
         @type flowdata: FlowData 
         @param flowdata: A processed FlowData object containing setheader properties
@@ -188,7 +228,18 @@ class SetHeaderElement(FlowElement):
                 else:
                     response_headers_dict[response_header] = setHeader_value
 
-        return response_headers_dict
+        return {
+            response_header: self._without_repeats(value)
+            for response_header, value in response_headers_dict.items()}
+
+    @staticmethod
+    def _without_repeats(value):
+
+        # The first of each entry, with the spaces it came with.
+        entries = {}
+        for entry in header_entries(value):
+            entries.setdefault(entry.strip(), entry)
+        return ",".join(entries.values())
 
     def get_property_value(self, flowData, element_key, property_key):
 
