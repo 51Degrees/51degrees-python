@@ -70,6 +70,16 @@ class DeviceDetectionDataFile(DataFile):
             name.lower() == "licensekeys" and value.strip()
             for name, value in parse_qsl(parts.query))
 
+    def _needs_data_to_start(self):
+
+        """!
+        Whether the engine can't start with no data, which the native engine
+        can't
+        @returns bool
+        """
+
+        return True
+
     def get_url_formatter(self):
 
         """!

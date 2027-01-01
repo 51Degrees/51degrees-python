@@ -1356,6 +1356,72 @@ class StartUpCheckErrorTests(UpdateServiceTestCase):
              UpdateStatus.AUTO_UPDATE_SUCCESS], self.statuses)
 
 
+# An update on start-up that fails falls back to the local file, and fails
+# when there is none, as the Update on start-up section of the data updates
+# specification says. The caller then has the error of the update, which is
+# reported and not logged.
+class StartUpWithNoDataTests(UpdateServiceTestCase):
+
+    MESSAGE = ("Access denied to data update service at '" + URL +
+               "' for engine 'FakeEngine'")
+
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        self.data_file = FileDataFile(os.path.join(folder, "data.dat"))
+        self.data_file._needs_data_to_start = lambda: True
+        self.data_file.update_on_start = True
+        self.data_file.updated_on_start = False
+        self.data_file.auto_update = True
+        self.hold_timers()
+        self.get(response(403))
+
+    def errors(self):
+        return [message for level, message in self.pipeline.logs
+                if level == "error"]
+
+    def assertCarriesOn(self):
+        """Checks that the failure is logged and is not raised."""
+        self.service.register_data_file(self.data_file)
+        self.assertEqual([CHECK_ERROR + self.MESSAGE], self.errors())
+        self.assertEqual(
+            [UpdateStatus.AUTO_UPDATE_ERR_403_FORBIDDEN], self.statuses)
+        self.assertEqual(1, len(self.pending))
+
+    def testTheErrorOfTheUpdateReachesTheCaller(self):
+        # An engine with no data raises a RuntimeError, so code that catches
+        # that one catches this.
+        with self.assertRaises(RuntimeError) as caught:
+            self.service.register_data_file(self.data_file)
+        self.assertIsInstance(
+            caught.exception, datafile_update_service.DataUpdateException)
+        self.assertEqual(self.MESSAGE, str(caught.exception))
+        self.assertEqual(
+            UpdateStatus.AUTO_UPDATE_ERR_403_FORBIDDEN,
+            caught.exception.status)
+        self.assertEqual([], self.errors())
+        # The check is reported once, and the next one is scheduled.
+        self.assertEqual(
+            [UpdateStatus.AUTO_UPDATE_ERR_403_FORBIDDEN], self.statuses)
+        self.assertEqual(1, len(self.pending))
+
+    def testAFileInPlaceIsStartedFrom(self):
+        with open(self.data_file.path, "wb") as file:
+            file.write(b"old")
+        self.assertCarriesOn()
+
+    def testAnEngineThatCanStartWithNoDataCarriesOn(self):
+        self.data_file._needs_data_to_start = lambda: False
+        self.assertCarriesOn()
+
+    def testALaterCheckThatFailsIsLogged(self):
+        with self.assertRaises(RuntimeError):
+            self.service.register_data_file(self.data_file)
+        self.poll()
+        self.assertEqual([CHECK_ERROR + self.MESSAGE], self.errors())
+
+
 # The products the license key of the fake Distributor holds, in the order
 # it offers them, and the data it serves for the second.
 HELD_PRODUCTS = ("IPIV4Enterprise", "V4TAC")

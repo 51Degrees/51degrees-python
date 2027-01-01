@@ -193,6 +193,15 @@ class DataFile():
         """
         return False
 
+    def _needs_data_to_start(self):
+        """!
+        Internal function that tells the data file update service whether
+        the engine can't start with no data. An update on start-up that
+        fails with no data in place is then raised to the caller
+        @returns bool: False, unless a class knows that its engine can't
+        """
+        return False
+
     def get_url_formatter(self):
         """!
         Function that constructs the url for the datafile update service to use

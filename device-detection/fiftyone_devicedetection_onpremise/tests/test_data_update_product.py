@@ -38,6 +38,8 @@ from types import SimpleNamespace
 from urllib.parse import parse_qsl, urlsplit
 
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+from fiftyone_pipeline_engines.datafile_update_service import \
+    DataUpdateException, UpdateStatus
 from fiftyone_devicedetection_onpremise.devicedetection_datafile import \
     DeviceDetectionDataFile
 from fiftyone_devicedetection_onpremise.devicedetection_onpremise import \
@@ -195,11 +197,12 @@ class UpdateOnStartUpProductTests(unittest.TestCase):
     engine has loaded the data file, so it asks for the product the header
     of the data file names."""
 
-    def start(self, products, product=None):
+    def start(self, products, product=None, in_place=True):
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
         path = os.path.join(folder, "51Degrees-LiteV4.1.hash")
-        shutil.copyfile(LITE, path)
+        if in_place:
+            shutil.copyfile(LITE, path)
         url, requests = serve(self, products)
         engine = DeviceDetectionOnPremise(
             data_file_path=path, licence_keys=MADE_UP_KEY,
@@ -218,6 +221,20 @@ class UpdateOnStartUpProductTests(unittest.TestCase):
     def test_a_configured_product_is_asked_for_in_place_of_the_file(self):
         requests = self.start(("V4TAC", LITE_PRODUCT), "V4TAC")
         self.assertEqual([("V4TAC", 304)], requests)
+
+    def test_a_failed_update_with_no_file_in_place_is_raised(self):
+        # With no file there is no product to ask for, so the update fails,
+        # and the caller has its error and not one about the missing file.
+        with self.assertRaises(RuntimeError) as caught:
+            self.start(("V4TAC",), in_place=False)
+        self.assertIsInstance(caught.exception, DataUpdateException)
+        self.assertEqual(
+            UpdateStatus.AUTO_UPDATE_HTTPS_ERR, caught.exception.status)
+        message = str(caught.exception)
+        self.assertIn("Product '' is not offered", message)
+        self.assertTrue(
+            message.endswith("Products offered: 'V4TAC'"), message)
+        self.assertNotIn(MADE_UP_KEY, message)
 
 
 def formatted(product, base_url="https://example.com/update",

@@ -72,12 +72,15 @@ class UpdateStatus(Enum):
     AUTO_UPDATE_TIMEOUT = 14
 
 
-class DataUpdateException(Exception):
+class DataUpdateException(RuntimeError):
     """!
     A data update that failed, which a programmatic check and an update from
     memory raise to their caller. The message is the one the errors table of
     the data updates specification gives for the failure, and the error that
-    caused it, if any, is chained as its cause.
+    caused it, if any, is chained as its cause. The update on start-up
+    raises it too, when it leaves an engine that needs data with none. The
+    native engines raise a RuntimeError with no data, so this is a
+    RuntimeError, and code that catches that one catches this.
     """
 
     def __init__(self, message, status):
@@ -229,7 +232,9 @@ class DataFileUpdateService():
         # a failure is then raised and not logged. Without one, as for
         # update polling and the update on start-up, a failure from a row of
         # the errors table is logged first, and any other error is raised
-        # unreported, for update polling to log and report.
+        # unreported, for update polling to log and report. An update on
+        # start-up that leaves the engine with nothing to start from raises
+        # its failure as a check for a caller does.
 
         # A data file whose engine has been closed is not updated.
         if not self.__is_registered(data_file):
@@ -249,10 +254,11 @@ class DataFileUpdateService():
         try:
             status = self._update_data_file(data_file, to_caller)
         except DataUpdateException as e:
-            if not to_caller:
+            raised = to_caller or self._cannot_start(data_file)
+            if not raised:
                 self._log_failed_check(data_file, e)
             self._end_check(data_file, e.status, to_caller)
-            if to_caller:
+            if raised:
                 raise
             return False
         except Exception:
@@ -262,6 +268,19 @@ class DataFileUpdateService():
             raise
         self._end_check(data_file, status, to_caller)
         return status == UpdateStatus.AUTO_UPDATE_SUCCESS
+
+    @staticmethod
+    def _cannot_start(data_file):
+        # Whether this is the update on start-up of an engine that needs
+        # data to start, and there is no data in place for it.
+        needs = getattr(data_file, "_needs_data_to_start", None)
+        if not getattr(data_file, "_starting", False) or \
+                needs is None or not needs():
+            return False
+        path = getattr(data_file, "path", None)
+        if path:
+            return not os.path.isfile(path)
+        return not getattr(data_file, "data", None)
 
     def _end_check(self, data_file, status, to_caller=False):
         # Report how a check ended, then schedule the next check even when a
@@ -1173,15 +1192,20 @@ class DataFileUpdateService():
 
         if data_file.update_on_start and not data_file.updated_on_start and not run_after_error:
             self._log("info", "Updating on start-up")
-            # An error from a row of the errors table is logged and
-            # reported here as update polling does, and is not raised. Any
-            # other error is reported, so every check is reported once it
-            # ends, then raised to the caller that registered the data file
-            # without being logged. Reporting schedules the next check, so
-            # one error never stops later checks.
+            # An error from a row of the errors table is logged and reported
+            # here as update polling does, and is not raised. When it leaves an
+            # engine that needs data with none, it is reported and raised to
+            # the caller that registered the data file, and not logged. Any
+            # other error is reported, so every check is reported once it ends,
+            # then raised to the caller that registered the data file without
+            # being logged. Reporting schedules the next check, so one error
+            # never stops later checks.
             data_file._starting = True
             try:
                 self._check(data_file, to_caller=False)
+            except DataUpdateException:
+                # Already reported, with the next check scheduled.
+                raise
             except Exception:
                 self._end_check(
                     data_file, UpdateStatus.AUTO_UPDATE_UNKNOWN_ERROR, True)
