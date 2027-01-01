@@ -26,10 +26,12 @@ sharing have in common. See
 https://github.com/51Degrees/specifications/blob/4f84037bbbeaa2253681e3f3c0b913b42c244755/pipeline-specification/pipeline-elements/usage-sharing-element.md#what-is-never-shared
 """
 
+import re
+
 from .constants import Constants
 
-CREDENTIAL_HEADERS = ("header.authorization", "header.proxy-authorization")
-REFERER_HEADER = "header.referer"
+CREDENTIAL_NAMES = ("authorization", "proxy-authorization")
+REFERER_NAME = "referer"
 
 
 def _is_named(key, name):
@@ -52,14 +54,14 @@ def is_passed_on(key):
 
     key = str(key).lower()
     return key not in Constants.EVIDENCE_NEVER_PASSED_ON and \
-        not any(_is_named(key, name) for name in CREDENTIAL_HEADERS)
+        not any(_is_named(key, name) for name in CREDENTIAL_NAMES)
 
 
 def passed_on_value(key, value):
     """!
     The value the Cloud Request Engine and usage sharing pass on for a key.
-    A Referer header is passed on up to its first question mark, as the rest
-    is the query string of another page. Any other value is unchanged.
+    A referer is passed on without the query string and fragment of its page.
+    Any other value is unchanged.
 
     @type key: str
     @param key: The evidence key, in any letter case
@@ -68,9 +70,9 @@ def passed_on_value(key, value):
     @return: The value to pass on
     """
 
-    if value is None or not _is_named(str(key).lower(), REFERER_HEADER):
+    if value is None or not _is_named(str(key).lower(), REFERER_NAME):
         return value
     if isinstance(value, bytes):
-        return value.partition(b"?")[0]
-    page, mark, _ = str(value).partition("?")
-    return page if mark else value
+        return re.split(b"[?#]", value, maxsplit=1)[0]
+    page, *rest = re.split("[?#]", str(value), maxsplit=1)
+    return page if rest else value
