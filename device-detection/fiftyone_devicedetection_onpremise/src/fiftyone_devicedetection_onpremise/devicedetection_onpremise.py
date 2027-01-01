@@ -86,6 +86,7 @@ class DeviceDetectionOnPremise(Engine):
         data_update_product_type=None,
         temp_directory=None,
         verify_if_modified_since=True,
+        indexed_properties=None,
         **kwargs
     ):
         """!
@@ -166,6 +167,12 @@ class DeviceDetectionOnPremise(Engine):
         @param temp_directory: folder for the temporary copy of the data file and for a download until it replaces the data file. Left unset, the copy is made in the process's working directory, and the download is in the operating system's default folder
         @type verify_if_modified_since: bool
         @param verify_if_modified_since: whether a request for an update sends the date of the data in use in an If-Modified-Since header, so that data which is no newer isn't downloaded
+        @type indexed_properties: list
+        @param indexed_properties: names of the properties, such as TAC and
+        NativeModel, whose values are indexed when the data loads, so that
+        get_profile_ids_for_property_value finds a value of one of them
+        without reading every profile. Given as a list or as one
+        comma-separated string, and matched exactly. None by default
 
         """
 
@@ -225,15 +232,9 @@ class DeviceDetectionOnPremise(Engine):
 
         restricted_properties_vector = VectorStringSwig()
 
-        # A configuration file gives a list of names as one comma-separated
-        # string. A list is copied, so the caller's own list is left as it
-        # was when the metric properties are added below.
-        if isinstance(restricted_properties, str):
-            restricted_properties = [
-                name.strip() for name in restricted_properties.split(",")
-                if name.strip()]
-        elif restricted_properties:
-            restricted_properties = list(restricted_properties)
+        # The list is a copy, so the caller's own list is left as it was when
+        # the metric properties are added below.
+        restricted_properties = self._names_in(restricted_properties)
 
         if restricted_properties:
             for restricted_property in restricted_properties:
@@ -325,6 +326,12 @@ class DeviceDetectionOnPremise(Engine):
         if (difference):
             config.setDifference(difference)
 
+        # A refresh indexes the same properties.
+        indexed_properties_vector = VectorStringSwig()
+        for indexed_property in self._names_in(indexed_properties):
+            indexed_properties_vector.append(indexed_property)
+        config.setIndexedProperties(indexed_properties_vector)
+
         config.setConcurrency(concurrency)
 
         # Make engine
@@ -361,6 +368,18 @@ class DeviceDetectionOnPremise(Engine):
         self.data_file_path = data_file_path
         self.config = config
         self.properties_list = properties_list
+
+    @staticmethod
+    def _names_in(names):
+
+        """!
+        The property names in an option as a new list. A configuration file
+        gives a list of names as one comma-separated string.
+        """
+
+        if isinstance(names, str):
+            return [name.strip() for name in names.split(",") if name.strip()]
+        return list(names or [])
 
     def init_engine(self):
 
@@ -601,6 +620,31 @@ class DeviceDetectionOnPremise(Engine):
             data.swig_results = result
 
         flow_data.set_element_data(data)
+
+    def get_profile_ids_for_property_value(self, property_name, value_name):
+
+        """!
+        The ids of the profiles that hold a value of a property, such as a
+        TAC or a native model name. The name and the value are both matched
+        exactly, as the data file holds them, so a value in another case does
+        not match. A property named in indexed_properties is found through
+        its index, and any other by reading every profile, which gives the
+        same ids more slowly.
+
+        @type property_name: string
+        @param property_name: name of the property, such as TAC or NativeModel
+        @type value_name: string
+        @param value_name: the value of the property
+        @rtype: list
+        @return: the profile ids in ascending order, each once, and none when
+        no profile holds the value
+        """
+
+        if getattr(self, "engine", None) is None:
+            raise Exception(ENGINE_CLOSED)
+
+        return list(self.engine.getProfileIdsForPropertyValue(
+            property_name, value_name))
 
     def get_component(self, property):
         return self.engine.getMetaData().getComponentForProperty(property).getName()
