@@ -30,6 +30,15 @@ The data file update example needs a licence key, and the hardware profile
 examples need the TAC data file or its CSV export, so without them each one
 says what it needs and where to ask for it, and stops.
 
+## Configuration file
+
+[sample-configuration.json](sample-configuration.json) lists every option of
+each element of a Device Detection pipeline, with its default and what it
+does, for a pipeline built from a configuration file. It is a list to copy
+from and not a pipeline to run. The `cloud/gettingstarted_console` and
+`onpremise/gettingstarted_web` examples each build a pipeline from a
+configuration file of their own.
+
 ## Performance example
 
 `onpremise/performance.py` measures how many detections a second one Device
