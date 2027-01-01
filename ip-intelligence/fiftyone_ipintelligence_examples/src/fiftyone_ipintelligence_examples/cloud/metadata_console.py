@@ -62,20 +62,23 @@ class MetadataConsole():
         settings = {"resource_key": resource_key}
         if cloud_endpoint:
             settings["cloud_endpoint"] = cloud_endpoint
-
         pipeline = IpIntelligencePipelineBuilder(**settings) \
             .add_logger(logger) \
             .build()
 
-        # The IP intelligence engine holds the property metadata.
-        self.output_properties(pipeline.flow_elements_list["ip"], output)
+        # One pipeline serves every request, so an application makes it once
+        # and keeps it for as long as it runs. This one is closed at the end
+        # of the with block.
+        with pipeline:
+            # The IP intelligence engine holds the property metadata.
+            self.output_properties(pipeline.flow_elements_list["ip"], output)
 
-        # We use the CloudRequestEngine to get the evidence key details
-        # rather than the IP intelligence cloud engine. This is because the
-        # IP intelligence cloud engine does not make use of any evidence
-        # values directly; the CloudRequestEngine is the element that passes
-        # the evidence to the cloud service.
-        self.output_evidence_key_details(pipeline.flow_elements_list["cloud"], output)
+            # We use the CloudRequestEngine to get the evidence key details
+            # rather than the IP intelligence cloud engine. This is because the
+            # IP intelligence cloud engine does not make use of any evidence
+            # values directly; the CloudRequestEngine is the element that passes
+            # the evidence to the cloud service.
+            self.output_evidence_key_details(pipeline.flow_elements_list["cloud"], output)
 
     def output_properties(self, engine, output):
         output("IP Intelligence properties:")

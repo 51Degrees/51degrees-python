@@ -71,19 +71,22 @@ colReset = "\u001b[0m"
 
 class MetaDataConsole():
     def run(self, resource_key, logger, output):
-
         pipeline = DeviceDetectionCloudPipelineBuilder(
             resource_key = resource_key).add_logger(logger).build()
 
-        self.outputProperties(pipeline.get_element("device"), output)
-        # We use the CloudRequestEngine to get evidence key details, rather than the
-        # DeviceDetectionCloudEngine.
-        # This is because the DeviceDetectionCloudEngine doesn't actually make use
-        # of any evidence values. It simply processes the JSON that is returned
-        # by the call to the cloud service that is made by the CloudRequestEngine.
-        # The CloudRequestEngine is actually taking the evidence values and passing
-        # them to the cloud, so that's the engine we want the keys from.
-        self.outputEvidenceKeyDetails(pipeline.get_element("cloud"), output)
+        # One pipeline serves every request, so an application makes it once
+        # and keeps it for as long as it runs. This one is closed at the end
+        # of the with block.
+        with pipeline:
+            self.outputProperties(pipeline.get_element("device"), output)
+            # We use the CloudRequestEngine to get evidence key details, rather than the
+            # DeviceDetectionCloudEngine.
+            # This is because the DeviceDetectionCloudEngine doesn't actually make use
+            # of any evidence values. It simply processes the JSON that is returned
+            # by the call to the cloud service that is made by the CloudRequestEngine.
+            # The CloudRequestEngine is actually taking the evidence values and passing
+            # them to the cloud, so that's the engine we want the keys from.
+            self.outputEvidenceKeyDetails(pipeline.get_element("cloud"), output)
 
         ExampleUtils.print_find_out_more(FIND_OUT_MORE, output)
 

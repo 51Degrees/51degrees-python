@@ -104,67 +104,72 @@ class GettingStartedConsole():
         }
         if cloud_endpoint:
             settings["cloud_endpoint"] = cloud_endpoint
-
         pipeline = IpIntelligencePipelineBuilder(**settings) \
             .add_logger(logger) \
             .build()
 
-        # carry out some sample lookups, noting the properties that the
-        # resource key cannot return
-        missing = []
-        for values in EVIDENCE_VALUES:
-            missing += self.analyseEvidence(values, pipeline, output)
+        # One pipeline serves every request, so an application makes it once
+        # and keeps it for as long as it runs. This one is closed at the end
+        # of the with block.
+        with pipeline:
+            # carry out some sample lookups, noting the properties that the
+            # resource key cannot return
+            missing = []
+            for values in EVIDENCE_VALUES:
+                missing += self.analyseEvidence(values, pipeline, output)
 
-        # Say once what to do about them.
-        if missing:
-            output(ExampleUtils.get_paid_key_note(
-                missing, CONTACT_US,
-                pro_only=ExampleUtils.needs_pro_key(missing)))
+            # Say once what to do about them.
+            if missing:
+                output(ExampleUtils.get_paid_key_note(
+                    missing, CONTACT_US,
+                    pro_only=ExampleUtils.needs_pro_key(missing)))
 
     def analyseEvidence(self, evidence, pipeline, output):
 
         # FlowData is a data structure that is used to convey information
         # required for the lookup and the results through the pipeline.
-        data = pipeline.create_flowdata()
+        # A FlowData is for one request. It is closed at the end of the with
+        # block, once the values needed have been read.
+        with pipeline.create_flowdata() as data:
 
-        message = []
+            message = []
 
-        # List the evidence
-        message.append("Input values:\n")
-        for key in evidence:
-            message.append(f"\t{key}: {evidence[key]}\n")
+            # List the evidence
+            message.append("Input values:\n")
+            for key in evidence:
+                message.append(f"\t{key}: {evidence[key]}\n")
 
-        output("".join(message))
+            output("".join(message))
 
-        # Add the evidence values to the flow data
-        data.evidence.add_from_dict(evidence)
+            # Add the evidence values to the flow data
+            data.evidence.add_from_dict(evidence)
 
-        # Process the flow data.
-        data.process()
+            # Process the flow data.
+            data.process()
 
-        message = []
-        message.append("Results:\n")
+            message = []
+            message.append("Results:\n")
 
-        # Now that it's been processed, the flow data will have been
-        # populated with the result. In this case, we want information
-        # about the IP address, which we can get by asking for a result
-        # matching the key "ip".
-        ip_data = data.ip
+            # Now that it's been processed, the flow data will have been
+            # populated with the result. In this case, we want information
+            # about the IP address, which we can get by asking for a result
+            # matching the key "ip".
+            ip_data = data.ip
 
-        # Display the results of the lookup. See the property dictionary
-        # at https://51degrees.com/developers/property-dictionary?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-gettingstarted_console.py&utm_term=analyseevidence for
-        # details of all available properties.
-        # Which of these properties a free resource key returns is not fixed
-        # here. The key is asked for each one, and any it cannot return is
-        # named in a note at the end, so the example stays right whatever
-        # the key includes.
-        missing = []
-        for name in OUTPUT_PROPERTIES:
-            self.outputValue(ip_data, name, message)
-            if ExampleUtils.needs_paid_key(ip_data, name.lower()):
-                missing.append(name)
-        output("".join(message))
-        return missing
+            # Display the results of the lookup. See the property dictionary
+            # at https://51degrees.com/developers/property-dictionary?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-cloud-gettingstarted_console.py&utm_term=analyseevidence for
+            # details of all available properties.
+            # Which of these properties a free resource key returns is not fixed
+            # here. The key is asked for each one, and any it cannot return is
+            # named in a note at the end, so the example stays right whatever
+            # the key includes.
+            missing = []
+            for name in OUTPUT_PROPERTIES:
+                self.outputValue(ip_data, name, message)
+                if ExampleUtils.needs_paid_key(ip_data, name.lower()):
+                    missing.append(name)
+            output("".join(message))
+            return missing
 
     def outputValue(self, ip_data, name, message):
         # Individual result values have a wrapper called

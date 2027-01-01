@@ -230,36 +230,37 @@ class GettingStartedConsole():
     def analyse_evidence(self, evidence, pipeline, output):
 
         # Flow data carries the evidence into the pipeline and the results
-        # out of it.
-        data = pipeline.create_flowdata()
+        # out of it. It is for one request, and is closed at the end of the
+        # with block, once the values needed have been read.
+        with pipeline.create_flowdata() as data:
 
-        # List the evidence.
-        message = ["=" * 79, "Input values:"]
-        for key, value in evidence.items():
-            message.append(f"\t{key}: {value}")
-        output("\n".join(message) + "\n")
+            # List the evidence.
+            message = ["=" * 79, "Input values:"]
+            for key, value in evidence.items():
+                message.append(f"\t{key}: {value}")
+            output("\n".join(message) + "\n")
 
-        # Add the evidence to the flow data.
-        data.evidence.add_from_dict(evidence)
+            # Add the evidence to the flow data.
+            data.evidence.add_from_dict(evidence)
 
-        # Process the flow data. One request to the cloud service returns
-        # the device detection and the IP intelligence results together.
-        data.process()
+            # Process the flow data. One request to the cloud service returns
+            # the device detection and the IP intelligence results together.
+            data.process()
 
-        message = []
-        missing = self.append_results(
-            "Device Detection Results:",
-            ExampleUtils.get_element(data, "device"),
-            self.DEVICE_PROPERTIES,
-            message)
-        message.append("")
-        missing += self.append_results(
-            "IP Intelligence Results:",
-            ExampleUtils.get_element(data, "ip"),
-            self.IP_PROPERTIES,
-            message)
-        output("\n".join(message) + "\n")
-        return missing
+            message = []
+            missing = self.append_results(
+                "Device Detection Results:",
+                ExampleUtils.get_element(data, "device"),
+                self.DEVICE_PROPERTIES,
+                message)
+            message.append("")
+            missing += self.append_results(
+                "IP Intelligence Results:",
+                ExampleUtils.get_element(data, "ip"),
+                self.IP_PROPERTIES,
+                message)
+            output("\n".join(message) + "\n")
+            return missing
 
     @classmethod
     def append_results(cls, heading, element_data, properties, message):
@@ -291,7 +292,6 @@ def create_pipeline(logger, resource_key=None, license_key=None,
     pipelines see the documentation at
     https://51degrees.com/documentation/_pipeline_api__concepts__configuration__builders__index.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-examples-src-fiftyone_pipeline_examples-cloud-mixed-gettingstarted_console.py&utm_term=create-pipeline
     """
-
     return build_pipeline(
         logger,
         GettingStartedConsole.values(),
@@ -351,7 +351,11 @@ def main(argv):
         GettingStartedConsole.print_find_out_more(print)
         return
 
-    GettingStartedConsole().run(pipeline, print)
+    # One pipeline serves every request, so an application makes it once
+    # and keeps it for as long as it runs. This one is closed at the end
+    # of the with block.
+    with pipeline:
+        GettingStartedConsole().run(pipeline, print)
 
 
 if __name__ == "__main__":

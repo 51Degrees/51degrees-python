@@ -96,36 +96,41 @@ if resource_key == "!!YOUR_RESOURCE_KEY!!":
     To get a resource key set up for this example go to https://51degrees.com/configure/GCrtGh1L?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=examples-cloud-gettingstarted.py&utm_term=resource-key-required
     """)
 else:
-
     pipeline = LocationPipelineBuilder(resource_key=resource_key).build()
 
-    # We create a FlowData object from the pipeline
-    # this is used to add evidence to and then process
+    # One pipeline serves every request, so an application makes it once
+    # and keeps it for as long as it runs. This one is closed at the end
+    # of the with block.
+    with pipeline:
 
-    flow_data = pipeline.create_flowdata()
+        # We create a FlowData object from the pipeline
+        # this is used to add evidence to and then process.
+        # A FlowData is for one request. It is closed at the end of the with
+        # block, once the values needed have been read.
+        with pipeline.create_flowdata() as flow_data:
 
-    # Here we add a longitude and latitude as evidence
+            # Here we add a longitude and latitude as evidence
 
-    latitude = "51.458048"
-    longitude = "-0.9822207999999999"
+            latitude = "51.458048"
+            longitude = "-0.9822207999999999"
 
-    flow_data.evidence.add("query.51D_Pos_latitude", latitude)
-    flow_data.evidence.add("query.51D_Pos_longitude", longitude)
+            flow_data.evidence.add("query.51D_Pos_latitude", latitude)
+            flow_data.evidence.add("query.51D_Pos_longitude", longitude)
 
-    # Now we process the FlowData
+            # Now we process the FlowData
 
-    flow_data.process()
+            flow_data.process()
 
-    print("What is at coordinates:" + longitude + ", " + latitude + "?")
+            print("What is at coordinates:" + longitude + ", " + latitude + "?")
 
-    # Show each property, and note any the resource key in use cannot return.
-    missing = []
-    for label, name in DISPLAY_PROPERTIES:
-        print(f"{label}: {get_human_readable(flow_data.location, name)}")
-        if needs_paid_key(flow_data.location, name):
-            missing.append(label)
-    if missing:
-        print(get_paid_key_note(missing, CONTACT_US))
+            # Show each property, and note any the resource key in use cannot return.
+            missing = []
+            for label, name in DISPLAY_PROPERTIES:
+                print(f"{label}: {get_human_readable(flow_data.location, name)}")
+                if needs_paid_key(flow_data.location, name):
+                    missing.append(label)
+            if missing:
+                print(get_paid_key_note(missing, CONTACT_US))
 
 print("=" * 79)
 print("Find out more:")

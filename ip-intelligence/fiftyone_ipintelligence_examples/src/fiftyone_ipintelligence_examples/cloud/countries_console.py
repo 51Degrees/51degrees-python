@@ -105,68 +105,74 @@ class CountriesConsole():
             .add_logger(logger) \
             .build()
 
-        # An engine whose properties the key does not carry has none.
-        engine = pipeline.flow_elements_list[CountriesTranslationCloud.DATA_KEY]
-        if engine.properties:
-            for evidence in EVIDENCE_VALUES:
-                self.analyse_evidence(evidence, pipeline, output)
-        else:
-            # The translated country names are in every paid resource key,
-            # not only the Pro and Bespoke ones.
-            output(ExampleUtils.get_paid_key_note(
-                TRANSLATED_PROPERTIES, CONTACT_US, pro_only=False) + "\n")
+        # One pipeline serves every request, so an application makes it once
+        # and keeps it for as long as it runs. This one is closed at the end
+        # of the with block.
+        with pipeline:
+            # An engine whose properties the key does not carry has none.
+            engine = pipeline.flow_elements_list[CountriesTranslationCloud.DATA_KEY]
+            if engine.properties:
+                for evidence in EVIDENCE_VALUES:
+                    self.analyse_evidence(evidence, pipeline, output)
+            else:
+                # The translated country names are in every paid resource key,
+                # not only the Pro and Bespoke ones.
+                output(ExampleUtils.get_paid_key_note(
+                    TRANSLATED_PROPERTIES, CONTACT_US, pro_only=False) + "\n")
 
     def analyse_evidence(self, evidence, pipeline, output):
 
-        data = pipeline.create_flowdata()
+        # A FlowData is for one request. It is closed at the end of the with
+        # block, once the values needed have been read.
+        with pipeline.create_flowdata() as data:
 
-        message = ["Input values:\n"]
-        for key, value in evidence.items():
-            message.append(f"\t{key}: {value}\n")
-        output("".join(message))
+            message = ["Input values:\n"]
+            for key, value in evidence.items():
+                message.append(f"\t{key}: {value}\n")
+            output("".join(message))
 
-        data.evidence.add_from_dict(evidence)
-        data.process()
+            data.evidence.add_from_dict(evidence)
+            data.process()
 
-        countries = data.get(CountriesTranslationCloud.DATA_KEY)
+            countries = data.get(CountriesTranslationCloud.DATA_KEY)
 
-        message = ["Results:\n"]
+            message = ["Results:\n"]
 
-        # The weighted list gives the countries the address is in, each with
-        # its weighting from 0 to 1.
-        names = ExampleUtils.get_value(
-            countries, "countrynamesgeographicaltranslated")
-        message.append("Countries the address is in, by weighting:\n")
-        if self.has_value(names):
-            for entry in names.value():
-                weighting = entry.get("weighting", 0)
-                message.append(f"\t{entry.get('value')}: {weighting:.0%}\n")
-        else:
-            message.append(f"\t{self.reason(names)}\n")
+            # The weighted list gives the countries the address is in, each with
+            # its weighting from 0 to 1.
+            names = ExampleUtils.get_value(
+                countries, "countrynamesgeographicaltranslated")
+            message.append("Countries the address is in, by weighting:\n")
+            if self.has_value(names):
+                for entry in names.value():
+                    weighting = entry.get("weighting", 0)
+                    message.append(f"\t{entry.get('value')}: {weighting:.0%}\n")
+            else:
+                message.append(f"\t{self.reason(names)}\n")
 
-        # The "All" lists hold every country, the most likely first, and are
-        # aligned by position, so the code and the name at one position
-        # belong to the same country, as the options of a dropdown need.
-        codes = ExampleUtils.get_value(
-            countries, "countrycodesgeographicalall")
-        all_names = ExampleUtils.get_value(
-            countries, "countrynamesgeographicalalltranslated")
-        if self.has_value(codes) and self.has_value(all_names):
-            pairs = list(zip(codes.value(), all_names.value()))
-            message.append(LIST_HEADING + "\n")
-            for code, name in pairs[:LIST_LENGTH]:
-                message.append(f"\t{code}: {name}\n")
-            if len(pairs) > LIST_LENGTH:
-                message.append(f"\tand {len(pairs) - LIST_LENGTH} more\n")
-        else:
-            missing = all_names if self.has_value(codes) else codes
-            message.append(f"Every country: {self.reason(missing)}\n")
+            # The "All" lists hold every country, the most likely first, and are
+            # aligned by position, so the code and the name at one position
+            # belong to the same country, as the options of a dropdown need.
+            codes = ExampleUtils.get_value(
+                countries, "countrycodesgeographicalall")
+            all_names = ExampleUtils.get_value(
+                countries, "countrynamesgeographicalalltranslated")
+            if self.has_value(codes) and self.has_value(all_names):
+                pairs = list(zip(codes.value(), all_names.value()))
+                message.append(LIST_HEADING + "\n")
+                for code, name in pairs[:LIST_LENGTH]:
+                    message.append(f"\t{code}: {name}\n")
+                if len(pairs) > LIST_LENGTH:
+                    message.append(f"\tand {len(pairs) - LIST_LENGTH} more\n")
+            else:
+                missing = all_names if self.has_value(codes) else codes
+                message.append(f"Every country: {self.reason(missing)}\n")
 
-        culture = ExampleUtils.get_value(countries, "sortingcultureused")
-        if self.has_value(culture):
-            message.append(f"Names sorted for: {culture.value()}\n")
+            culture = ExampleUtils.get_value(countries, "sortingcultureused")
+            if self.has_value(culture):
+                message.append(f"Names sorted for: {culture.value()}\n")
 
-        output("".join(message))
+            output("".join(message))
 
     @staticmethod
     def has_value(value):
