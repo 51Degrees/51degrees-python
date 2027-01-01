@@ -20,6 +20,8 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
+import contextlib
+import io
 import requests_mock
 import requests
 import unittest
@@ -33,6 +35,7 @@ from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.pipeline import Pipeline
 from fiftyone_pipeline_core.setheaderelement import SetHeaderElement
 
+from .classes.memorylogger import MemoryLogger
 from .classes.testpipeline import TestPipeline
 from .classes.constants import Constants
 
@@ -333,3 +336,71 @@ class SetHeaderRepeatsTests(unittest.TestCase):
             {"X-Example": value},
             self.headers(source(
                 "own", OwnX_Example=AspectPropertyValue(value=value))))
+
+
+class SetHeaderValueTests(unittest.TestCase):
+
+    def process(self, *elements):
+        logger = MemoryLogger("debug")
+        pipeline = Pipeline([*elements, SetHeaderElement()], logger=logger)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            headers = response_headers(pipeline)
+        self.assertEqual("", output.getvalue())
+        return headers, [(entry["level"], entry["message"])
+                         for entry in logger.memory_log]
+
+    def test_plain_text_is_a_header_value(self):
+        headers, log = self.process(
+            source("own", OwnX_Example="text"),
+            source("device", BrowserAccept_CH=browser_value))
+        self.assertEqual({
+            "X-Example": "text",
+            "Accept-CH": Constants.ACCEPTCH_BROWSER_VALUE}, headers)
+        self.assertEqual([], log)
+
+    def test_a_value_that_is_not_text_does_not_stop_the_others(self):
+        headers, _ = self.process(
+            source("own", OwnX_Example=None, OwnX_Number=5,
+                   OwnX_Unknown="Unknown"),
+            source("device", BrowserAccept_CH=browser_value))
+        self.assertEqual({
+            "X-Example": "", "X-Number": "", "X-Unknown": "",
+            "Accept-CH": Constants.ACCEPTCH_BROWSER_VALUE}, headers)
+
+    def test_metadata_with_no_name_has_the_name_of_its_key(self):
+        headers, log = self.process(
+            ValuesElement("own", {"SetHeaderOwnX-Example": {}},
+                          {"setheaderownx-example": "text"}),
+            source("device", BrowserAccept_CH=browser_value))
+        self.assertEqual({
+            "X-Example": "text",
+            "Accept-CH": Constants.ACCEPTCH_BROWSER_VALUE}, headers)
+        self.assertEqual([], log)
+
+    # The header's name can't be told from a name in lower case.
+    def test_metadata_with_no_readable_name_does_not_stop_the_others(self):
+        headers, log = self.process(
+            ValuesElement("own", {"setheaderownx-example": {}},
+                          {"setheaderownx-example": "text"}),
+            source("device", BrowserAccept_CH=browser_value))
+        self.assertEqual(
+            {"Accept-CH": Constants.ACCEPTCH_BROWSER_VALUE}, headers)
+        self.assertEqual(["warning"], [level for level, _ in log])
+        self.assertIn("setheaderownx-example", log[0][1])
+
+    def test_a_missing_property_is_logged_and_not_printed(self):
+        element = source("device", BrowserAccept_CH=browser_value)
+        element.values = {}
+        headers, log = self.process(element)
+        self.assertEqual({"Accept-CH": ""}, headers)
+        self.assertEqual([("warning", Messages.PROPERTY_NOT_FOUND.format(
+            "SetHeaderBrowserAccept-CH", "device"))], log)
+
+    def test_missing_element_data_is_logged_and_not_printed(self):
+        element = source("device", BrowserAccept_CH=browser_value)
+        element.values = None
+        headers, log = self.process(element)
+        self.assertEqual({"Accept-CH": ""}, headers)
+        self.assertEqual(
+            [("debug", Messages.ELEMENT_NOT_FOUND.format("device"))], log)
