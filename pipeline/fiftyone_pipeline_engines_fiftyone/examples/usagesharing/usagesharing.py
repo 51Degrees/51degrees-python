@@ -35,7 +35,8 @@
 #
 # The 51d.json file contains all the configuration options.
 # These are all optional, so each can be omitted if the default 
-# for that option is sufficient:
+# for that option is sufficient. share_percentage is a proportion from 
+# 0 to 1, where 1 shares every request and 0.1 shares one in ten:
 #
 # @include usagesharing/51d.json
 #

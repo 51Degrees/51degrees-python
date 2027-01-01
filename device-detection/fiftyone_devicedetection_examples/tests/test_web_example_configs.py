@@ -58,6 +58,18 @@ class WebExampleConfigTests(unittest.TestCase):
                 self.assertIn(
                     "json", flowdata.get("jsonbundler").as_dictionary())
 
+    def test_the_share_percentage_is_from_0_to_1(self):
+        # 1 shares every request. A number above it does too, so lowering one
+        # from 100 to 10 would change nothing.
+        for example in WEB_EXAMPLES:
+            with self.subTest(example):
+                config = json.loads(
+                    EXAMPLES.joinpath(example, "config.json").read_text())
+                share = [element["elementParameters"]["share_percentage"]
+                         for element in config["PipelineOptions"]["Elements"]
+                         if element["elementName"] == "ShareUsage"]
+                self.assertEqual([1], share)
+
 
 if __name__ == "__main__":
     unittest.main()
