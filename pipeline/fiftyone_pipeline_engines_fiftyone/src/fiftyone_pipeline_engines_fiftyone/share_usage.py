@@ -36,6 +36,7 @@ import weakref
 from concurrent.futures import ThreadPoolExecutor
 from importlib import metadata
 from importlib.metadata import version
+from urllib.parse import urljoin, urlsplit
 
 import requests
 from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
@@ -161,6 +162,16 @@ def _after_fork(held):
     usage = held()
     if usage is not None:
         usage._after_fork()
+
+
+def _settle_answer(response, *args, **kwargs):
+    # Called with each answer to a message, to settle which is the final one.
+    location = response.headers.get("Location")
+    if location is not None and \
+            urlsplit(response.url).scheme == "https" and \
+            urlsplit(urljoin(response.url, location)).scheme != "https":
+        del response.headers["Location"]
+    return response
 
 
 class ShareUsage(Engine):
@@ -889,7 +900,7 @@ class ShareUsage(Engine):
         # setting a reasonable time out and catching any exceptions
         try:
             response = requests.post(endpoint, headers={"Content-Encoding": "gzip", "Content-Type": "text/xml"}, data=data,
-                          timeout=self.request_timeout)
+                          timeout=self.request_timeout, hooks={"response": _settle_answer})
         except Exception as e:
             self._log(
                 "error",
