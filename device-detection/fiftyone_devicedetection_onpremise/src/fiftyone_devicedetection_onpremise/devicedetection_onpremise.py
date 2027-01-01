@@ -71,7 +71,7 @@ class DeviceDetectionOnPremise(Engine):
         allow_unmatched=None,
         file_system_watcher=False,
         polling_interval=30,
-        update_time_maximum_randomisation=10,
+        update_time_maximum_randomisation=600,
         create_temp_data_copy=True,
         update_matched_useragent=None,
         performance_profile="Balanced",

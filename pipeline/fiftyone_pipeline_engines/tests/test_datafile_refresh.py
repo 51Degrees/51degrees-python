@@ -21,6 +21,7 @@
 # *********************************************************************
 
 import os
+import random
 import shutil
 import tempfile
 import threading
@@ -79,6 +80,17 @@ class DataFileRefreshTests(unittest.TestCase):
 
         self.assertEqual([UpdateStatus.AUTO_UPDATE_SUCCESS], statuses)
         self.assertEqual(["Recording"], self.engine.refreshed)
+
+    def test_a_check_is_put_off_by_up_to_ten_minutes_by_default(self):
+        self.data_file.auto_update = True
+        self.data_file.file_system_watcher = False
+        service = DataFileUpdateService()
+        with mock.patch.object(threading, "Timer") as timer, \
+                mock.patch.object(
+                    random, "randint", side_effect=max) as randint:
+            service.register_data_file(self.data_file)
+        randint.assert_called_once_with(0, 600)
+        self.assertEqual(30 * 60 + 600, timer.call_args[0][0])
 
     def test_an_identifier_given_is_passed_on(self):
         self.data_file.refresh("Other")
