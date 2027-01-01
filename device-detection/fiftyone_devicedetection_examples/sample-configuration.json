@@ -33,6 +33,9 @@
                     // The properties to give, separated by commas, such as
                     // "IsMobile,PlatformName". null gives every property.
                     "restricted_properties": null,
+                    // The properties whose values are indexed, such as "TAC".
+                    // It makes get_profile_ids_for_property_value fast.
+                    "indexed_properties": null,
 
                     // How much of the data file is held in memory: LowMemory,
                     // Balanced, BalancedTemp, HighPerformance, or
@@ -64,6 +67,9 @@
                     "create_temp_data_copy": true,
                     // Use a temporary copy another process has made.
                     "reuse_temp_file": false,
+                    // The folder for the temporary copy and for a download. null
+                    // puts the copy in the working directory.
+                    "temp_directory": null,
 
                     // Updates of the data file. auto_update and
                     // update_on_start need a license key. null is false.
@@ -75,7 +81,7 @@
                     // Minutes between checks for an update.
                     "polling_interval": 30,
                     // The most seconds added at random to that.
-                    "update_time_maximum_randomisation": 10,
+                    "update_time_maximum_randomisation": 600,
                     // The product to download, such as "V4TAC".
                     "data_update_product_type": null,
                     "data_update_url": "https://distributor.51degrees.com/api/v2/download",
@@ -83,6 +89,9 @@
                     // parameters the 51Degrees distributor needs to that URL.
                     "data_update_use_url_formatter": true,
                     "data_update_verify_md5": true,
+                    // Whether to send the date of the data file, so that only
+                    // a newer one is downloaded.
+                    "verify_if_modified_since": true,
                     // Save the downloaded file, or keep it in memory.
                     "download": true
                 }
@@ -110,6 +119,11 @@
                         // The default, unless the _51DEGREES_CLOUD_ENDPOINT
                         // environment variable gives another.
                         "cloud_endpoint": "https://cloud.51degrees.com/api/v4/",
+                        // The whole address of one endpoint. null makes it
+                        // from cloud_endpoint.
+                        "data_endpoint": null,
+                        "properties_endpoint": null,
+                        "evidence_keys_endpoint": null,
                         // The Origin header to send, for a resource key
                         // limited to certain domains.
                         "cloud_request_origin": null,
@@ -188,6 +202,9 @@
                     "max_queue_size": null,
                     // Headers not to share, separated by commas.
                     "header_blacklist": [],
+                    // Requests not to share, as evidence key and value, such
+                    // as "header.user-agent:my-monitor".
+                    "ignore_flow_data_evidence_filter": null,
                     // Share evidence again for each session, told apart by
                     // the cookie named.
                     "track_session": false,
