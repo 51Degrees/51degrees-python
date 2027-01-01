@@ -925,7 +925,8 @@ class CloudRequestEngine(Engine):
         """!
         Validate the JSON response from the cloud service. Each entry in
         the warnings list of the response is given as a warning, with the
-        licence key hidden, and does not fail the request.
+        licence key hidden, and does not fail the request. An error names
+        the address of the request.
 
         @type: Response
         @param: Response returned from the cloud service.
@@ -935,6 +936,11 @@ class CloudRequestEngine(Engine):
 
         has_data = cloud_response.text and cloud_response.text.strip()
         messages = []
+        # The address make_cloud_request called, or the one the response
+        # gives where it is validated on its own.
+        address = self._endpoint_of(
+            getattr(self._hidden, "address", None)
+            or getattr(cloud_response, "url", None) or self.baseURL)
 
         if has_data and check_for_error_messages:
             # The status goes with the error, so a caller can tell a
@@ -952,8 +958,17 @@ class CloudRequestEngine(Engine):
                     f' with content "{cloud_response.text}".\nError: "{type(e).__name__}: {e}"')
             if unreadable is not None:
                 # Raised outside the handler, so it has no context.
+                if cloud_response.status_code != 200:
+                    unreadable = Constants.EXCEPTION_CLOUD_ERROR.format(
+                        Constants.MESSAGE_ERROR_CODE_RETURNED.format(
+                            address, cloud_response.status_code,
+                            cloud_response.text))
+                headers = self._hide_in_headers(
+                    getattr(cloud_response, "headers", None) or {})
                 raise CloudRequestException(
-                    self.masked(unreadable), cloud_response.status_code)
+                    self.masked(unreadable + self._retry_after(
+                        cloud_response.status_code, headers)),
+                    cloud_response.status_code, headers)
 
             has_errors = "errors" in json_response and len(json_response["errors"])
             has_data = len(json_response) > (1 if has_errors else 0)
@@ -973,17 +988,16 @@ class CloudRequestEngine(Engine):
         # in the response then add an explanation to the list of
         # messages.
         if not messages and not has_data:
-            message = Constants.MESSAGE_NO_DATA_IN_RESPONSE.format(
-                self.masked(cloud_response.url))
+            message = Constants.MESSAGE_NO_DATA_IN_RESPONSE.format(address)
             messages.append(message)
 
         # If there were no errors returned but the response code was non
         # success then throw an exception.
         if not messages and cloud_response.status_code != 200:
             message = Constants.MESSAGE_ERROR_CODE_RETURNED.format(
-                self.baseURL,
+                address,
                 cloud_response.status_code,
-                cloud_response.json(),
+                cloud_response.text,
             )
             messages.append(message)
 
@@ -995,10 +1009,13 @@ class CloudRequestEngine(Engine):
         # one raised.
         headers = self._hide_in_headers(cloud_response.headers)
         hidden = self._values_to_hide()
+        # Given once, in the message of the one raised.
+        retry_after = self._retry_after(cloud_response.status_code, headers)
         errors = [
             CloudRequestException(
-                self.masked(Constants.EXCEPTION_CLOUD_ERROR.format(message),
-                            hidden),
+                self.masked(
+                    Constants.EXCEPTION_CLOUD_ERROR.format(message)
+                    + (retry_after if len(messages) == 1 else ""), hidden),
                 cloud_response.status_code,
                 headers,
             )
@@ -1007,11 +1024,27 @@ class CloudRequestEngine(Engine):
         if len(errors) == 1:
             raise errors[0]
         raise CloudRequestException(
-            Constants.EXCEPTION_CLOUD_ERRORS_MULTIPLE,
+            self.masked(
+                Constants.EXCEPTION_CLOUD_ERRORS_MULTIPLE + retry_after,
+                hidden),
             cloud_response.status_code,
             headers,
             errors,
         )
+
+    @staticmethod
+    def _retry_after(status, headers):
+
+        """!
+        What the message of an error says of the Retry-After header, or
+        empty text where the status is not 429 or there is no such header.
+        """
+
+        if status == Constants.HTTP_TOO_MANY_REQUESTS:
+            for name, value in headers.items():
+                if str(name).lower() == Constants.RETRY_AFTER_HEADER:
+                    return Constants.MESSAGE_RETRY_AFTER.format(value)
+        return ""
 
     def masked(self, text, hidden=None):
 
@@ -1270,7 +1303,7 @@ class CloudRequestEngine(Engine):
         except Exception as error:
             # An interrupt or an exit is no failure of the request, so a
             # BaseException that isn't an Exception goes on as it came.
-            self._values_to_hide().hide_in_error(error)
+            self._settle_error_text(error)
             raise
 
         try:
@@ -1284,6 +1317,7 @@ class CloudRequestEngine(Engine):
                         self._endpoint_of(url), status),
                     status, {})
 
+            self._hidden.address = url
             self.validate_response(cloudResponse)
             return self._hide_key_in_answer(cloudResponse.text)
         except CloudRequestException:
@@ -1291,8 +1325,13 @@ class CloudRequestEngine(Engine):
             raise
         except Exception as error:
             # The response is the HTTP client's, and reading it can fail.
-            self._values_to_hide().hide_in_error(error)
+            self._settle_error_text(error)
             raise
+        finally:
+            self._hidden.address = None
+
+    def _settle_error_text(self, error):
+        self._values_to_hide((self.resource_key,)).hide_in_error(error)
 
     def _endpoint_of(self, url):
 

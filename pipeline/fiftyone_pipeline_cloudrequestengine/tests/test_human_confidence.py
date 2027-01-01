@@ -1125,7 +1125,7 @@ class HumanConfidenceTests(unittest.TestCase):
             text = property(lambda self: self.read("text"))
             url = property(lambda self: self.read("url"))
 
-        for failing in ("text", "url", "status_code"):
+        for failing in ("text", "status_code"):
             with self.subTest(failing=failing):
                 page = self.transactions.issue()
                 error = OSError(" ".join(

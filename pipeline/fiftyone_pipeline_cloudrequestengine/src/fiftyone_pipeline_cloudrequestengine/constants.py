@@ -55,7 +55,7 @@ class Constants:
 
     # No Data in response message to be set in exception when cloud neither
     # return any data nor any error messages
-    MESSAGE_NO_DATA_IN_RESPONSE = "No data in response from cloud service at {}"
+    MESSAGE_NO_DATA_IN_RESPONSE = "No data in response from cloud service at '{}'"
 	
     # Message when multiple errors are returned from cloud service
     EXCEPTION_CLOUD_ERRORS_MULTIPLE = \
@@ -108,6 +108,12 @@ class Constants:
     
     # error message when non-success status is returned.
     MESSAGE_ERROR_CODE_RETURNED = "Cloud service at '{}' returned status code '{}' with content {}"
+
+    # The HTTP status that says too many requests were made, the header that
+    # says when to ask again, and what the error's message then says of it.
+    HTTP_TOO_MANY_REQUESTS = 429
+    RETRY_AFTER_HEADER = "retry-after"
+    MESSAGE_RETRY_AFTER = " The Retry-After header of the answer is '{}'."
 
     # The statuses of a redirect, which a request to the cloud service
     # never follows, and the error it gives instead. The first value is the
