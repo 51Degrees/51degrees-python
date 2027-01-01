@@ -29,11 +29,14 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from fiftyone_pipeline_core.elementdata_dictionary import \
     ElementDataDictionary
 from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+
+from .classes.memorylogger import MemoryLogger
 
 UPDATE_URL = "http://127.0.0.1:9/update"
 
@@ -145,6 +148,43 @@ class PipelineConfigurationTests(unittest.TestCase):
         element = pipeline.get_element("configured")
         self.assertFalse(element.data_update_verify_md5)
         self.assertEqual(UPDATE_URL, element.data_update_url)
+
+    def build(self, builder):
+        return builder.build_from_configuration({"PipelineOptions": {
+            "Elements": [{
+                "elementName": Configured.__name__,
+                "elementPath": __name__}]}})
+
+    def test_the_logger_of_the_builder_is_used(self):
+        """!
+        A pipeline built from a configuration logs to the logger given to
+        the builder, as one built in code does.
+        """
+
+        logger = MemoryLogger("info")
+        pipeline = self.build(PipelineBuilder().add_logger(logger))
+
+        self.assertIs(logger, pipeline.logger)
+        pipeline.log("info", "a message")
+        self.assertEqual(
+            ["a message"], [entry["message"] for entry in logger.memory_log])
+
+    def test_the_data_file_update_service_of_the_builder_is_used(self):
+        """!
+        The data file update service given to the builder is registered with
+        a pipeline built from a configuration, and a builder given none
+        leaves the engines to make one.
+        """
+
+        service = mock.Mock()
+        pipeline = self.build(
+            PipelineBuilder({"data_file_update_service": service}))
+
+        self.assertIs(
+            service, getattr(pipeline, "data_file_update_service", None))
+        service.register_pipeline.assert_called_once_with(pipeline)
+        self.assertFalse(hasattr(
+            self.build(PipelineBuilder()), "data_file_update_service"))
 
 
 if __name__ == "__main__":

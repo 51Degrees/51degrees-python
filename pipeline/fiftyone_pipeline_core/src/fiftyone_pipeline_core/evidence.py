@@ -20,6 +20,8 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
+from collections.abc import Mapping
+
 from .elementdata import _FlowDataDict, _own_attribute
 from .messages import Messages
 
@@ -28,6 +30,11 @@ from .messages import Messages
 # the request line. It is not evidence, so filter() always sets it aside,
 # whatever the elements' filters accept.
 HTTP_REQUEST_KEY = "server.http-request"
+
+# The parts of the request line, which the web integration gives on the web
+# request alone. filter() adds the ones an element accepts.
+REQUEST_LINE_KEYS = (
+    "server.request-method", "server.request-path", "server.request-query")
 
 # The attributes that hold Evidence values.
 _VALUES = ("evidence", "unaccepted")
@@ -97,13 +104,14 @@ class Evidence:
         @type evidence_dictionary: dict
         @param evidence_dictionary: Dict of evidence
         @raise Exception: once the FlowData has finished processing
+        @raise TypeError: where evidence_dictionary is not a dict
         """
 
         if self.flowdata.processed:
             raise Exception(Messages.FLOW_DATA_FINISHED.format("Evidence"))
 
         if not isinstance(evidence_dictionary, dict):
-            self.flowdata.set_error("core", "Must pass valid dictionary.")
+            raise TypeError("Must pass valid dictionary.")
 
         for key, value in evidence_dictionary.items():
             self.add(key, value)
@@ -158,6 +166,7 @@ class Evidence:
         `filter_evidence_key` when a key is checked. The keys that do not
         pass, and that no FlowElement keeps with `keeps_evidence_key`, go to
         get_unaccepted(), and so does the web request under HTTP_REQUEST_KEY.
+        The parts of its request line that a FlowElement accepts are added.
         """
 
         if self.evidence_filtered:
@@ -174,4 +183,23 @@ class Evidence:
                 self.unaccepted[key] = self.evidence.pop(key)
                 del self.keys[str(key).lower()]
 
+        self._add_request_line(accepted)
+
         self.evidence_filtered = True
+
+    def _add_request_line(self, accepted):
+
+        # Only the parts an element accepts are added, so a Pipeline with no
+        # such element carries no new values. None is added where the web
+        # request lacks one, as a web integration gives all three or none, or
+        # where the caller added one, so the parts never come from two places.
+        web_request = next(
+            (value for key, value in self.unaccepted.items()
+             if str(key).lower() == HTTP_REQUEST_KEY), None)
+        if not isinstance(web_request, Mapping) or any(
+                key in self.keys or web_request.get(key) is None
+                for key in REQUEST_LINE_KEYS):
+            return
+        for key in REQUEST_LINE_KEYS:
+            if accepted.filter_evidence_key(key):
+                self.add(key, web_request[key])

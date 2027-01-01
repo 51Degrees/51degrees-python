@@ -20,9 +20,12 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
+import contextlib
+import io
 import requests_mock
 import requests
 import unittest
+from flask import Response
 from parameterized import parameterized
 
 from fiftyone_pipeline_core.messages import Messages
@@ -33,6 +36,7 @@ from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.pipeline import Pipeline
 from fiftyone_pipeline_core.setheaderelement import SetHeaderElement
 
+from .classes.memorylogger import MemoryLogger
 from .classes.testpipeline import TestPipeline
 from .classes.constants import Constants
 
@@ -264,3 +268,198 @@ class SetHeaderMultiPipelineTests(unittest.TestCase):
         for _ in range(3):
             self.assertEqual({}, response_headers(pipeline))
         self.assertEqual(1, CountingSetHeaderElement.scans)
+
+
+# Element data that raises for a property it does not hold, as an engine's
+# does.
+class RaisingData(ElementDataDictionary):
+
+    def get_internal(self, key):
+        return self.contents[key]
+
+
+# An element with the property metadata and the values given.
+class ValuesElement(FlowElement):
+
+    def __init__(self, datakey, properties, values):
+        super(ValuesElement, self).__init__()
+        self.datakey = datakey
+        self.properties = properties
+        self.values = values
+
+    def process_internal(self, flowdata):
+        if self.values is not None:
+            flowdata.set_element_data(
+                RaisingData(self, dict(self.values)))
+
+
+def source(datakey, **headers):
+    # Each name is the property's name after SetHeader, with _ for -.
+    names = {"SetHeader" + name.replace("_", "-"): value
+             for name, value in headers.items()}
+    return ValuesElement(
+        datakey, {name: {"name": name} for name in names},
+        {name.lower(): value for name, value in names.items()})
+
+
+class SetHeaderRepeatsTests(unittest.TestCase):
+
+    def headers(self, *elements):
+        return response_headers(Pipeline([*elements, SetHeaderElement()]))
+
+    # The Set Headers Element page of the specification has each segment
+    # added only if the header does not have it yet.
+    def test_an_entry_is_given_once(self):
+        self.assertEqual(
+            {"Accept-CH": "Sec-CH-UA,Sec-CH-UA-Mobile,Sec-CH-UA-Model"},
+            self.headers(source(
+                "device",
+                BrowserAccept_CH=AspectPropertyValue(
+                    value="Sec-CH-UA,Sec-CH-UA-Mobile"),
+                HardwareAccept_CH=AspectPropertyValue(
+                    value="Sec-CH-UA-Mobile, Sec-CH-UA,Sec-CH-UA-Model"))))
+
+    def test_a_repeat_in_one_value_is_left_out(self):
+        self.assertEqual(
+            {"Accept-CH": "A,B"},
+            self.headers(source(
+                "device", BrowserAccept_CH=AspectPropertyValue(
+                    value="A,B,A"))))
+
+    # A comma in quoted text or in brackets does not separate entries.
+    @parameterized.expand([
+        ('ch-ua=(self "https://a.example"  "https://b.example"), ch-dpr=*',),
+        ('{"group":"a","max_age":1},{"group":"b","max_age":1}',),
+        ('a="x, x, \\", x", b',),
+        ("A, B",)])
+    def test_a_value_with_no_repeat_is_unchanged(self, value):
+        self.assertEqual(
+            {"X-Example": value},
+            self.headers(source(
+                "own", OwnX_Example=AspectPropertyValue(value=value))))
+
+
+class SetHeaderValueTests(unittest.TestCase):
+
+    def process(self, *elements):
+        logger = MemoryLogger("debug")
+        pipeline = Pipeline([*elements, SetHeaderElement()], logger=logger)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            headers = response_headers(pipeline)
+        self.assertEqual("", output.getvalue())
+        return headers, [(entry["level"], entry["message"])
+                         for entry in logger.memory_log]
+
+    def test_plain_text_is_a_header_value(self):
+        headers, log = self.process(
+            source("own", OwnX_Example="text"),
+            source("device", BrowserAccept_CH=browser_value))
+        self.assertEqual({
+            "X-Example": "text",
+            "Accept-CH": Constants.ACCEPTCH_BROWSER_VALUE}, headers)
+        self.assertEqual([], log)
+
+    def test_a_value_that_is_not_text_does_not_stop_the_others(self):
+        headers, _ = self.process(
+            source("own", OwnX_Example=None, OwnX_Number=5,
+                   OwnX_Unknown="Unknown"),
+            source("device", BrowserAccept_CH=browser_value))
+        self.assertEqual({
+            "X-Example": "", "X-Number": "", "X-Unknown": "",
+            "Accept-CH": Constants.ACCEPTCH_BROWSER_VALUE}, headers)
+
+    def test_metadata_with_no_name_has_the_name_of_its_key(self):
+        headers, log = self.process(
+            ValuesElement("own", {"SetHeaderOwnX-Example": {}},
+                          {"setheaderownx-example": "text"}),
+            source("device", BrowserAccept_CH=browser_value))
+        self.assertEqual({
+            "X-Example": "text",
+            "Accept-CH": Constants.ACCEPTCH_BROWSER_VALUE}, headers)
+        self.assertEqual([], log)
+
+    # The header's name can't be told from a name in lower case.
+    def test_metadata_with_no_readable_name_does_not_stop_the_others(self):
+        headers, log = self.process(
+            ValuesElement("own", {"setheaderownx-example": {}},
+                          {"setheaderownx-example": "text"}),
+            source("device", BrowserAccept_CH=browser_value))
+        self.assertEqual(
+            {"Accept-CH": Constants.ACCEPTCH_BROWSER_VALUE}, headers)
+        self.assertEqual(["warning"], [level for level, _ in log])
+        self.assertIn("setheaderownx-example", log[0][1])
+
+    def test_a_missing_property_is_logged_and_not_printed(self):
+        element = source("device", BrowserAccept_CH=browser_value)
+        element.values = {}
+        headers, log = self.process(element)
+        self.assertEqual({"Accept-CH": ""}, headers)
+        self.assertEqual([("warning", Messages.PROPERTY_NOT_FOUND.format(
+            "SetHeaderBrowserAccept-CH", "device"))], log)
+
+    def test_missing_element_data_is_logged_and_not_printed(self):
+        element = source("device", BrowserAccept_CH=browser_value)
+        element.values = None
+        headers, log = self.process(element)
+        self.assertEqual({"Accept-CH": ""}, headers)
+        self.assertEqual(
+            [("debug", Messages.ELEMENT_NOT_FOUND.format("device"))], log)
+
+
+# The web integration page of the specification has a value appended to a
+# header the response already has.
+class SetResponseHeaderTests(unittest.TestCase):
+
+    def respond(self, value, present=(), name="Accept-CH", times=1):
+        flowdata = Pipeline([]).create_flowdata()
+        flowdata.data = {
+            "set-headers": {"responseheaderdictionary": {name: value}}}
+        response = Response("")
+        for line in present:
+            response.headers.add(*line)
+        for _ in range(times):
+            self.assertIs(response, set_response_header(flowdata, response))
+        return response.headers.getlist(name)
+
+    def test_a_header_the_response_lacks_is_set(self):
+        self.assertEqual(
+            ["Sec-CH-UA, Sec-CH-UA-Mobile"],
+            self.respond("Sec-CH-UA,Sec-CH-UA-Mobile"))
+
+    def test_a_value_is_appended_to_the_header(self):
+        self.assertEqual(
+            ["Sec-CH-Own, Sec-CH-UA, Sec-CH-UA-Mobile"],
+            self.respond("Sec-CH-UA,Sec-CH-UA-Mobile",
+                         [("accept-ch", "Sec-CH-Own")]))
+
+    def test_every_line_of_the_header_is_kept(self):
+        self.assertEqual(
+            ["A, B, C"],
+            self.respond("B,C", [("Accept-CH", "A"), ("Accept-CH", "B")]))
+
+    def test_an_empty_header_is_set(self):
+        self.assertEqual(["A"], self.respond("A", [("Accept-CH", "")]))
+
+    def test_a_second_call_adds_nothing(self):
+        for present in ([], [("Accept-CH", "Sec-CH-Own")]):
+            with self.subTest(present=present):
+                self.assertEqual(
+                    self.respond("Sec-CH-UA,Sec-CH-UA-Mobile", present),
+                    self.respond(
+                        "Sec-CH-UA,Sec-CH-UA-Mobile", present, times=2))
+
+    def test_a_second_call_adds_nothing_beside_quoted_text(self):
+        own = 'geolocation=(self "https://a.example/?b=1,2")'
+        for times in (1, 2):
+            with self.subTest(times=times):
+                self.assertEqual(
+                    [own + ", ch-ua=*, ch-dpr=*"],
+                    self.respond(
+                        "ch-ua=*,ch-dpr=*", [("Permissions-Policy", own)],
+                        "Permissions-Policy", times))
+
+    def test_an_empty_value_leaves_the_header_alone(self):
+        self.assertEqual(
+            ["Sec-CH-Own"],
+            self.respond("", [("Accept-CH", "Sec-CH-Own")]))

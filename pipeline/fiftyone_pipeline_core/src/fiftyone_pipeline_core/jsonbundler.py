@@ -31,6 +31,25 @@ from .elementdata_pool import ElementDataPool
 # a value as an object with one member, value, holding the text.
 WKT_TYPES = ("wkt", "wktstring", "wkb", "wkbr")
 
+# The raw weighting of a weighted value whose weighting is 1.
+RAW_WEIGHTING_MAX = 65535
+
+
+def _add_raw_weighting(written):
+
+    # The specification writes a weighted value with its raw weighting, from
+    # 0 to 65535, under rawweighting. The engines give its weighting, from 0
+    # to 1, which stays beside it. Rounding gives back the whole number the
+    # weighting was divided from. A record with any other keys, or with a
+    # weighting that is not from 0 to 1, is not a weighted value.
+    if len(written) == 2 and "value" in written and "weighting" in written:
+        weighting = written["weighting"]
+        if (isinstance(weighting, (int, float))
+                and not isinstance(weighting, bool)
+                and 0 <= weighting <= 1):
+            written["rawweighting"] = round(weighting * RAW_WEIGHTING_MAX)
+    return written
+
 
 def json_value(value):
 
@@ -38,7 +57,8 @@ def json_value(value):
     A value as JSON can hold it. A point in time, which JSON has no type
     for, is ISO 8601 text, as the other Pipeline languages write it, with no
     trailing zeros in a fraction of a second. Lists and dicts are converted
-    item by item, and anything else is returned as it is.
+    item by item, a weighted value is given its rawweighting, and anything
+    else is returned as it is.
     """
 
     if isinstance(value, (datetime.datetime, datetime.date, datetime.time)):
@@ -51,7 +71,8 @@ def json_value(value):
     if isinstance(value, (list, tuple)):
         return [json_value(item) for item in value]
     if isinstance(value, dict):
-        return {key: json_value(item) for key, item in value.items()}
+        return _add_raw_weighting(
+            {key: json_value(item) for key, item in value.items()})
     return value
 
 class JSONBundlerElement(FlowElement):
@@ -121,7 +142,7 @@ class JSONBundlerElement(FlowElement):
             elif value is not None:
                 written[key] = json_value(value)
 
-        return written
+        return _add_raw_weighting(written)
 
     def process_internal(self, flowdata):
 
@@ -180,7 +201,11 @@ class JSONBundlerElement(FlowElement):
 
                     if("evidenceproperties" in propertymeta):
 
-                        delayed_evidence_properties_list = list(filter(lambda x: x in delay_execution_list, propertymeta["evidenceproperties"]))
+                        # The property keys are in lower case, and the
+                        # metadata can name them in any case.
+                        delayed_evidence_properties_list = list(filter(
+                            lambda x: x in delay_execution_list,
+                            [name.lower() for name in propertymeta["evidenceproperties"]]))
 
                         if len(delayed_evidence_properties_list):
                             

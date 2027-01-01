@@ -277,17 +277,25 @@ class Pipeline:
     def get_element(self, key):
 
         """!
-        Get a flowElement by its name.
+        Get a flowElement by its name, in any letter case. Where the names of
+        two differ only in case, the one in the case given is returned.
 
         @type key: string
         @param key: name of flowElement
 
         @rtype: FlowElement
         @return: Returns the FlowElement indicated
+        @raise KeyError: where no flowElement has the name
 
         """
 
-        return self.flow_elements_list[key]
+        elements = self.flow_elements_list
+        if key not in elements:
+            folded = str(key).lower()
+            for datakey, flow_element in elements.items():
+                if str(datakey).lower() == folded:
+                    return flow_element
+        return elements[key]
 
     def get_evidence_key_filter(self):
 

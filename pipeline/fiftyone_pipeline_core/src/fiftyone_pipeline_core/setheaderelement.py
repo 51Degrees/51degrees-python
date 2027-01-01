@@ -30,6 +30,45 @@ from .messages import Messages
 # header.
 SET_HEADER_PREFIX = "SetHeader"
 
+def header_entries(value):
+
+    """!
+    The entries of a header's value, which commas separate, each with any
+    spaces around it. A comma in quoted text or in brackets is part of an
+    entry.
+
+    @type value: string
+    @param value: The value of a header
+    @rtype: list
+    @return: The entries, which joined with commas give the value
+    """
+
+    if not any(character in value for character in '"([{'):
+        return value.split(",")
+
+    entries = []
+    start = depth = 0
+    quoted = escaped = False
+    for index, character in enumerate(value):
+        if quoted:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                quoted = False
+        elif character == '"':
+            quoted = True
+        elif character in "([{":
+            depth += 1
+        elif character in ")]}":
+            depth -= 1
+        elif character == "," and depth <= 0:
+            entries.append(value[start:index])
+            start = index + 1
+    entries.append(value[start:])
+    return entries
+
 class SetHeaderElement(FlowElement):
 
     """!
@@ -141,7 +180,10 @@ class SetHeaderElement(FlowElement):
                 # Property keys are in lower case, and only a name that
                 # starts with SetHeader is for a response header.
                 if propertykey.startswith(SET_HEADER_PREFIX.lower()):
-                    setHeader_element_list.append(propertymeta["name"])
+                    name = self._get_property_name(
+                        pipeline, flow_element, propertykey, propertymeta)
+                    if name is not None:
+                        setHeader_element_list.append(name)
 
             # Add SetHeader element list in dict against flowElement.datakey as key
             if setHeader_element_list:
@@ -149,10 +191,30 @@ class SetHeaderElement(FlowElement):
         
         return setHeader_properties_dict
 
+    def _get_property_name(
+            self, pipeline, flow_element, propertykey, propertymeta):
+
+        # The name in the property's metadata, or where that has none, the key
+        # the element itself holds the property under, as get_properties gives
+        # the keys in lower case. None where neither says which header it is,
+        # so that the other headers are still set.
+        if "name" in propertymeta:
+            return propertymeta["name"]
+        name = next(
+            (key for key in getattr(flow_element, "properties", {})
+             if key.lower() == propertykey), propertykey)
+        try:
+            self.get_response_header_name(name)
+        except Exception as error:
+            pipeline.log("warning", str(error))
+            return None
+        return name
+
     def get_response_header_value(self, flowData, setHeader_properties_dict):
 
         """!
-        Get response header value using set header properties from FlowData
+        Get response header value using set header properties from FlowData.
+        An entry that several values for one header have is given once.
         
         @type flowdata: FlowData 
         @param flowdata: A processed FlowData object containing setheader properties
@@ -188,14 +250,25 @@ class SetHeaderElement(FlowElement):
                 else:
                     response_headers_dict[response_header] = setHeader_value
 
-        return response_headers_dict
+        return {
+            response_header: self._without_repeats(value)
+            for response_header, value in response_headers_dict.items()}
+
+    @staticmethod
+    def _without_repeats(value):
+
+        # The first of each entry, with the spaces it came with.
+        entries = {}
+        for entry in header_entries(value):
+            entries.setdefault(entry.strip(), entry)
+        return ",".join(entries.values())
 
     def get_property_value(self, flowData, element_key, property_key):
 
         """!
         Try to get the value for the given element and property.
-        If the value cannot be found or is null/unknown, then ""
-        will be returned.
+        If the value cannot be found, is null/unknown, or is not text, then
+        "" will be returned. The value can be an AspectPropertyValue or text.
 
         @param flowData: A processed FlowData instance to get the value from.
         @param element_key: Key for the element data to get the value from
@@ -211,18 +284,25 @@ class SetHeaderElement(FlowElement):
             # Get the elementData from flowData that contains required property.
             element_data = flowData.get(element_key)
         except Exception:
-            print(Messages.ELEMENT_NOT_FOUND.format(element_key))
+            # An element that failed has its error logged already.
+            flowData.pipeline.log(
+                "debug", Messages.ELEMENT_NOT_FOUND.format(element_key))
             return ""
 
         try:
             property = element_data[property_key.lower()]
         except:
-            print(Messages.PROPERTY_NOT_FOUND.format(property_key, element_key))
+            flowData.pipeline.log(
+                "warning",
+                Messages.PROPERTY_NOT_FOUND.format(property_key, element_key))
             return ""
 
-        if property.has_value() and property.value() != "Unknown":
-            value = property.value()
+        if hasattr(property, "has_value"):
+            value = property.value() if property.has_value() else ""
         else:
+            value = property
+
+        if not isinstance(value, str) or value == "Unknown":
             value = ""
 
         return value
