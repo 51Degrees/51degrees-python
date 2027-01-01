@@ -14,6 +14,8 @@
 # so the steps set it here.
 $env:_51DEGREES_WARNINGS_AS_ERRORS = 'true'
 
+. (Join-Path $PSScriptRoot 'pip-retries.ps1')
+
 # Runs $Step for each affected product, or for each of $Products when given.
 # Every product is run even when an earlier one fails, so one run reports
 # every broken product, and the step fails at the end if any did. A pull
