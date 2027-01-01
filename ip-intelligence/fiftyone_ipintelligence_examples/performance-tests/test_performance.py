@@ -20,6 +20,13 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
+# Times IP Intelligence lookups made from web requests, in the same form as
+# the Device Detection benchmark in
+# device-detection/fiftyone_devicedetection_examples/performance-tests. Each
+# IP address in the evidence file is made the client address of a mock Flask
+# request, whose evidence the pipeline then processes. The performance step
+# runs it on the free Lite data file, so it needs no licensed file.
+
 import sys
 import json
 import argparse

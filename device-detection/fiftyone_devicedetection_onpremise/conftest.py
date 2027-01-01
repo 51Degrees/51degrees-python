@@ -20,6 +20,13 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
+# Every warning the test run raises is an error when
+# _51DEGREES_WARNINGS_AS_ERRORS is "true", ignoring case, as it is in the
+# builds 51Degrees runs: Python's own (DeprecationWarning, ResourceWarning and
+# the rest), pytest's, and those of the packages the tests use. A run anywhere
+# else shows them and goes on. setup.py reads the same variable for the native
+# build.
+
 import os
 
 

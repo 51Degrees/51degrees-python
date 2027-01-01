@@ -20,6 +20,10 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
+# The tests that call the live cloud service are marked live here, so the
+# released test files stay as they are. ci/run-integration-tests.ps1 leaves
+# the live tests out when no resource key is passed, and the other tests run.
+
 from pathlib import Path
 
 import pytest

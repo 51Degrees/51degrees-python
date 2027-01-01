@@ -20,6 +20,12 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
+# The data file update example names a product to the 51Degrees distributor
+# only when it is given one. With none given it names none, so a license key
+# that holds one product is served that product. No pipeline is built and
+# nothing is downloaded, so these tests need no license key and no data
+# file.
+
 import os
 import tempfile
 import unittest

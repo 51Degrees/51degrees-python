@@ -19,6 +19,24 @@
 # in the end user terms of the application under an appropriate heading,
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
+
+# A Human Confidence gate in front of a retailer's product pages and price
+# API, using only Python's standard library and requests. Run it, then open
+# http://localhost:5151/products/1
+#
+#   _51DEGREES_RESOURCE_KEY=... _51DEGREES_LICENSE_KEY=... \
+#     python humanconfidence_gate.py
+#
+# Environment variables:
+#   _51DEGREES_RESOURCE_KEY        goes in the holding page
+#   _51DEGREES_LICENSE_KEY         stays on the server, and redeems
+#   _51DEGREES_CLOUD_ENDPOINT      the API base, ending /api/v4/
+#   _51DEGREES_EXAMPLE_HTTP_PORTS  the port, 5151 unless set
+#   _51DEGREES_GA4_MEASUREMENT_ID  your GA4 measurement ID, G-..., to send
+#                                  Human Confidence to Google Analytics
+#   _51DEGREES_GA4_API_SECRET      a Measurement Protocol API secret for
+#                                  that stream, which stays on the server
+#   _51DEGREES_GA4_ENDPOINT        GA4's collect address, unless set
 import json
 import os
 import re

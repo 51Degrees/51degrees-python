@@ -20,6 +20,11 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
+# Runs the cloud countries example as it runs from a fresh clone, with no
+# resource key set. It must end without an error, name the environment
+# variable to set, give the tagged link to the page where a key is created,
+# and end with its Find out more section.
+
 import io
 import logging
 import os

@@ -19,6 +19,8 @@
 # in the end user terms of the application under an appropriate heading,
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
+# The descriptions of the match metric properties, as the on-premise device
+# detection specification gives them.
 DEVICE_ID_DESCRIPTION = ('Contains the profile ids of the matching profiles, '
                          'separated by a hyphen symbol. For example '
                          '[HardwareId]-[PlatformId]-[BrowserId]-[CrawlerId]. '
