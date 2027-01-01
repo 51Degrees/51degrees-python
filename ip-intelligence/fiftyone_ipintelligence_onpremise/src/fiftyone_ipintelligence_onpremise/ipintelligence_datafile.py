@@ -45,9 +45,9 @@ class IpIntelligenceDataFile(DataFile):
     def _needs_license_key(self, url):
 
         """!
-        Whether the URL is the Distributor's and has no License Key in it.
-        The Distributor serves nothing without one, so an update that an
-        application asks for then checks the file in place.
+        Whether the URL is the Distributor's update address with no License
+        Key in it. That address serves nothing without one, so an update that
+        an application asks for then checks the file in place.
         @returns bool
         """
 

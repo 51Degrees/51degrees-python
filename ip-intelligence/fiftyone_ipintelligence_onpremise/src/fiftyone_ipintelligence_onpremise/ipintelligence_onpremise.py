@@ -150,8 +150,7 @@ class IpIntelligenceOnPremise(Engine):
         # watcher needs none.
         auto_update = bool(auto_update)
         update_on_start = bool(update_on_start)
-        no_key = data_update_url == DISTRIBUTOR_URL and not licence_keys
-        if no_key:
+        if data_update_url == DISTRIBUTOR_URL and not licence_keys:
             need_key = [name for name, on in (
                 ("auto_update", auto_update),
                 ("update_on_start", update_on_start)) if on]

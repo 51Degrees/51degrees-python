@@ -65,10 +65,18 @@ IMPORTED_NAMES = (
 # Each row is a package here that relies on how another package here
 # behaves from a given version, though it imports no name for it, the
 # package it relies on and that version. The agent signature element relies
-# on core giving the request line only as the server received it.
+# on core giving the request line only as the server received it. The
+# on-premise engines rely on the data file update service asking a data file
+# for get_published_date.
 REQUIRED_VERSIONS = (
     ("pipeline/fiftyone_pipeline_agentsignature",
      "fiftyone_pipeline_core",
+     "4.6.3"),
+    ("device-detection/fiftyone_devicedetection_onpremise",
+     "fiftyone_pipeline_engines",
+     "4.6.3"),
+    ("ip-intelligence/fiftyone_ipintelligence_onpremise",
+     "fiftyone_pipeline_engines",
      "4.6.3"),
 )
 
