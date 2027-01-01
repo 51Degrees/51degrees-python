@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -19,39 +19,6 @@
 # in the end user terms of the application under an appropriate heading,
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
-
-# Measures whether lookups on several threads that share one engine wait for
-# each other, on a free-threaded build of Python 3.14 or later. Run it by hand
-# before a release, once for each package, and put what it prints in a comment
-# on the release pull request:
-#
-#   python measure-threads.py device-detection
-#   python measure-threads.py ip-intelligence
-#
-# It isn't a test of the build, because what it counts depends on the
-# processors. Threads on two sockets wait more often with nothing wrong, and a
-# virtual machine doesn't show which ones it has. So run it on Linux, on a
-# machine that isn't virtual and has little else to do. It uses four cores of
-# one socket.
-#
-# The package has to be installed, with the data file in cxx/data. Four
-# threads do the lookups, and so do four processes, which share nothing. It
-# prints:
-#
-# - how often the threads stopped to wait in 1,000 lookups. It was 0 to 4 with
-#   nothing wrong. With a lock for every fourth lookup it was 97 or more, and
-#   for every other one 291 or more.
-# - the CPU time of a lookup on the threads, in times that of a process. The
-#   second lowest of the rounds counts, because other work on the machine can
-#   only add to it. It was at most 1.36 with nothing wrong, and at least 1.72
-#   where the threads spin until they get a lock for every other lookup.
-#
-# These are from 28 runs with nothing wrong and 24 with a lock added, on one
-# busy machine.
-#
-# It exits with 0 where nothing needs a look, with 1 where one of them or the
-# GIL does, and with 2 where it couldn't measure or the machine is a virtual
-# one. A lock that is held for a small part of a lookup is not found.
 
 import gc
 import json

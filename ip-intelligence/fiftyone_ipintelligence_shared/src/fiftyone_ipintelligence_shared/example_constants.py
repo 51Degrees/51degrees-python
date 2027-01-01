@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -19,11 +19,6 @@
 # in the end user terms of the application under an appropriate heading,
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
-
-# Example IP addresses to use as evidence. The cloud engine expects the
-# address under "query.client-ip-51d", the on-premise engine accepts
-# "query.client-ip" or "server.client-ip" (and other parseable evidence).
-# These values mirror the .NET examples' ExampleUtils.EvidenceValues.
 EVIDENCE_VALUES = [
         # An IPv4 address.
         { "query.client-ip": "116.154.188.222" },

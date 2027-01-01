@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -19,12 +19,6 @@
 # in the end user terms of the application under an appropriate heading,
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
-
-# The data file update example names a product to the 51Degrees distributor
-# only when it is given one. With none given it names none, so a license key
-# that holds one product is served that product. No pipeline is built and
-# nothing is downloaded, so these tests need no license key and no data
-# file.
 
 import os
 import tempfile

@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -19,18 +19,6 @@
 # in the end user terms of the application under an appropriate heading,
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
-
-# Fails a test that leaves the native results or engine of an on-premise
-# engine alive, because they hold the engine's data in memory. The same
-# file is in each test folder that runs on-premise engines.
-#
-# Reference counting frees a native object as soon as nothing holds it. A
-# FlowData refers to itself through its evidence, and a pipeline through
-# its elements, so when they are not closed only the cycle collector frees
-# what they hold. The collector is off while each test runs, so whatever
-# the test leaves open is still alive when it ends. Objects that existed
-# before the test, such as a pipeline built in setUpClass, are checked once
-# every test has run.
 
 import gc
 import importlib

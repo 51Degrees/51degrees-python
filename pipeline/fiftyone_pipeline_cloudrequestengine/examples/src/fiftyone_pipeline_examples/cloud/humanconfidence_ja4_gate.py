@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -19,23 +19,6 @@
 # in the end user terms of the application under an appropriate heading,
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
-
-# A Human Confidence gate for a host whose TLS terminator or load balancer
-# reports the visitor's JA4 and HTTP/2 settings, using only Python's
-# standard library and requests. There is no holding page. The server sends
-# what it measures to the cloud, and Human Confidence comes straight back.
-# Run it, then open http://localhost:5151/products/1
-#
-#   _51DEGREES_LICENSE_KEY=... _51DEGREES_JA4_HEADER=x-ja4 \
-#     _51DEGREES_H2_HEADER=x-h2 python humanconfidence_ja4_gate.py
-#
-# Environment variables:
-#   _51DEGREES_LICENSE_KEY         stays on the server
-#   _51DEGREES_JA4_HEADER          the request header holding the JA4
-#   _51DEGREES_H2_HEADER           the request header holding the HTTP/2
-#                                  settings
-#   _51DEGREES_CLOUD_ENDPOINT      the API base, ending /api/v4/
-#   _51DEGREES_EXAMPLE_HTTP_PORTS  the port, 5151 unless set
 import os
 import re
 import secrets

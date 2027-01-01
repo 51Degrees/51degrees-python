@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -19,13 +19,6 @@
 # in the end user terms of the application under an appropriate heading,
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
-
-# Times IP Intelligence lookups made from web requests, in the same form as
-# the Device Detection benchmark in
-# device-detection/fiftyone_devicedetection_examples/performance-tests. Each
-# IP address in the evidence file is made the client address of a mock Flask
-# request, whose evidence the pipeline then processes. The performance step
-# runs it on the free Lite data file, so it needs no licensed file.
 
 import sys
 import json

@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -19,12 +19,6 @@
 # in the end user terms of the application under an appropriate heading,
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
-
-# The markers that keep the live cloud tests out of the unit test run.
-# pipeline/ci/run-unit-tests.ps1 deselects "live", and
-# pipeline/ci/run-integration-tests.ps1 runs "live and not tier", because no
-# key for another tier reaches it. The Cloud 51Did workflow runs the tier
-# tests with the Basic key.
 
 
 def pytest_configure(config):
