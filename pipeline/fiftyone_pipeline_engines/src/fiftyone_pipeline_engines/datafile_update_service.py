@@ -31,7 +31,7 @@ import os
 import random
 import threading
 import time
-from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, urljoin, urlsplit, urlunsplit
 import warnings
 import zlib
 import requests
@@ -146,6 +146,12 @@ class DataFileUpdateService():
     # tries, as .NET waits.
     WATCHED_FILE_WAIT_SECONDS = 600
     WATCHED_FILE_RETRY_PAUSE_SECONDS = 0.5
+
+    # The redirects followed for one request to the data update service, and
+    # the statuses of those that are. An answer of status 300 lists products
+    # and is never followed.
+    MAX_REDIRECTS = 20
+    REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 
     def __init__(self, pipeline = None):
      
@@ -304,7 +310,20 @@ class DataFileUpdateService():
             "Checking for update from '" + shown_url + "' for Engine '" +
             engine + "'")
 
-        response = self._request(url, headers, shown_url, engine)
+        # The cookies a redirect sets are kept for the rest of the check.
+        cookies = requests.cookies.RequestsCookieJar()
+        response, answered = self._request(
+            url, headers, cookies, shown_url, engine)
+
+        # When the first request was redirected to the address that answered
+        # 300, that address takes the place of the data update URL in the
+        # second request and in every message after this, as the License
+        # Keys with several products section says.
+        names_product = self._names_product(url)
+        if response.status_code == 300 and answered != url:
+            url = answered
+            shown_url = mask_licence_keys_in_text(url)
+            names_product = names_product or self._names_product(url)
 
         # A request that names no product, made with a license key that
         # holds several, is answered with status 300 and a URI for each
@@ -312,7 +331,7 @@ class DataFileUpdateService():
         # data updates specification says. Only the name of the product is
         # read from the answer. The request is then made again, to the same
         # URL with that product named and with the same headers, so it
-        # still goes to the data update URL the data file gives. The answer
+        # never goes to a URI the answer offers. The answer
         # to it is handled as the answer to a first request is, so another
         # 300 is not followed and ends the check as any other status does.
         # A key that holds one product never gets this answer, so its check
@@ -321,7 +340,7 @@ class DataFileUpdateService():
         # every request carries it, the first included. Such a request is
         # never made again. An answer of status 300 to it ends the check as
         # any other status does, as it does for a second request.
-        if response.status_code == 300 and not self._names_product(url):
+        if response.status_code == 300 and not names_product:
             offered = self._offered_products(response)
             if offered:
                 product = self._offered_product(
@@ -332,7 +351,8 @@ class DataFileUpdateService():
                     shown_url + "' for Engine '" + engine + "'")
                 url = self._with_product(url, product)
                 shown_url = mask_licence_keys_in_text(url)
-                response = self._request(url, headers, shown_url, engine)
+                response, _ = self._request(
+                    url, headers, cookies, shown_url, engine)
 
         if response.status_code == 304:
             self._log(
@@ -475,12 +495,23 @@ class DataFileUpdateService():
         with open(path, "rb") as file:
             return os.fstat(file.fileno()).st_mtime
 
-    def _request(self, url, headers, shown_url, engine):
-        # One request to the data update service. A request that failed, or
-        # that gave no response, raises a DataUpdateException with the
-        # message and status of its row of the errors table.
+    def _request(self, url, headers, cookies, shown_url, engine):
+        # One request to the data update service, and the address that
+        # answered it, which is another one when the request was redirected.
+        # A request that failed, or that gave no response, raises a
+        # DataUpdateException with the message and status of its row of the
+        # errors table. A redirect past the most that are followed is given
+        # as the answer, which ends the check as any other status does.
         try:
-            response = requests.get(url, headers=headers)
+            for redirects in range(self.MAX_REDIRECTS + 1):
+                response = requests.get(
+                    url, headers=headers, cookies=cookies,
+                    allow_redirects=False)
+                target = self._redirect_target(url, response)
+                if target is None or redirects == self.MAX_REDIRECTS:
+                    break
+                cookies.update(response.cookies)
+                url = target
             failure = None
         except requests.RequestException as e:
             # The message of a failed request names the URL, key included,
@@ -499,7 +530,34 @@ class DataFileUpdateService():
                 "' for engine '" + engine + "'",
                 UpdateStatus.AUTO_UPDATE_HTTPS_ERR)
 
-        return response
+        return response, url
+
+    @classmethod
+    def _redirect_target(cls, url, response):
+        # The address to follow a redirect to, or None when the response to
+        # the request made to the URL isn't a redirect that is followed. A
+        # relative address is resolved against the URL.
+        if response is None or \
+                response.status_code not in cls.REDIRECT_STATUSES:
+            return None
+        with requests.Session() as session:
+            location = session.get_redirect_target(response)
+            if not location:
+                return None
+            target = urljoin(url, location)
+            before, after = urlsplit(url), urlsplit(target)
+            # Only a redirect that keeps https, or that starts from http, is
+            # followed.
+            if before.scheme == "https" and after.scheme != "https":
+                return None
+            # A user name and password in the URL are sent again only where
+            # requests itself would send them again.
+            if "@" in before.netloc and "@" not in after.netloc and \
+                    not session.should_strip_auth(url, target):
+                target = urlunsplit(after._replace(
+                    netloc=before.netloc.rpartition("@")[0] + "@" +
+                    after.netloc))
+        return target
 
     @staticmethod
     def _offered_products(response):

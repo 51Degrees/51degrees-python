@@ -1496,17 +1496,7 @@ class ProductDataFile(HttpDataFile):
         return self.product
 
 
-# A license key can hold several products. A request that names none is
-# then answered with status 300 and a URI for each product, as the License
-# Keys with several products section of the data updates specification
-# says. Only the name of the product is read from the answer. The first
-# request is made again, to the same URL with the product of the data file
-# in use named and with the same If-Modified-Since header, and no request
-# is made to a URI offered. Another answer of status 300 is not followed.
-# When none of the products offered is that of the data file the error
-# names the product and the products offered. The two requests are one
-# check, which is reported once. No message holds the license key in full.
-class SeveralProductsTests(UpdateServiceTestCase):
+class FakeDistributorTestCase(UpdateServiceTestCase):
 
     def serve(self):
         """Starts a fake Distributor and returns it."""
@@ -1533,6 +1523,19 @@ class SeveralProductsTests(UpdateServiceTestCase):
 
     def assertNoKey(self, text):
         self.assertNotIn(KEY[:8], text)
+
+
+# A license key can hold several products. A request that names none is
+# then answered with status 300 and a URI for each product, as the License
+# Keys with several products section of the data updates specification
+# says. Only the name of the product is read from the answer. The first
+# request is made again, to the same URL with the product of the data file
+# in use named and with the same If-Modified-Since header, and no request
+# is made to a URI offered. Another answer of status 300 is not followed.
+# When none of the products offered is that of the data file the error
+# names the product and the products offered. The two requests are one
+# check, which is reported once. No message holds the license key in full.
+class SeveralProductsTests(FakeDistributorTestCase):
 
     def several(self, product, *later):
         """Sets a data file of the product to be checked at the URL that
@@ -1909,6 +1912,185 @@ class SeveralProductsTests(UpdateServiceTestCase):
             MASKED_URL + "&product=V4TAC' for engine 'FakeEngine'")
 
         self.assertEqual(1, len(self.sent))
+
+
+class RedirectHandler(http.server.BaseHTTPRequestHandler):
+    """Redirects every request, with the status and to the address the
+    server is set to. An address that is a function is called with the
+    number of requests so far. The server keeps the path, the
+    If-Modified-Since header, and the Authorization header of each
+    request."""
+
+    def do_GET(self):
+        self.server.requests.append((
+            self.path, self.headers.get("If-Modified-Since"),
+            self.headers.get("Authorization")))
+        target = self.server.target
+        if callable(target):
+            target = target(len(self.server.requests))
+        if target is None:
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(TAC_DATA)))
+            self.end_headers()
+            self.wfile.write(TAC_DATA)
+            return
+        self.send_response(self.server.status)
+        self.send_header("Location", target)
+        self.send_header("Set-Cookie", "moved=yes; Path=/")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, format, *args):
+        pass
+
+
+# A redirect to the first or the second request is followed up to 20 times.
+# When the first request is redirected before the answer of status 300, the
+# address that answered takes its place, so the product is asked for there
+# and the messages name it, as the License Keys with several products
+# section of the data updates specification says.
+class RedirectTests(FakeDistributorTestCase):
+
+    def redirect(self, target, status=307):
+        """Starts a server that redirects to the target and returns it."""
+        server = http.server.ThreadingHTTPServer(
+            ("127.0.0.1", 0), RedirectHandler)
+        server.requests = []
+        server.target = target
+        server.status = status
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.data_file = ProductDataFile("V4TAC")
+        self.data_file.url = (
+            "http://127.0.0.1:" + str(server.server_address[1]) + "/moved")
+        return server
+
+    def testTheProductIsAskedForAtTheAddressThatAnswered300(self):
+        for status in (301, 302, 303, 307, 308):
+            with self.subTest(status):
+                self.pipeline.logs.clear()
+                self.statuses.clear()
+                second = self.serve()
+                first = self.redirect(self.update_url(second), status)
+
+                self.assertTrue(
+                    self.service.update_data_file(self.data_file))
+
+                self.assertEqual([("/moved", SINCE, None)], first.requests)
+                self.assertEqual(
+                    [(UPDATE_PATH + "?" + self.QUERY, SINCE),
+                     (UPDATE_PATH + "?" + self.QUERY + "&Product=V4TAC",
+                      SINCE)],
+                    second.requests)
+                self.assertEqual([TAC_DATA], self.data_file.refreshed)
+                self.assertEqual(
+                    [UpdateStatus.AUTO_UPDATE_SUCCESS], self.statuses)
+                self.assertIn(
+                    requesting("V4TAC", mask_licence_keys_in_text(
+                        self.update_url(second))),
+                    self.pipeline.logs)
+                for level, message in self.pipeline.logs:
+                    self.assertNoKey(message)
+
+    def testAnErrorForThe300NamesTheAddressThatAnswered(self):
+        second = self.serve()
+        answered = mask_licence_keys_in_text(self.update_url(second))
+        self.redirect(self.update_url(second))
+        self.data_file.product = "V4Enterprise"
+        self.assertCheckFails(
+            UpdateStatus.AUTO_UPDATE_HTTPS_ERR,
+            not_offered("V4Enterprise", answered))
+
+        # A configured product isn't asked for again wherever the 300 is
+        # from.
+        self.redirect(self.update_url(second))
+        self.data_file.url += "?Product=V4TAC"
+        self.assertCheckFails(
+            UpdateStatus.AUTO_UPDATE_HTTPS_ERR,
+            "HTTP status code '300' from data update service at '" +
+            answered + "' for engine 'FakeEngine'")
+        self.assertEqual(2, len(second.requests), second.requests)
+
+    def testARedirectedSecondRequestIsFollowed(self):
+        last = self.redirect(None)
+        target = self.data_file.url
+        second = self.redirect(target)
+        # The first request is answered 300 and the second is redirected.
+        ask = requests.get
+        asked = []
+
+        def get(url, **kwargs):
+            asked.append(url)
+            if len(asked) == 1:
+                return response(300, offer(url))
+            return ask(url, **kwargs)
+
+        with mock.patch.object(requests, "get", get):
+            self.assertTrue(self.service.update_data_file(self.data_file))
+
+        self.assertEqual(
+            [("/moved?Product=V4TAC", SINCE, None)], second.requests)
+        self.assertEqual(1, len(last.requests))
+        self.assertEqual([TAC_DATA], self.data_file.refreshed)
+
+    def testTwentyRedirectsAreFollowedAndNoMore(self):
+        # A relative address is on the server that gave it.
+        server = self.redirect(
+            lambda count: None if count == 21 else "/" + str(count))
+        self.assertTrue(self.service.update_data_file(self.data_file))
+        self.assertEqual(
+            ["/moved"] + ["/" + str(count) for count in range(1, 21)],
+            [path for path, since, authorization in server.requests])
+        self.assertEqual([TAC_DATA], self.data_file.refreshed)
+
+        server = self.redirect(lambda count: "/" + str(count))
+        self.assertCheckFails(
+            UpdateStatus.AUTO_UPDATE_HTTPS_ERR,
+            "HTTP status code '307' from data update service at '" +
+            self.data_file.url + "' for engine 'FakeEngine'")
+        self.assertEqual(21, len(server.requests))
+
+    def testARedirectWithNoAddressEndsTheCheck(self):
+        server = self.redirect("")
+        self.assertCheckFails(
+            UpdateStatus.AUTO_UPDATE_HTTPS_ERR,
+            "HTTP status code '307' from data update service at '" +
+            self.data_file.url + "' for engine 'FakeEngine'")
+        self.assertEqual(1, len(server.requests))
+
+    def testAUserNameInTheUrlIsSentToTheSameServerAlone(self):
+        other = self.redirect(None)
+        elsewhere = self.data_file.url
+        server = self.redirect(None)
+        here = self.data_file.url
+        server.target = lambda count: {
+            1: here + "/again", 2: elsewhere}.get(count)
+        self.data_file.url = here.replace("http://", "http://user:word@")
+
+        self.assertTrue(self.service.update_data_file(self.data_file))
+
+        sent = requests.auth._basic_auth_str("user", "word")
+        self.assertEqual(
+            [("/moved", SINCE, sent), ("/moved/again", SINCE, sent)],
+            server.requests)
+        self.assertEqual([("/moved", SINCE, None)], other.requests)
+
+    def testTheCookiesOfARedirectAreSent(self):
+        server = self.redirect(
+            lambda count: None if count == 2 else "/again")
+        ask = requests.get
+        sent = []
+
+        def get(url, **kwargs):
+            reply = ask(url, **kwargs)
+            sent.append(reply.request.headers.get("Cookie"))
+            return reply
+
+        with mock.patch.object(requests, "get", get):
+            self.service.update_data_file(self.data_file)
+        self.assertEqual([None, "moved=yes"], sent)
+        self.assertEqual(2, len(server.requests))
 
 
 if __name__ == "__main__":
