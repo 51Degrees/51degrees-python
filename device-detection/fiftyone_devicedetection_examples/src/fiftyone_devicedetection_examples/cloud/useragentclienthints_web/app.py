@@ -117,9 +117,11 @@ class UserAgentClientHintsWeb():
         # header use the SetHeaderBrowserAccept-CH property.
         pipeline_settings = {
             "resource_key": resource_key,
-            # Set to True so a device-detection failure degrades gracefully instead of
-            # returning a 500 for every request. Use False while developing to surface
-            # mistakes loudly. Errors are still recorded on flowdata.errors / the logger.
+            # Set to True so a failure of one element is recorded on
+            # flowdata.errors and the logger rather than raised. A failed
+            # request to the cloud service leaves no values to show, so the
+            # route below answers it with 503 or 502 and the error instead.
+            # Use False while developing to surface mistakes loudly.
             "suppress_process_exceptions": True,
         }
         # If a cloud endpoint is set in the environment, point the pipeline at it.
@@ -135,6 +137,13 @@ class UserAgentClientHintsWeb():
     def run(self):
         UserAgentClientHintsWeb.app.run(port=int(os.environ.get(
             "_51DEGREES_EXAMPLE_HTTP_PORTS", 5151)))
+
+    # A request whose request to the cloud service failed has no values to
+    # show, so it is answered with 503 when the service could not be
+    # reached, or 502 when it answered with an error, and the error, with
+    # the keys hidden. An empty page would hide what went wrong.
+    ExampleUtils.answer_cloud_failures(
+        app, lambda: UserAgentClientHintsWeb.pipeline)
 
     # The main route performs device detection and renders the results. On the
     # second request, any additional client hints headers requested via the
@@ -153,8 +162,9 @@ class UserAgentClientHintsWeb():
             # additional information)
             flowdata.evidence.add_from_dict(webevidence(request))
 
-            # Process the flowdata
-            flowdata.process()
+            # Process the flowdata. A failed request to the cloud service
+            # is raised, and answered with its error.
+            ExampleUtils.process(flowdata)
 
             response = make_response()
 
