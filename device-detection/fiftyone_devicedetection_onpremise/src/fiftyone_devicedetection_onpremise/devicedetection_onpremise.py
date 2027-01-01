@@ -93,7 +93,11 @@ class DeviceDetectionOnPremise(Engine):
         @type data_file_path: string
         @param data_file_path: path to the data file
         @type data: binary
-        @param data: in memory version of datafile
+        @param data: the content of a data file, to use in place of
+        data_file_path. The engine works from memory. A download is given to
+        it in memory as well, and there is no file to watch, so download and
+        file_system_watcher have no effect. Not used when data_file_path is
+        given
         @type auto_update: bool
         @param auto_update: whether to automatically update the datafile when required
         @type restricted_properties: list
@@ -196,8 +200,12 @@ class DeviceDetectionOnPremise(Engine):
 
             if extention != ".hash":
                 raise Exception("Data file name must end in .hash")
+
+            data = None
         else:
-            self.data = data
+            # There is no file to write a download to, nor one to watch.
+            download = False
+            file_system_watcher = False
 
         #   Create SWIG wrapper vector for restricted properties and add
 
@@ -320,7 +328,7 @@ class DeviceDetectionOnPremise(Engine):
             # Remove keys with None values
             update_url_params = {k: v for k, v in update_url_params.items() if v is not None}
 
-        data_file = DeviceDetectionDataFile(flow_element=self, identifier="HashV41", verify_md5=data_update_verify_md5, auto_update = auto_update, update_on_start = update_on_start, decompress= True, path = data_file_path, download=download, file_system_watcher=file_system_watcher, polling_interval=polling_interval, update_time_maximum_randomisation=update_time_maximum_randomisation, update_url_params = update_url_params, data_update_use_url_formatter = data_update_use_url_formatter)
+        data_file = DeviceDetectionDataFile(flow_element=self, identifier="HashV41", verify_md5=data_update_verify_md5, auto_update = auto_update, update_on_start = update_on_start, decompress= True, path = data_file_path, data = data, download=download, file_system_watcher=file_system_watcher, polling_interval=polling_interval, update_time_maximum_randomisation=update_time_maximum_randomisation, update_url_params = update_url_params, data_update_use_url_formatter = data_update_use_url_formatter)
 
         self.register_data_file(data_file)
 
@@ -339,7 +347,7 @@ class DeviceDetectionOnPremise(Engine):
         if(self.data_file_path):
             data = self.data_file_path
         else:
-            data = self.data
+            data = self.data_file.data
 
         engine = EngineHashSwig(data, self.config, self.properties_list)
 
