@@ -1480,3 +1480,88 @@ def test_a_fetch_with_no_place_keeps_its_answer_where_the_log_raises(
     assert _evaluated(evaluator, GOOD.evidence()) == (
         c.STATUS_UNVERIFIED, c.REASON_DIRECTORY_UNAVAILABLE)
     assert raising_handler.lines
+
+
+# The query of '@target-uri'.
+
+ADDRESS = "https://example.com"
+VERIFIED = (c.STATUS_VERIFIED, c.REASON_VERIFIED)
+UNAVAILABLE = (c.STATUS_UNVERIFIED, c.REASON_COMPONENT_UNAVAILABLE)
+MISMATCH = (c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH)
+
+
+def _request(query, path, *signed):
+    return merge(*signed).evidence(extra={
+        "server.request-method": "GET",
+        "server.request-path": path,
+        "server.request-query": query})
+
+
+@pytest.mark.parametrize("component, signed, query, expected", [
+    ("@target-uri", ADDRESS + "/search", "", VERIFIED),
+    ("@target-uri", ADDRESS + "/search?", "", UNAVAILABLE),
+    ("@target-uri", ADDRESS + "/other", "", MISMATCH),
+    ("@target-uri", ADDRESS + "/other?", "", MISMATCH),
+    ("@target-uri", ADDRESS + "/search??", "", MISMATCH),
+    ("@target-uri", ADDRESS + "/search??", "?", VERIFIED),
+    ("@target-uri", ADDRESS + "/search?", "?", MISMATCH),
+    ("@target-uri", ADDRESS + "/search?a=1", "a=1", VERIFIED),
+    ("@target-uri", ADDRESS + "/search", "a=1", MISMATCH),
+    ("@target-uri", ADDRESS + "/search?", "a=1", MISMATCH),
+    ("@target-uri", ADDRESS + "/search?a=1?", "a=1", MISMATCH),
+    ("@query", "?", "", VERIFIED),
+    ("@query", "??", "", MISMATCH),
+    ("@path", "/search?", "", MISMATCH),
+])
+def test_the_question_mark_is_tried_only_for_an_empty_query(
+        component, signed, query, expected):
+    result = _evaluator().evaluate(_request(query, "/search", sign(
+        extra_components=[('"' + component + '"', signed)])))
+    assert _outcome(result) == expected
+
+
+@pytest.mark.parametrize("paths, expected", [
+    (("/search?", "/search"), VERIFIED),
+    (("/search", "/search?"), VERIFIED),
+    (("/search?", "/other"), UNAVAILABLE),
+    (("/other", "/search?"), MISMATCH),
+])
+def test_several_signatures_keep_their_order(paths, expected):
+    signed = [sign(label="s" + str(i), extra_components=[
+        ('"@target-uri"', ADDRESS + path)]) for i, path in enumerate(paths)]
+    result = _evaluator().evaluate(_request("", "/search", *signed))
+    assert _outcome(result) == expected
+
+
+@pytest.mark.parametrize("query, ending, over, expected", [
+    ("", "?", 0, UNAVAILABLE),
+    ("", "?", 1, UNAVAILABLE),
+    ("", "!", 0, MISMATCH),
+    ("", "!", 1, UNAVAILABLE),
+    ("a=1", "?a=2", 0, MISMATCH),
+])
+def test_a_base_over_the_limit_with_the_question_mark_is_not_built(
+        query, ending, over, expected):
+    def signed(path):
+        return sign(extra_components=[
+            ('"@target-uri"', ADDRESS + path + ending)])
+
+    path = "/" + "p" * (
+        c.MAX_SIGNATURE_BASE_BYTES - len(signed("/").base) + over)
+    request = signed(path)
+    assert len(request.base) == c.MAX_SIGNATURE_BASE_BYTES + over
+    result = _evaluator().evaluate(_request(query, path, request))
+    assert _outcome(result) == expected
+
+
+def test_key_times_in_milliseconds_are_logged(caplog):
+    caplog.set_level("DEBUG")
+    key = dict(public_part(ED25519_TEST_KEY),
+               nbf=(CREATED_SECONDS - 1) * 1000)
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, json.dumps({"keys": [key]}))
+    assert _outcome(_evaluator(http).evaluate(sign().evidence())) == VERIFIED
+    # The fetch's thread logs once it has settled the fetch.
+    assert wait_until(lambda: [
+        record.levelname for record in caplog.records
+        if "milliseconds" in record.getMessage()] == ["DEBUG"])

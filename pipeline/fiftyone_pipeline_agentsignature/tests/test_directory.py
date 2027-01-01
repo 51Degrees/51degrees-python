@@ -124,6 +124,22 @@ def _fetch(http, url=AGENT_DIRECTORY_URL, agent_type=AGENT_TYPE_DIRECTORY,
         url, agent_type, FETCH_TIMEOUT_SECONDS)
 
 
+@pytest.mark.parametrize("logs", [True, False])
+def test_a_fetch_logs_its_key_times_only_where_the_cache_does_not(
+        logs, caplog):
+    # The cache makes its fetches with logs False, and writes the line itself.
+    caplog.set_level("DEBUG", logger=directory.LOGGER.name)
+    key = dict(ED25519_TEST_KEY, nbf=(NOW_SECONDS - 1) * 1000)
+    http = StubHttpClient().add_directory(
+        AGENT_DIRECTORY_URL, json.dumps({"keys": [key]}))
+    entry = _fetcher(http).fetch(
+        AGENT_DIRECTORY_URL, AGENT_TYPE_DIRECTORY, FETCH_TIMEOUT_SECONDS,
+        directory.FetchAttempt(logs=logs))
+    assert entry.success
+    assert len([record for record in caplog.records
+                if "milliseconds" in record.getMessage()]) == logs
+
+
 def test_directory_is_fetched_and_read():
     http = StubHttpClient().add_directory(
         AGENT_DIRECTORY_URL, directory_json(ED25519_TEST_KEY,

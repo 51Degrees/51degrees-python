@@ -193,6 +193,11 @@ class JsonWebKey:
         self.exponent = get_string(source, "e")
         self.not_before = self._read_time(get_integer(source, "nbf"))
         self.expires = self._read_time(get_integer(source, "exp"))
+        # Whether either time was written in milliseconds.
+        self.times_were_in_milliseconds = any(
+            value is not None and value > MILLISECOND_THRESHOLD
+            for value in (get_integer(source, "nbf"),
+                          get_integer(source, "exp")))
         self._thumbprint = None
 
     @staticmethod
@@ -241,13 +246,22 @@ class JsonWebKey:
 class KeyDirectory:
 
     """!
-    A key directory, which is a JSON Web Key set with the purpose the
-    directory may state.
+    A key directory, which is a JSON Web Key set with the purpose and the
+    signature agent the directory may state.
     """
 
-    def __init__(self, keys, purpose):
+    def __init__(self, keys, purpose, signature_agent=None):
         self.keys = keys
         self.purpose = purpose
+        self.signature_agent = signature_agent
+
+    @property
+    def times_were_in_milliseconds(self):
+        """!
+        Whether any key has a time in milliseconds, where the drafts use
+        seconds.
+        """
+        return any(key.times_were_in_milliseconds for key in self.keys)
 
     @staticmethod
     def parse(source):
@@ -267,7 +281,9 @@ class KeyDirectory:
                 if key is not None]
         if not keys:
             return None
-        return KeyDirectory(keys, get_property_text(root, "purpose"))
+        return KeyDirectory(
+            keys, get_property_text(root, "purpose"),
+            get_property_text(root, "signature_agent"))
 
     def find_key(self, key_id):
         """!
