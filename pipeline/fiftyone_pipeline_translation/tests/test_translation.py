@@ -196,6 +196,45 @@ class TranslationEngineBaseTests(unittest.TestCase):
         translated = result.get("NamesTranslated")
         self.assertEqual(["Germany", "United Kingdom"], translated.value())
 
+    def _two_engines(self, second_source="source"):
+        source = MockSourceElement("source", {
+            "Country": "Germany", "Town": "London"})
+        pipeline = PipelineBuilder().add(source).add(TranslationEngineBase(
+            "source", [("Country", "CountryTranslated")], FR_SOURCE)) \
+            .add(TranslationEngineBase(
+                second_source, [("Town", "TownTranslated")],
+                {"towns.fr_FR.yml": "London: Londres\n"})).build()
+        flowdata = pipeline.create_flowdata()
+        flowdata.evidence.add("header.accept-language", "fr_FR")
+        flowdata.process()
+        return flowdata
+
+    def test_two_engines_share_one_element_data(self):
+        """Multiple Translation Engines in one pipeline share the same
+        output Element Data.
+
+        See
+        https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/translation-engine.md
+        """
+        result = self._two_engines().get("translation")
+
+        self.assertEqual("Allemagne", result.get("CountryTranslated"))
+        self.assertEqual("Londres", result.get("TownTranslated"))
+        self.assertEqual({"countrytranslated", "towntranslated"},
+                         set(result.as_dictionary()))
+
+    def test_an_engine_with_no_source_keeps_what_another_translated(self):
+        result = self._two_engines("absent").get("translation")
+
+        self.assertEqual("Allemagne", result.get("CountryTranslated"))
+        self.assertFalse(result.get("TownTranslated").has_value())
+
+    def test_shared_element_data_is_read_only_once_processed(self):
+        result = self._two_engines().get("translation")
+
+        with self.assertRaises(Exception):
+            result.contents["towntranslated"] = "other"
+
     def test_locale_from_filename(self):
         self.assertEqual(
             "fr_FR",

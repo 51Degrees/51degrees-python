@@ -122,6 +122,9 @@ CLEANUP_POLL_SECONDS = 0.01
 # and then once for every this many more, never one for each entry.
 QUEUE_FULL_LOG_EVERY_ENTRIES = 1000
 
+# An error is logged for the first and then once for every this many.
+FAILURE_LOG_EVERY_REQUESTS = 1000
+
 # The most characters of an answer's content that are logged.
 LOGGED_CONTENT_CHARACTERS = 500
 
@@ -133,6 +136,34 @@ LONGEST_WAIT_SECONDS = 86400
 # first record, and again to the first record written once this many
 # seconds have passed since they were last written.
 INVARIANT_VALUES_INTERVAL_SECONDS = 3600
+
+
+def _read_ignored_evidence(entries):
+    """!
+    The entries of an ignore flow data evidence filter, each as the evidence
+    key in lower case and the value.
+
+    @type entries: list or str
+    @param entries: Entries of the form key:value, as a list or in a string
+    separated by commas, or None
+    @rtype: list
+    @return: The keys and values
+    """
+
+    if isinstance(entries, str):
+        entries = [entry for entry in entries.split(",") if entry.strip()]
+    ignored = []
+    for entry in entries or ():
+        # The value is all that follows the first colon, so it can hold
+        # colons of its own.
+        key, separator, value = str(entry).strip().partition(":")
+        key = key.strip().lower()
+        if not separator or not key:
+            raise ValueError(
+                "ignore_flow_data_evidence_filter takes entries of the form "
+                f"evidence key:value, and '{entry}' is not one.")
+        ignored.append((key, value))
+    return ignored
 
 
 def qualified_name(flow_element):
@@ -198,7 +229,8 @@ class ShareUsage(Engine):
         initial_recovery_delay_seconds = INITIAL_RECOVERY_DELAY_SECONDS_DEFAULT,
         max_recovery_delay_seconds = MAX_RECOVERY_DELAY_SECONDS_DEFAULT,
         recovery_multiplier = RECOVERY_MULTIPLIER_DEFAULT,
-        share_all_query_string_parameters = True):
+        share_all_query_string_parameters = True,
+        ignore_flow_data_evidence_filter = None):
         """!
         Constructor for ShareUsage element
         
@@ -273,6 +305,13 @@ class ShareUsage(Engine):
         @type recovery_multiplier: float
         @param recovery_multiplier: What the pause is multiplied by each time
         the send tried when a pause ends fails. 2.0 by default.
+        @type ignore_flow_data_evidence_filter: list or str
+        @param ignore_flow_data_evidence_filter: Requests not to share, as
+        entries of the form key:value in a list, or in a string separated by
+        commas, such as 'header.user-agent:my-monitor'. A request with
+        evidence of that key and exactly that value is not shared. The key
+        is compared without regard to letter case, and the value is all that
+        follows the first colon. None by default, which shares every request.
         """
 
         super(ShareUsage, self).__init__()
@@ -283,6 +322,9 @@ class ShareUsage(Engine):
         header_blacklist = _split_names(header_blacklist)
 
         self.query_whitelist = query_whitelist
+
+        self._ignored_evidence = _read_ignored_evidence(
+            ignore_flow_data_evidence_filter)
 
         self.header_blacklist = header_blacklist
 
@@ -328,6 +370,9 @@ class ShareUsage(Engine):
 
         # The entries discarded since the queue last had room.
         self._discarded = 0
+
+        # The errors in a row.
+        self._failures = 0
 
         # A message holds at most twice the requested package size.
         self._message_size = 2 * requested_package_size
@@ -999,25 +1044,78 @@ class ShareUsage(Engine):
 
         Internal process method which uses the ShareUsageTracker
         to determine whether to add usage data to a batch and adds it if necessary.
+        See https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/usage-sharing-element.md
         @type flow_data: FlowData
         @param flow_data: FlowData to process
 
         """
         
         if random.uniform(0, 1) <= self.share_percentage:
-            # A hash of the values that would be shared, as the element
-            # accepts no evidence of its own.
-            cachekey = self.tracker_evidence_key_filter.filter_evidence(
-                self.found_evidence(flow_data), flow_data.pipeline)
-            # Evidence keys ignore case, so a repeat is found whatever the
-            # letters of its keys.
-            cachekey = json.dumps(
-                {key.lower(): value for key, value in cachekey.items()},
-                sort_keys=True, default=str)
-            share = self.tracker.track(cachekey) 
-            if share:
-                self.tracker.set_cache_value(cachekey)
-                self.add_to_share_usage(self.get_data_from_evidence(flow_data))
+            try:
+                self._share(flow_data)
+            except Exception as error:
+                self._log_failure(flow_data, error)
+            else:
+                with self._lock:
+                    self._failures = 0
+
+    def _share(self, flow_data):
+        """!
+        Add the usage data of a request to the queue, unless it repeats one
+        already shared.
+        """
+
+        found = self.found_evidence(flow_data)
+        if self._is_ignored(found):
+            return
+        # A hash of the values that would be shared, as the element
+        # accepts no evidence of its own.
+        cachekey = self.tracker_evidence_key_filter.filter_evidence(
+            found, flow_data.pipeline)
+        # Evidence keys ignore case, so a repeat is found whatever the
+        # letters of its keys.
+        cachekey = json.dumps(
+            {key.lower(): value for key, value in cachekey.items()},
+            sort_keys=True, default=str)
+        share = self.tracker.track(cachekey)
+        if share:
+            self.tracker.set_cache_value(cachekey)
+            self.add_to_share_usage(self.get_data_from_evidence(flow_data))
+
+    def _is_ignored(self, found):
+        """!
+        Whether any evidence found has a key and a value that
+        ignore_flow_data_evidence_filter names.
+        """
+
+        if not self._ignored_evidence:
+            return False
+        values = {str(key).lower(): value for key, value in found.items()}
+        return any(key in values and str(values[key]) == value
+                   for key, value in self._ignored_evidence)
+
+    def _log_failure(self, flow_data, error):
+        """!
+        Log the error that kept a request from being shared, for the first
+        such request in a row and then once for every
+        FAILURE_LOG_EVERY_REQUESTS of them.
+        """
+
+        with self._lock:
+            self._failures += 1
+            failures = self._failures
+        if failures != 1 and failures % FAILURE_LOG_EVERY_REQUESTS != 0:
+            return
+        text = f"{type(error).__name__}: {error}"
+        # The text is the one the Pipeline gives an error in its log.
+        leave_out = getattr(type(flow_data), "_error_log_text", None)
+        if leave_out is not None:
+            text = leave_out(flow_data, text, error)
+        self._log(
+            "warning",
+            "Usage sharing did not share a request because of an error. "
+            f"Requests in a row not shared for this reason: {failures}. "
+            f"{text}")
 
     def get_data_from_evidence(self, flow_data):
         """!    

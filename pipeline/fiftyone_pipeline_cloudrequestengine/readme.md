@@ -222,6 +222,12 @@ performance reasons. This is the private hosting option of the cloud
 service, and both run the same service, so code written against one
 works unchanged against the other.
 
+To give one endpoint an address of its own, set `data_endpoint`,
+`properties_endpoint`, or `evidence_keys_endpoint` in the engine settings to the
+whole address. Any that you leave out is made from the API base as above. These
+are the `DataEndPoint`, `PropertiesEndPoint`, and `EvidenceKeysEndPoint`
+[configuration options of the cloud request engine specification](https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-request-engine.md#configuration-options).
+
 ## Examples
 
 The [examples](examples/readme.md) folder holds examples that use this
