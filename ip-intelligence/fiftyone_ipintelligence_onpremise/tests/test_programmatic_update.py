@@ -80,6 +80,8 @@ class ProgrammaticUpdateTests(unittest.TestCase):
         self.assertFalse(kept.update_on_start)
         self.assertFalse(kept.file_system_watcher)
         self.assertTrue(kept.registered)
+        # The random part of the polling interval is up to 10 minutes.
+        self.assertEqual(600, kept.update_time_maximum_randomisation)
 
     def test_an_update_from_memory_refreshes_the_engine(self):
         with open(data_file, "rb") as new_data:
@@ -206,7 +208,8 @@ class UpdateNowTests(unittest.TestCase):
         self.build()
         self.assertFileInPlaceIsChecked()
         self.assertEqual(
-            "https://distributor.51degrees.com/api/v2/download?Type=IPIV41",
+            "https://distributor.51degrees.com/api/v2/download?Type=IPIV41"
+            "&Download=True",
             self.element.data_file.get_update_url())
 
     def test_which_urls_need_a_license_key(self):

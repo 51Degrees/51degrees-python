@@ -38,6 +38,8 @@ from types import SimpleNamespace
 from urllib.parse import parse_qsl, urlsplit
 
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+from fiftyone_pipeline_engines.datafile_update_service import \
+    DataUpdateException, UpdateStatus
 from fiftyone_ipintelligence_onpremise.ipintelligence_datafile import \
     IpIntelligenceDataFile
 from fiftyone_ipintelligence_onpremise.ipintelligence_onpremise import \
@@ -194,11 +196,12 @@ class UpdateOnStartUpProductTests(unittest.TestCase):
     engine has loaded the data file, so it asks for the product the header
     of the data file names."""
 
-    def start(self, products, product=None):
+    def start(self, products, product=None, in_place=True):
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
         path = os.path.join(folder, "51Degrees-IPIV4AsnIpiV41.ipi")
-        shutil.copyfile(ASN, path)
+        if in_place:
+            shutil.copyfile(ASN, path)
         url, requests = serve(self, products)
         engine = IpIntelligenceOnPremise(
             data_file_path=path, licence_keys=MADE_UP_KEY,
@@ -218,15 +221,31 @@ class UpdateOnStartUpProductTests(unittest.TestCase):
             ("IPIV4Enterprise", ASN_PRODUCT), "IPIV4Enterprise")
         self.assertEqual([("IPIV4Enterprise", 304)], requests)
 
+    def test_a_failed_update_with_no_file_in_place_is_raised(self):
+        # With no file there is no product to ask for, so the update fails,
+        # and the caller has its error and not one about the missing file.
+        with self.assertRaises(RuntimeError) as caught:
+            self.start(("IPIV4Enterprise",), in_place=False)
+        self.assertIsInstance(caught.exception, DataUpdateException)
+        self.assertEqual(
+            UpdateStatus.AUTO_UPDATE_HTTPS_ERR, caught.exception.status)
+        message = str(caught.exception)
+        self.assertIn("Product '' is not offered", message)
+        self.assertTrue(
+            message.endswith("Products offered: 'IPIV4Enterprise'"), message)
+        self.assertNotIn(MADE_UP_KEY, message)
 
-def formatted(product):
-    """The update URL the URL formatter writes for a data file that is
-    configured with the product."""
+
+def formatted(product, base_url="https://example.com/update",
+              use_url_formatter=True):
+    """The update URL of a data file that is configured with the product and
+    the base URL, which the URL formatter writes unless it is off."""
     return IpIntelligenceDataFile(
         flow_element=SimpleNamespace(), identifier="IPIV41",
-        path="not-read.ipi", data_update_use_url_formatter=True,
+        path="not-read.ipi",
+        data_update_use_url_formatter=use_url_formatter,
         update_url_params={
-            "base_url": "https://example.com/update",
+            "base_url": base_url,
             "type": "IPIV41",
             "license_keys": "ABCDEFGHIJKL",
             "product": product}).get_update_url()
@@ -241,7 +260,7 @@ class ConfiguredProductTests(unittest.TestCase):
     def test_a_configured_product_is_named_in_the_update_url(self):
         self.assertEqual(
             "https://example.com/update?Type=IPIV41&"
-            "licenseKeys=ABCDEFGHIJKL&Product=IPIV4Enterprise",
+            "licenseKeys=ABCDEFGHIJKL&Download=True&Product=IPIV4Enterprise",
             formatted("IPIV4Enterprise"))
 
     def test_no_product_is_named_when_none_is_configured(self):
@@ -250,8 +269,56 @@ class ConfiguredProductTests(unittest.TestCase):
                 url = formatted(product)
                 self.assertEqual(
                     "https://example.com/update?Type=IPIV41&"
-                    "licenseKeys=ABCDEFGHIJKL", url)
+                    "licenseKeys=ABCDEFGHIJKL&Download=True", url)
                 self.assertNotIn("product", url.lower())
+
+    def test_the_parameters_follow_those_of_the_base_url(self):
+        added = "Type=IPIV41&licenseKeys=ABCDEFGHIJKL&Download=True"
+        for base_url, product, expected in (
+                ("https://example.com/f?a=b%20c", None,
+                 "https://example.com/f?a=b%20c&" + added),
+                ("https://example.com/f?", None,
+                 "https://example.com/f?" + added),
+                ("https://example.com/f?a=b#part", None,
+                 "https://example.com/f?a=b&" + added + "#part"),
+                ("https://example.com/f?a=b", "IPIV4Enterprise",
+                 "https://example.com/f?a=b&" + added +
+                 "&Product=IPIV4Enterprise")):
+            with self.subTest(base_url, product=product):
+                self.assertEqual(expected, formatted(product, base_url))
+
+    def test_a_product_in_the_base_url_is_the_configured_one(self):
+        for name in ("Product", "product"):
+            with self.subTest(name):
+                base_url = "https://example.com/f?" + name + "=IPIV4Enterprise"
+                self.assertEqual(
+                    base_url + "&Type=IPIV41&licenseKeys=ABCDEFGHIJKL&Download=True",
+                    formatted("IPIV4TAC", base_url))
+
+    def test_an_empty_product_in_the_base_url_is_not_a_configured_one(self):
+        base_url = "https://example.com/f?Product=&a=b"
+        added = "&Type=IPIV41&licenseKeys=ABCDEFGHIJKL&Download=True"
+        self.assertEqual(
+            "https://example.com/f?a=b" + added + "&Product=IPIV4Enterprise",
+            formatted("IPIV4Enterprise", base_url))
+        # With none configured the URL is sent as it is.
+        self.assertEqual(base_url + added, formatted(None, base_url))
+
+    def test_only_a_configured_product_is_added_without_the_formatter(self):
+        for base_url, product, expected in (
+                ("https://example.com/f", None, "https://example.com/f"),
+                ("https://example.com/f", "IPIV4Enterprise",
+                 "https://example.com/f?Product=IPIV4Enterprise"),
+                ("https://example.com/f?Product=&a=b", "IPIV4Enterprise",
+                 "https://example.com/f?a=b&Product=IPIV4Enterprise"),
+                ("https://example.com/f?Product=&a=b", None,
+                 "https://example.com/f?Product=&a=b"),
+                ("https://example.com/f?product=IPIV4TAC", "IPIV4Enterprise",
+                 "https://example.com/f?product=IPIV4TAC")):
+            with self.subTest(base_url, product=product):
+                self.assertEqual(
+                    expected,
+                    formatted(product, base_url, use_url_formatter=False))
 
 
 

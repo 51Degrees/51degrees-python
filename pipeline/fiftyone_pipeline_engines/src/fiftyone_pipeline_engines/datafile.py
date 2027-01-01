@@ -38,7 +38,7 @@ class DataFile():
 
     """
 
-    def __init__(self, flow_element, identifier, update_url_params = None, data = None, path = "", temp_directory = tempfile.gettempdir(), create_temp_copy = True, auto_update = True, file_system_watcher = True, polling_interval = 30, update_time_maximum_randomisation = 10, verify_md5 = True, decompress = True, download = True, verify_if_modified_since = True, update_on_start = False):
+    def __init__(self, flow_element, identifier, update_url_params = None, data = None, path = "", temp_directory = tempfile.gettempdir(), create_temp_copy = True, auto_update = True, file_system_watcher = True, polling_interval = 30, update_time_maximum_randomisation = 600, verify_md5 = True, decompress = True, download = True, verify_if_modified_since = True, update_on_start = False):
 
         """!
             
@@ -66,7 +66,9 @@ class DataFile():
         @param polling_interval: How often to poll for updates to the datafile (minutes)
         @type update_time_maximum_randomisation : int
         @param update_time_maximum_randomisation :
-        Maximum randomisation offset in seconds to polling time interval
+        Maximum randomisation offset in seconds to polling time interval. It
+        is 10 minutes by default, so that servers started together don't all
+        ask for an update at the same time
         @type verify_md5 : bool
         @param verify_md5 : whether to check a 'content-md5' header in the data file update service against the datafile to verify its contents
         @type decompress: bool
@@ -188,6 +190,15 @@ class DataFile():
         @type url: string
         @param url: URL that get_update_url gave
         @returns bool: False, unless a class knows of such a URL
+        """
+        return False
+
+    def _needs_data_to_start(self):
+        """!
+        Internal function that tells the data file update service whether
+        the engine can't start with no data. An update on start-up that
+        fails with no data in place is then raised to the caller
+        @returns bool: False, unless a class knows that its engine can't
         """
         return False
 

@@ -68,7 +68,7 @@ class IpIntelligenceOnPremise(Engine):
         download=True,
         file_system_watcher=False,
         polling_interval=30,
-        update_time_maximum_randomisation=10,
+        update_time_maximum_randomisation=600,
         create_temp_data_copy=True,
         performance_profile="Balanced",
         reuse_temp_file=False,
