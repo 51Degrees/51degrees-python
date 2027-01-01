@@ -1250,8 +1250,8 @@ class DataFileUpdateService():
 
         # The file system watcher runs on its own setting, whether or not
         # automatic updates are on. It downloads nothing, so it needs no
-        # licence key.
-        if data_file.file_system_watcher:
+        # licence key. Data held in memory has no file to watch.
+        if data_file.file_system_watcher and getattr(data_file, "path", None):
             self._log("info", "Creating file system watcher")
             data_file.last_changed_time = os.stat(data_file.path).st_mtime
             self.track_local_data_file_changes(data_file)    
