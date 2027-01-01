@@ -64,15 +64,17 @@ If you want examples that demonstrate how to use 51Degrees products such as devi
 | fiftyone_pipeline_core/examples/simple_flow_element.py                      | A flow element that gives the star sign for a date of birth, from a table held in its code.          |
 | fiftyone_pipeline_core/examples/client_side_evidence_custom_flow_element.py | Demonstrates how to create a custom flow element, which can then be included in a pipeline.          |
 | fiftyone_pipeline_engines/examples/simple_onpremise_engine.py               | An on-premise engine that gives the star sign from a table in a data file beside it.                 |
+| fiftyone_pipeline_engines/examples/result_caching.py                        | An engine with a cache, which answers evidence it has seen before without doing the work again.      |
 | fiftyone_pipeline_engines_fiftyone/examples/usagesharing                    | Shows how to share usage with 51Degrees. This helps us to keep our products up to date and accurate. |
 | fiftyone_pipeline_derivedproperty/examples/derived_property.py              | The derived property element, given scripts as text, from a file and from a configuration file.      |
 | fiftyone_pipeline_agentsignature/examples/agent_signature.py                | The agent signature element, for signed and unsigned requests.                                       |
 
-The simple flow element, on-premise engine, derived property and agent signature examples need no data file to download, no key and no network. Run them from this folder, once the packages are installed as above, with
+The simple flow element, on-premise engine, result caching, derived property and agent signature examples need no data file to download, no key and no network. Run them from this folder, once the packages are installed as above, with
 
 ```sh
 python fiftyone_pipeline_core/examples/simple_flow_element.py
 python fiftyone_pipeline_engines/examples/simple_onpremise_engine.py
+python fiftyone_pipeline_engines/examples/result_caching.py
 python fiftyone_pipeline_derivedproperty/examples/derived_property.py
 python fiftyone_pipeline_agentsignature/examples/agent_signature.py
 ```
