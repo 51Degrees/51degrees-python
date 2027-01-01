@@ -138,6 +138,16 @@ class SwigData(AspectData):
 
         return super(SwigData, self).get(key)
 
+    def _is_read_failure(self, error):
+
+        """!
+        The native code raises RuntimeError when it can't read a value, such
+        as when the data file can't be read. A property that is missing never
+        gets that far. See AspectData._is_read_failure.
+        """
+
+        return isinstance(error, RuntimeError)
+
     def get_internal(self, key):
 
         """!
@@ -190,7 +200,10 @@ class SwigData(AspectData):
             
         # End special properties
 
-        this_property = self.flow_element.properties[key]
+        this_property = self.flow_element.properties.get(key)
+        if this_property is None:
+            # The data may have had it only before the last refresh.
+            this_property = self.flow_element.earlier_properties[key]
 
         if this_property:
 

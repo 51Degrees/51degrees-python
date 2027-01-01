@@ -174,8 +174,8 @@ class SwigData(AspectData):
         @param key: The key of the property to retrieve, in any letter case
         @rtype: AspectPropertyValue
         @returns the weighted values, or the reason there are none
-        @raise Exception: where the property is missing, as get does, or the
-        results are closed
+        @raise Exception: where the property is missing or can't be read, as
+        get does, or the results are closed
         """
 
         if self.swig_results is None:
@@ -197,10 +197,12 @@ class SwigData(AspectData):
             return value
 
         try:
-            property_type = self.flow_element.properties[name]["type"].lower()
+            property_type = self.__metadata(name)["type"].lower()
             return self.__read(
                 name, WEIGHTED_TYPES.get(property_type, "weightedstring"))
-        except Exception:
+        except Exception as error:
+            if self._is_read_failure(error):
+                raise
             return self.missing_property_service.check(key, self.flow_element)
 
     @staticmethod
@@ -305,6 +307,16 @@ class SwigData(AspectData):
 
         return AspectPropertyValue(value=raw_value)
 
+    def _is_read_failure(self, error):
+
+        """!
+        The native code raises RuntimeError when it can't read a value, such
+        as when the data file can't be read. A property that is missing never
+        gets that far. See AspectData._is_read_failure.
+        """
+
+        return isinstance(error, RuntimeError)
+
     def get_internal(self, key):
 
         """!
@@ -333,7 +345,7 @@ class SwigData(AspectData):
 
         # End special properties
 
-        this_property = self.flow_element.properties[key]
+        this_property = self.__metadata(key)
 
         if this_property:
 
@@ -346,6 +358,21 @@ class SwigData(AspectData):
                 property_type = "weightedstring"
 
             return self.__read(key, property_type)
+
+    def __metadata(self, key):
+
+        """!
+        The metadata of a property, which the data may have had only before
+        the last refresh
+        @type key: string
+        @param key: The key of the property, in lower case
+        @rtype: dict
+        """
+
+        metadata = self.flow_element.properties.get(key)
+        if metadata is None:
+            metadata = self.flow_element.earlier_properties[key]
+        return metadata
 
     def __read(self, key, property_type):
 
@@ -363,7 +390,7 @@ class SwigData(AspectData):
         # table. A name outside the table is read by name, which gives
         # the native no value message.
         target = getattr(self.flow_element, "property_indexes", {}).get(
-            key, self.flow_element.properties[key]["name"])
+            key, self.__metadata(key)["name"])
 
         if property_type in ("weightedstring", "weightedwkbr", "weightedwkb"):
             return self.weighted_list_to_value(

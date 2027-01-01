@@ -62,3 +62,17 @@ ENGINE_CLOSED = ('The on-premise device detection engine has been closed, '
 RESULTS_CLOSED = ('These device detection results have been closed, so '
                   'their properties cannot be read. Read the values needed '
                   'before closing the FlowData.')
+
+# The names that a pipeline builder passes on with the engine's own options.
+# The engine doesn't use them, and it logs any other name it doesn't know.
+PIPELINE_OPTIONS = frozenset((
+    '__class__', 'add_javascript_builder',
+    'add_javascript_builder_element', 'add_json_builder_element',
+    'add_sequence_element', 'add_set_header_element', 'arguments',
+    'auto_close_elements', 'data_file_update_service',
+    'javascript_builder_settings', 'kwargs', 'resource_key',
+    'settings', 'suppress_process_exceptions',
+    'usage_sharing', 'use_setheader_properties'))
+
+UNKNOWN_OPTION = ('The on-premise device detection engine has no option named '
+                  '{}, so it does nothing.')

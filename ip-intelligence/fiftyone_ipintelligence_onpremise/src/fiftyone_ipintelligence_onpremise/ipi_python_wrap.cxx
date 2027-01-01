@@ -20117,14 +20117,12 @@ SWIGINTERN PyObject *_wrap_new_ValueMetaDataKeySwig(PyObject *self, PyObject *ar
   if (argc == 2) {
     int _v = 0;
     {
-      void *vptr = 0;
-      int res = SWIG_ConvertPtr(argv[1], &vptr, SWIGTYPE_p_unsigned_char, 0);
-      _v = SWIG_CheckState(res);
+      {
+        _v = PyObject_CheckBuffer(argv[1]);
+      }
     }
     if (!_v) goto check_1;
-    PyObject *retobj = _wrap_new_ValueMetaDataKeySwig__SWIG_1(self, argc, argv);
-    if (!SWIG_Python_TypeErrorOccurred(retobj)) return retobj;
-    SWIG_fail;
+    return _wrap_new_ValueMetaDataKeySwig__SWIG_1(self, argc, argv);
   }
 check_1:
   
@@ -47305,9 +47303,9 @@ SWIGINTERN PyObject *_wrap_new_EngineIpiSwig(PyObject *self, PyObject *args) {
   if (argc == 3) {
     int _v = 0;
     {
-      void *vptr = 0;
-      int res = SWIG_ConvertPtr(argv[0], &vptr, SWIGTYPE_p_unsigned_char, 0);
-      _v = SWIG_CheckState(res);
+      {
+        _v = PyObject_CheckBuffer(argv[0]);
+      }
     }
     if (!_v) goto check_1;
     PyObject *retobj = _wrap_new_EngineIpiSwig__SWIG_1(self, argc, argv);
