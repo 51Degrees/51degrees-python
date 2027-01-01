@@ -31,7 +31,8 @@ import os
 import random
 import threading
 import time
-from urllib.parse import parse_qsl, quote, urljoin, urlsplit, urlunsplit
+from urllib.parse import (
+    parse_qsl, quote, unquote_plus, urljoin, urlsplit, urlunsplit)
 import warnings
 import zlib
 import requests
@@ -609,10 +610,10 @@ class DataFileUpdateService():
     def _names_product(url):
         # Whether the URL already names a product in its query, as the data
         # update URL does when a product is configured. The name of the
-        # parameter is matched whatever its case.
+        # parameter is matched whatever its case. One with an empty value
+        # names no product, and is left out of what is read here.
         try:
-            parameters = parse_qsl(
-                urlsplit(url).query, keep_blank_values=True)
+            parameters = parse_qsl(urlsplit(url).query)
         except ValueError:
             return False
         return any(name.lower() == "product" for name, value in parameters)
@@ -620,10 +621,15 @@ class DataFileUpdateService():
     @staticmethod
     def _with_product(url, product):
         # The URL with the product named in its query, after the parameters
-        # it already has, which are left as they are.
+        # it already has, which are left as they are. A Product parameter
+        # with an empty value is taken out, so the product is named once.
         parts = urlsplit(url)
         named = "Product=" + quote(product, safe="")
-        query = parts.query + "&" + named if parts.query else named
+        query = "&".join(
+            parameter for parameter in parts.query.split("&")
+            if unquote_plus(parameter).lower() not in (
+                "product", "product="))
+        query = query + "&" + named if query else named
         return urlunsplit(parts._replace(query=query))
 
     @staticmethod

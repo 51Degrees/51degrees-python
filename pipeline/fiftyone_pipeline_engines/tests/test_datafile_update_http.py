@@ -1804,6 +1804,24 @@ class SeveralProductsTests(FakeDistributorTestCase):
         self.assertEqual(1, len(self.sent))
         self.assertEqual([b"new"], self.data_file.refreshed)
 
+    def testAnEmptyProductInTheUrlGivesWayToTheProductNamed(self):
+        for query, second in (
+                ("?Product=", "?Product=V4TAC"),
+                ("?Type=HashV41&product=", "?Type=HashV41&Product=V4TAC"),
+                ("?Product=&a=%20b", "?a=%20b&Product=V4TAC"),
+                ("?Product&a=b", "?a=b&Product=V4TAC")):
+            with self.subTest(query):
+                self.data_file = ProductDataFile("V4TAC")
+                self.data_file.url = URL + query
+                self.get([response(300, offer(URL)), response(200)])
+
+                self.assertTrue(
+                    self.service.update_data_file(self.data_file))
+
+                # The first request is made to the URL as it is.
+                self.assertEqual(
+                    [URL + query, URL + second], self.requested)
+
     # A product is named in the update URL only when one is configured.
     # Every request is made to that URL, so with a product configured every
     # request names it, the first included, and no request is made again.
