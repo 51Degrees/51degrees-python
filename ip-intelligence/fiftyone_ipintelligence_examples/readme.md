@@ -121,3 +121,23 @@ once, so each of them creates a Flow Data for each request, uses it only in
 the code that handles that request, and closes it when the request ends. To
 hand work to another thread or task, read the values it needs from the Flow
 Data first and pass those values, not the Flow Data.
+
+### Behind a proxy
+
+The web examples look up the address of the connection. Behind a reverse
+proxy or a load balancer that is the proxy's address, so the page shows the
+proxy's country. The proxy puts the visitor's address in the
+`X-Forwarded-For` header, but a visitor can send that header too, so the
+examples don't read it. An application behind a proxy tells Flask how many
+proxies of its own to trust, and `request.remote_addr` is then the visitor's
+address. With one proxy, that is:
+
+```python
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
+```
+
+Set `x_for` to the exact number of proxies that add to the header. With none
+in front of the application, leave `ProxyFix` out, because anyone could then
+choose the address that is looked up.
