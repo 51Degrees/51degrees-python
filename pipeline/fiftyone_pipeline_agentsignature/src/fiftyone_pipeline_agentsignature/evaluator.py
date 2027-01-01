@@ -86,7 +86,8 @@ REQUEST_LINE_KEYS = (
 # debug level.
 MAX_WARNED_KEY_IDS = 1000
 # The components that tie a signature to the request it arrived on.
-BINDING_COMPONENTS = ("@authority", "@target-uri")
+TARGET_URI_COMPONENT = "@target-uri"
+BINDING_COMPONENTS = ("@authority", TARGET_URI_COMPONENT)
 
 
 class AgentSignatureConfiguration:
@@ -234,7 +235,7 @@ class AgentSignatureResult:
     no value, and properties() says why.
 
     web_bot_auth is True when the request carries a Web Bot Auth signature,
-    whatever its status, which is when IsCrawler is set.
+    whatever its status.
     """
 
     def __init__(self, status=None, reason=None, missing_message=None):
@@ -677,6 +678,24 @@ class AgentSignatureEvaluator:
                 Messages.NO_VALUE_DETAIL_NOT_SENT)
         if not verify(algorithm, key, base.encode("ascii"),
                       candidate.signature):
+            # The evidence does not say whether a target with an empty query
+            # ended in a '?', and RFC 3986 section 6.2.3 has the two be
+            # different addresses. So a signature that matches only with the
+            # '?' covers a part of the request that cannot be rebuilt. A base
+            # that would pass the limit with it is not built, so whether the
+            # signature matches then is not known, and the answer is the same.
+            if resolver.query_is_empty and any(
+                    component.value == TARGET_URI_COMPONENT
+                    for component in candidate.covered_components):
+                base, _ = build_signature_base(
+                    candidate.covered_components, candidate.signature_params,
+                    resolver.resolve_with_question_mark)
+                if base is None or verify(
+                        algorithm, key, base.encode("ascii"),
+                        candidate.signature):
+                    return outcome._fail(
+                        c.STATUS_UNVERIFIED, c.REASON_COMPONENT_UNAVAILABLE,
+                        Messages.NO_VALUE_DETAIL_NOT_SENT)
             return outcome._fail(
                 c.STATUS_INVALID, c.REASON_SIGNATURE_MISMATCH,
                 Messages.NO_VALUE_DETAIL_NOT_SENT)
@@ -839,9 +858,22 @@ class _ComponentResolver:
             # its own when there is no query.
             query = self._request_line(c.EVIDENCE_REQUEST_QUERY_KEY)
             return "?" + query if query is not None else None
-        if name == "@target-uri":
+        if name == TARGET_URI_COMPONENT:
             return self._target_uri()
         return None
+
+    def resolve_with_question_mark(self, name, component):
+        """!
+        As resolve, but with a '?' at the end of '@target-uri', for a request
+        whose query is empty.
+        """
+        value = self.resolve(name, component)
+        return value + "?" if name == TARGET_URI_COMPONENT and \
+            value is not None else value
+
+    @property
+    def query_is_empty(self):
+        return self._request_line(c.EVIDENCE_REQUEST_QUERY_KEY) == ""
 
     def _target_uri(self):
         scheme = self._scheme
@@ -853,7 +885,8 @@ class _ComponentResolver:
             return None
         # The evidence holds the query without its '?', so a request with no
         # query and one with an empty query look the same. The common case
-        # is no query, whose target has no '?'.
+        # is no query, whose target has no '?', and the other is tried where
+        # the signature does not match.
         return scheme + "://" + authority + (path or "/") + \
             ("?" + query if query else "")
 

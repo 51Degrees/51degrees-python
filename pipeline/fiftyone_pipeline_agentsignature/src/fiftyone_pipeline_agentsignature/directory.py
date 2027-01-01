@@ -1131,6 +1131,7 @@ class DirectoryFetcher:
             return self._failed(url, "the directory could not be read",
                                 tried=False,
                                 logged_url=_log_text(log_text, url))
+        self.report_milliseconds(_log_text(log_text, url), directory)
         return DirectoryEntry.succeeded(directory, None, self._clock(), None)
 
     def fetch_card(self, url, deadline, attempt):
@@ -1238,6 +1239,8 @@ class DirectoryFetcher:
                 url, response.headers, body, directory)
             if failure is not None:
                 return self._failed(url, failure, attempt)
+            if attempt.logs and not attempt.stopped:
+                self.report_milliseconds(url, directory)
             return DirectoryEntry.succeeded(
                 directory, card, self._clock(),
                 _max_age(response.headers.get("cache-control")))
@@ -1312,6 +1315,18 @@ class DirectoryFetcher:
                     _loggable(written))
         return DirectoryEntry.failed(self._clock(), reason, url, tried,
                                      own_reason)
+
+    def report_milliseconds(self, url, directory):
+        """!
+        Log that a directory has key times in milliseconds, where it does.
+        url is its address as a log entry gives it.
+        """
+        if directory.times_were_in_milliseconds:
+            with LOG_GUARD:
+                self._logger.debug(
+                    "The key directory at '%s' has key times in milliseconds "
+                    "where the standard uses seconds, so they were divided "
+                    "by 1,000.", _loggable(url))
 
     def is_warned_of(self, agent_type, address):
         """!
@@ -2111,6 +2126,9 @@ class DirectoryCache:
             if not finish(result):
                 return
             if result.success:
+                self._fetcher.report_milliseconds(
+                    url if logged_url is None else logged_url,
+                    result.directory)
                 if slot is not None:
                     self._keep(slot)
             else:
