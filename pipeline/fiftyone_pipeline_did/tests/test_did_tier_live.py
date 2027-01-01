@@ -27,7 +27,9 @@ non-marketing usage. It does not carry the CloudV5FODiD product, so the
 service refuses it the standard and personalized usages and says which
 product is missing. The key is read from ``_51DEGREES_RESOURCE_KEY_BASIC``
 only, because these tests assert what that one tier gets, and they skip,
-naming it, when it is not set.
+naming it, when it is not set. They fail, naming it, when the cloud
+answers the key without a 51Did or a reason, as it does a key that does
+not carry the FODid product.
 """
 
 import json
@@ -83,7 +85,8 @@ class BasicTierLiveTests(unittest.TestCase):
             if not fodid.get(field):
                 self.fail(answered_without(
                     field + " for id.usage=non-marketing",
-                    fodid.get(field + "nullreason"), "the FODid product"))
+                    fodid.get(field + "nullreason"), "the FODid product",
+                    BASIC_KEY_NAMES))
             self.assertEqual(
                 Usage.NON_MARKETING, FodId.from_base64(fodid[field]).usage,
                 field)
@@ -91,6 +94,13 @@ class BasicTierLiveTests(unittest.TestCase):
     def test_marketing_usages_are_refused_naming_the_product(self):
         for usage in ("standard", "personalized"):
             fodid = self.fodid_for(usage)
+            if not fodid:
+                # No fodid member at all, not even the reason for the
+                # refusal, which is how the cloud answers a key that does
+                # not carry FODid.
+                self.fail(answered_without(
+                    "the reason for refusing id.usage=" + usage, None,
+                    "the FODid product", BASIC_KEY_NAMES))
             for field in FIELDS:
                 self.assertFalse(
                     fodid.get(field),

@@ -25,12 +25,14 @@ import re
 import json
 import gzip
 import ipaddress
+import os
 import platform
 import socket
 import datetime
 import threading
 import time
 import uuid
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from importlib import metadata
 from importlib.metadata import version
@@ -40,6 +42,7 @@ from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
     BasicListEvidenceKeyFilter
 from fiftyone_pipeline_engines.engine import Engine
 
+from ._passed_on import passed_on_value
 from .share_usage_backoff import ShareUsageBackOff, \
     FAILURES_TO_ENTER_RECOVERY_DEFAULT, FAILURES_WINDOW_SECONDS_DEFAULT, \
     INITIAL_RECOVERY_DELAY_SECONDS_DEFAULT, \
@@ -92,6 +95,7 @@ def _read_sequence(value):
 # added to the usage data being sent.
 SHARE_USAGE_MAX_EVIDENCE_LENGTH = 10000
 
+# Kept because it is a public name. A message no longer carries it.
 SHARE_USAGE_VERSION = '1.1'
 
 # The default number of seconds to wait for the server connection before failing the request when sending usage data
@@ -130,13 +134,33 @@ LONGEST_WAIT_SECONDS = 86400
 INVARIANT_VALUES_INTERVAL_SECONDS = 3600
 
 
+def qualified_name(flow_element):
+    """!
+    The name of a flow element's class, with the module it is in.
+    """
+    element_type = type(flow_element)
+    return f"{element_type.__module__}.{element_type.__qualname__}"
+
+
 def devices_message(entries):
     """!
     The text of one message, being the queued Device entries inside the
     Devices element.
     """
-    return (f'<Devices version="{SHARE_USAGE_VERSION}">'
-            f'{"".join(entries)}</Devices>')
+    return f'<Devices>{"".join(entries)}</Devices>'
+
+
+def _new_event(is_set):
+    event = threading.Event()
+    if is_set:
+        event.set()
+    return event
+
+
+def _after_fork(held):
+    usage = held()
+    if usage is not None:
+        usage._after_fork()
 
 
 class ShareUsage(Engine):
@@ -194,10 +218,11 @@ class ShareUsage(Engine):
         @param query_whitelist: Deprecated, and has no effect. A query
         string or HTTP form parameter is shared only when its name starts
         with '51D_' or the Pipeline uses it as evidence, whatever the
-        settings.
+        settings, apart from the evidence that is never shared.
         @type header_blacklist: list or str
         @param header_blacklist: By default, all HTTP headers
-        except Cookie are shared.
+        except Authorization, Cookie, and Proxy-Authorization are shared,
+        and Referer is shared without its query string.
         Individual headers can be excluded from sharing by adding them
         to this list, or to a string of names separated by commas.
         @type share_percentage : float
@@ -206,10 +231,14 @@ class ShareUsage(Engine):
         @type share_all: bool
         @param share_all: If True, all evidence is shared apart from the
         email address, the salt used for hashed email identifiers, the
-        request's query string and path, every cookie whose name does not
-        start with '51D_', and every query string or HTTP form parameter
-        whose name does not start with '51D_' and that the Pipeline does
-        not use as evidence. False by default.
+        request's query string and path, the Authorization and
+        Proxy-Authorization headers, the query string of the Referer header,
+        the query keys in the core package's
+        Constants.EVIDENCE_NEVER_PASSED_ON, a sealed Human Confidence result
+        and its page id, every cookie whose name does not start with
+        '51D_', and every query string or HTTP form parameter whose name
+        does not start with '51D_' and that the Pipeline does not use as
+        evidence. False by default.
         @type share_all_query_string_parameters: bool
         @param share_all_query_string_parameters: Deprecated, and has no
         effect, as query_whitelist.
@@ -327,7 +356,7 @@ class ShareUsage(Engine):
 
         # Written to every record as its ProcessId. Created here and never
         # stored, so an element built again, in this process or another,
-        # has a new one.
+        # has a new one. Processes forked once it is built share it.
         self.process_id = str(uuid.uuid4())
 
         # The clock, in seconds, that the hour between writes of the values
@@ -350,24 +379,78 @@ class ShareUsage(Engine):
         # then carry an empty ServerIP.
         self._server_ip = None
         self._server_ip_found = threading.Event()
-        threading.Thread(
-            target=self._look_up_server_ip, name="ShareUsageServerIP",
-            daemon=True).start()
+        # True where the lookup has to be started in this process.
+        self._server_ip_needed = False
+        self._start_server_ip_lookup()
 
+        # Holds the thread pool once one has been made, under its name.
+        self._made = {}
+
+        if hasattr(os, "register_at_fork"):
+            # A weak reference, so that the element can still be collected.
+            held = weakref.ref(self)
+            os.register_at_fork(after_in_child=lambda: _after_fork(held))
+
+    @property
+    def thread_pool(self):
+        """!
+        The thread pool of this process that sends the usage data. It is made
+        at its first use in the process and not with the element, because a
+        server can fork its processes, and choose the kind of threads they
+        use, once the element is built. One that is set is used in the process
+        that set it, and a process forked after that makes its own. Setting one
+        does not stop the one before it.
+        """
         # One thread sends at a time, so a failing service gets one request
         # at a time. According to the doc on ThreadPoolExecutor - all threads
         # will be joined before the interpreter can exit, so a message being
         # sent is finished before the actual exit happens.
+        pool = self._made.get("thread_pool")
+        if pool is None:
+            # setdefault is one step, so threads that come first at once are
+            # all given the same pool. One that is not used has no threads.
+            pool = self._made.setdefault("thread_pool", ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix='ShareUsage'))
+        return pool
 
-        self.thread_pool = ThreadPoolExecutor(
-            max_workers=1, thread_name_prefix='ShareUsage')
+    @thread_pool.setter
+    def thread_pool(self, pool):
+        self._made = {"thread_pool": pool}
+
+    def _after_fork(self):
+        # A child process has none of its parent's threads, and a lock one of
+        # them held is never let go, the lock inside an event included. The
+        # entries the parent has queued stay with the parent, so the child
+        # starts with none, and its first record carries the values that do
+        # not change. No thread is started here, as the server may not have
+        # chosen the kind of threads yet.
+        self._closing = _new_event(self._closing.is_set())
+        self._lock = threading.Lock()
+        self._invariants_lock = threading.Lock()
+        self.backoff.after_fork()
+        self.tracker.after_fork()
+        self._sending = False
+        self._resume_timer = None
+        self.share_data = []
+        self._discarded = 0
+        self._made = {}
+        self._invariants_written = None
+        self._invariants_without_server_ip = False
+        found = self._server_ip_found.is_set()
+        self._server_ip_found = _new_event(found)
+        self._server_ip_needed = not found
+
+    def _start_server_ip_lookup(self):
+        threading.Thread(
+            target=self._look_up_server_ip, name="ShareUsageServerIP",
+            daemon=True).start()
 
     def __del__(self):
         # The garbage collector calls this on whichever thread it runs, and
         # that thread may hold a lock the sending thread needs to end, so
         # this never waits for it. A message already going out finishes on
         # the sending thread, which the interpreter waits for at exit.
-        thread_pool = getattr(self, "thread_pool", None)
+        thread_pool = getattr(self, "_made", {}).get("thread_pool")
         if thread_pool is not None:
             thread_pool.shutdown(wait=False)
 
@@ -516,6 +599,16 @@ class ShareUsage(Engine):
         carries is the one the decision was made on.
         """
         with self._invariants_lock:
+            needed = self._server_ip_needed
+            self._server_ip_needed = False
+        if needed:
+            try:
+                self._start_server_ip_lookup()
+            except RuntimeError:
+                # No thread could be started, so the next record tries again.
+                with self._invariants_lock:
+                    self._server_ip_needed = True
+        with self._invariants_lock:
             server_ip = self._server_ip
             if not self._write_invariants(server_ip):
                 return None
@@ -567,7 +660,7 @@ class ShareUsage(Engine):
         xml += "<Product>Pipeline</Product>"
         # The flow elements in the Pipeline
         for flow_element in flow_element_names:
-            xml += f"<FlowElement>{flow_element}</FlowElement>"
+            xml += plain_element("FlowElement", flow_element)
         # The release of each 51Degrees package in use
         for name, package_version in fiftyone_packages(flow_elements):
             xml += record_element("Package", package_version, name)
@@ -600,16 +693,15 @@ class ShareUsage(Engine):
     def get_flow_elements(self, pipeline=None):
         """!
         The class names of the flow elements of the given Pipeline, or of
-        the one Pipeline the element is in when none is given.
+        the one Pipeline the element is in when none is given. Each has the
+        module it is in before it, as the usage sharing specification asks
+        for the fully qualified name.
         """
         if pipeline is not None:
-            return [type(e).__name__ for e in pipeline.flow_elements]
+            return [qualified_name(e) for e in pipeline.flow_elements]
         if len(self.pipelines) == 1:
-            list = []
-            
-            for flow_element in self.pipelines[0].flow_elements:
-                list.append(type(flow_element).__name__)
-            return list
+            return [qualified_name(e)
+                    for e in self.pipelines[0].flow_elements]
         else:
             # This element has somehow been registered to too
             # many (or zero) pipelines.
@@ -675,16 +767,20 @@ class ShareUsage(Engine):
         sending when the pause ends.
         """
 
+        timer = None
         with self._lock:
             if self._sending or self._closing.is_set():
                 return
             pause = self.backoff.remaining(time.monotonic())
             if pause > 0:
-                self._schedule_resume(pause)
+                timer = self._schedule_resume(pause)
+            elif len(self.share_data) < self.requested_package_size:
                 return
-            if len(self.share_data) < self.requested_package_size:
-                return
-            self._sending = True
+            else:
+                self._sending = True
+        if pause > 0:
+            self._start_resume_timer(timer)
+            return
         try:
             self.thread_pool.submit(self._send_while_queued)
         except RuntimeError:
@@ -694,15 +790,33 @@ class ShareUsage(Engine):
 
     def _schedule_resume(self, pause):
         """!
-        Start sending when the pause ends. Called with the lock held.
+        Make the timer that starts sending when the pause ends. Called with
+        the lock held.
+
+        @return: the timer, for the caller to start once it has let go of the
+        lock, or None where there is one already or the element has closed
         """
 
-        if self._resume_timer is None and not self._closing.is_set():
-            self._resume_timer = threading.Timer(
-                min(pause, LONGEST_WAIT_SECONDS), self._resume)
-            # The timer does not keep the process running.
-            self._resume_timer.daemon = True
-            self._resume_timer.start()
+        if self._resume_timer is not None or self._closing.is_set():
+            return None
+        self._resume_timer = threading.Timer(
+            min(pause, LONGEST_WAIT_SECONDS), self._resume)
+        # The timer does not keep the process running.
+        self._resume_timer.daemon = True
+        return self._resume_timer
+
+    def _start_resume_timer(self, timer):
+        # Another thread can run while one is started, so the lock is not
+        # held. A timer that closing has cancelled by now ends at once.
+        if timer is None:
+            return
+        try:
+            timer.start()
+        except RuntimeError:
+            # No thread could be started, so the next entry tries again.
+            with self._lock:
+                if self._resume_timer is timer:
+                    self._resume_timer = None
 
     def _resume(self):
         with self._lock:
@@ -738,17 +852,19 @@ class ShareUsage(Engine):
             with self._lock:
                 resumed = False
                 pause = 0
+                timer = None
                 if accepted:
                     resumed = self.backoff.succeeded()
                 else:
                     pause = self.backoff.failed(time.monotonic())
                     if pause > 0:
-                        self._schedule_resume(pause)
+                        timer = self._schedule_resume(pause)
                 done = pause > 0 or self._closing.is_set() or \
                     len(self.share_data) < self.requested_package_size
                 if done:
                     self._sending = False
 
+            self._start_resume_timer(timer)
             if resumed:
                 self._log("info", "Usage sharing resumed after a send succeeded.")
             if pause > 0:
@@ -923,7 +1039,7 @@ class ShareUsage(Engine):
                 # Check if we can send this piece of evidence
                 if self.data_evidence_key_filter.filter_evidence_key(
                         key, flow_data.pipeline):
-                    data.try_add(key, value)
+                    data.try_add(key, passed_on_value(key, value))
 
         return data
 

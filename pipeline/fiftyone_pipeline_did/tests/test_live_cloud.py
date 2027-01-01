@@ -46,7 +46,8 @@ COPIES = (
 
 NAMES = (
     "_51DEGREES_RESOURCE_KEY", "_51DEGREES_RESOURCE_KEY_BESPOKE",
-    "_51DEGREES_RESOURCE_KEY_BASIC", "_51DEGREES_LICENSE_KEY")
+    "_51DEGREES_RESOURCE_KEY_BASIC", "_51DEGREES_RESOURCE_KEY_51DID",
+    "_51DEGREES_LICENSE_KEY")
 
 
 class ReadTests(unittest.TestCase):
@@ -63,6 +64,26 @@ class ReadTests(unittest.TestCase):
     def test_resource_key_is_found(self):
         os.environ["_51DEGREES_RESOURCE_KEY_BESPOKE"] = "new-key"
         self.assertEqual("new-key", live_cloud.find_resource_key())
+
+    def test_an_answer_without_a_51did_names_the_variable(self):
+        os.environ["_51DEGREES_RESOURCE_KEY_51DID"] = "new-key"
+        message = live_cloud.answered_without(
+            "a 51Did", None, "the FODid product",
+            ("_51DEGREES_RESOURCE_KEY_51DID",))
+        self.assertTrue(message.startswith(
+            "The resource key in _51DEGREES_RESOURCE_KEY_51DID got an "
+            "answer"), message)
+        self.assertIn("no reason given", message)
+        self.assertIn("the FODid product", message)
+        self.assertNotIn("new-key", message)
+
+    def test_an_answer_without_a_value_names_the_default_variable(self):
+        os.environ["_51DEGREES_RESOURCE_KEY_BESPOKE"] = "new-key"
+        message = live_cloud.answered_without(
+            "a country", "Stand-in reason", "the location product")
+        self.assertIn("_51DEGREES_RESOURCE_KEY_BESPOKE", message)
+        self.assertIn("Stand-in reason", message)
+        self.assertNotIn("new-key", message)
 
     def test_resource_key_is_read_from_one_name(self):
         self.assertEqual(

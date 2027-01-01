@@ -167,7 +167,7 @@ class Engine(FlowElement):
         
         """
 
-        if hasattr(self, "cache"):
+        if getattr(self, "cache", None) is not None:
 
             if self.in_cache(flowdata):
                 return True

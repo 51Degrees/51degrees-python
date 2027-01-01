@@ -9234,6 +9234,9 @@ SWIGINTERN PyObject *_wrap_delete_MapStringStringSwig(PyObject *self, PyObject *
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -11970,6 +11973,9 @@ SWIGINTERN PyObject *_wrap_delete_VectorStringSwig(PyObject *self, PyObject *arg
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -12026,6 +12032,9 @@ SWIGINTERN PyObject *_wrap_new_RequiredPropertiesConfigSwig__SWIG_0(PyObject *se
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_RequiredPropertiesConfig, SWIG_POINTER_NEW |  0 );
   return resultobj;
@@ -12078,6 +12087,9 @@ SWIGINTERN PyObject *_wrap_new_RequiredPropertiesConfigSwig__SWIG_1(PyObject *se
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_RequiredPropertiesConfig, SWIG_POINTER_NEW |  0 );
@@ -12132,6 +12144,9 @@ SWIGINTERN PyObject *_wrap_new_RequiredPropertiesConfigSwig__SWIG_2(PyObject *se
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_RequiredPropertiesConfig, SWIG_POINTER_NEW |  0 );
@@ -12229,6 +12244,9 @@ SWIGINTERN PyObject *_wrap_delete_RequiredPropertiesConfigSwig(PyObject *self, P
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -12283,6 +12301,9 @@ SWIGINTERN PyObject *_wrap_RequiredPropertiesConfigSwig_getProperties(PyObject *
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = swig::from(static_cast< std::vector< std::string,std::allocator< std::string > > >(result));
@@ -12340,6 +12361,9 @@ SWIGINTERN PyObject *_wrap_new_StringValueSwig(PyObject *self, PyObject *args) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ValueT_std__string_t, SWIG_POINTER_NEW |  0 );
   return resultobj;
@@ -12394,6 +12418,9 @@ SWIGINTERN PyObject *_wrap_StringValueSwig_hasValue(PyObject *self, PyObject *ar
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
@@ -12450,6 +12477,9 @@ SWIGINTERN PyObject *_wrap_StringValueSwig_getNoValueMessage(PyObject *self, PyO
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_FromCharPtr((const char *)result);
   return resultobj;
@@ -12505,6 +12535,9 @@ SWIGINTERN PyObject *_wrap_StringValueSwig_getValue(PyObject *self, PyObject *ar
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
   return resultobj;
@@ -12558,6 +12591,9 @@ SWIGINTERN PyObject *_wrap_delete_StringValueSwig(PyObject *self, PyObject *args
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -12615,6 +12651,9 @@ SWIGINTERN PyObject *_wrap_new_BoolValueSwig(PyObject *self, PyObject *args) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ValueT_bool_t, SWIG_POINTER_NEW |  0 );
   return resultobj;
@@ -12669,6 +12708,9 @@ SWIGINTERN PyObject *_wrap_BoolValueSwig_hasValue(PyObject *self, PyObject *args
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
@@ -12725,6 +12767,9 @@ SWIGINTERN PyObject *_wrap_BoolValueSwig_getNoValueMessage(PyObject *self, PyObj
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_FromCharPtr((const char *)result);
   return resultobj;
@@ -12780,6 +12825,9 @@ SWIGINTERN PyObject *_wrap_BoolValueSwig_getValue(PyObject *self, PyObject *args
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
   return resultobj;
@@ -12833,6 +12881,9 @@ SWIGINTERN PyObject *_wrap_delete_BoolValueSwig(PyObject *self, PyObject *args) 
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -12890,6 +12941,9 @@ SWIGINTERN PyObject *_wrap_new_IntegerValueSwig(PyObject *self, PyObject *args) 
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ValueT_int_t, SWIG_POINTER_NEW |  0 );
   return resultobj;
@@ -12944,6 +12998,9 @@ SWIGINTERN PyObject *_wrap_IntegerValueSwig_hasValue(PyObject *self, PyObject *a
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
@@ -13000,6 +13057,9 @@ SWIGINTERN PyObject *_wrap_IntegerValueSwig_getNoValueMessage(PyObject *self, Py
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_FromCharPtr((const char *)result);
   return resultobj;
@@ -13055,6 +13115,9 @@ SWIGINTERN PyObject *_wrap_IntegerValueSwig_getValue(PyObject *self, PyObject *a
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_int(static_cast< int >(result));
   return resultobj;
@@ -13108,6 +13171,9 @@ SWIGINTERN PyObject *_wrap_delete_IntegerValueSwig(PyObject *self, PyObject *arg
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -13165,6 +13231,9 @@ SWIGINTERN PyObject *_wrap_new_VectorStringValuesSwig(PyObject *self, PyObject *
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ValueT_std__vectorT_std__string_t_t, SWIG_POINTER_NEW |  0 );
   return resultobj;
@@ -13219,6 +13288,9 @@ SWIGINTERN PyObject *_wrap_VectorStringValuesSwig_hasValue(PyObject *self, PyObj
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
@@ -13275,6 +13347,9 @@ SWIGINTERN PyObject *_wrap_VectorStringValuesSwig_getNoValueMessage(PyObject *se
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_FromCharPtr((const char *)result);
   return resultobj;
@@ -13330,6 +13405,9 @@ SWIGINTERN PyObject *_wrap_VectorStringValuesSwig_getValue(PyObject *self, PyObj
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = swig::from(static_cast< std::vector< std::string,std::allocator< std::string > > >(result));
   return resultobj;
@@ -13383,6 +13461,9 @@ SWIGINTERN PyObject *_wrap_delete_VectorStringValuesSwig(PyObject *self, PyObjec
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -13440,6 +13521,9 @@ SWIGINTERN PyObject *_wrap_new_DoubleValueSwig(PyObject *self, PyObject *args) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ValueT_double_t, SWIG_POINTER_NEW |  0 );
   return resultobj;
@@ -13494,6 +13578,9 @@ SWIGINTERN PyObject *_wrap_DoubleValueSwig_hasValue(PyObject *self, PyObject *ar
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
@@ -13550,6 +13637,9 @@ SWIGINTERN PyObject *_wrap_DoubleValueSwig_getNoValueMessage(PyObject *self, PyO
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_FromCharPtr((const char *)result);
   return resultobj;
@@ -13605,6 +13695,9 @@ SWIGINTERN PyObject *_wrap_DoubleValueSwig_getValue(PyObject *self, PyObject *ar
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_double(static_cast< double >(result));
   return resultobj;
@@ -13658,6 +13751,9 @@ SWIGINTERN PyObject *_wrap_delete_DoubleValueSwig(PyObject *self, PyObject *args
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -13723,6 +13819,9 @@ SWIGINTERN PyObject *_wrap_delete_ResultsBaseSwig(PyObject *self, PyObject *args
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -15627,6 +15726,9 @@ SWIGINTERN PyObject *_wrap_Date_getYear(PyObject *self, PyObject *args) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_int(static_cast< int >(result));
   return resultobj;
@@ -15681,6 +15783,9 @@ SWIGINTERN PyObject *_wrap_Date_getMonth(PyObject *self, PyObject *args) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_int(static_cast< int >(result));
@@ -15737,6 +15842,9 @@ SWIGINTERN PyObject *_wrap_Date_getDay(PyObject *self, PyObject *args) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_int(static_cast< int >(result));
   return resultobj;
@@ -15790,6 +15898,9 @@ SWIGINTERN PyObject *_wrap_delete_Date(PyObject *self, PyObject *args) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -15853,6 +15964,9 @@ SWIGINTERN PyObject *_wrap_PropertyMetaDataSwig_getName(PyObject *self, PyObject
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
   return resultobj;
@@ -15907,6 +16021,9 @@ SWIGINTERN PyObject *_wrap_PropertyMetaDataSwig_getDataFilesWherePresent(PyObjec
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = swig::from(static_cast< std::vector< std::string,std::allocator< std::string > > >(result));
@@ -15963,6 +16080,9 @@ SWIGINTERN PyObject *_wrap_PropertyMetaDataSwig_getType(PyObject *self, PyObject
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
   return resultobj;
@@ -16017,6 +16137,9 @@ SWIGINTERN PyObject *_wrap_PropertyMetaDataSwig_getCategory(PyObject *self, PyOb
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
@@ -16073,6 +16196,9 @@ SWIGINTERN PyObject *_wrap_PropertyMetaDataSwig_getUrl(PyObject *self, PyObject 
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
   return resultobj;
@@ -16127,6 +16253,9 @@ SWIGINTERN PyObject *_wrap_PropertyMetaDataSwig_getAvailable(PyObject *self, PyO
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
@@ -16183,6 +16312,9 @@ SWIGINTERN PyObject *_wrap_PropertyMetaDataSwig_getDisplayOrder(PyObject *self, 
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_int(static_cast< int >(result));
   return resultobj;
@@ -16237,6 +16369,9 @@ SWIGINTERN PyObject *_wrap_PropertyMetaDataSwig_getIsMandatory(PyObject *self, P
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
@@ -16293,6 +16428,9 @@ SWIGINTERN PyObject *_wrap_PropertyMetaDataSwig_getIsList(PyObject *self, PyObje
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
   return resultobj;
@@ -16347,6 +16485,9 @@ SWIGINTERN PyObject *_wrap_PropertyMetaDataSwig_getIsObsolete(PyObject *self, Py
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
@@ -16403,6 +16544,9 @@ SWIGINTERN PyObject *_wrap_PropertyMetaDataSwig_getShow(PyObject *self, PyObject
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
   return resultobj;
@@ -16457,6 +16601,9 @@ SWIGINTERN PyObject *_wrap_PropertyMetaDataSwig_getShowValues(PyObject *self, Py
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
@@ -16513,6 +16660,9 @@ SWIGINTERN PyObject *_wrap_PropertyMetaDataSwig_getDescription(PyObject *self, P
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
   return resultobj;
@@ -16566,6 +16716,9 @@ SWIGINTERN PyObject *_wrap_delete_PropertyMetaDataSwig(PyObject *self, PyObject 
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -16629,6 +16782,9 @@ SWIGINTERN PyObject *_wrap_ComponentMetaDataSwig_getComponentIdAsInt(PyObject *s
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_int(static_cast< int >(result));
   return resultobj;
@@ -16683,6 +16839,9 @@ SWIGINTERN PyObject *_wrap_ComponentMetaDataSwig_getComponentId(PyObject *self, 
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_NewPointerObj((new byte(result)), SWIGTYPE_p_byte, SWIG_POINTER_OWN |  0 );
@@ -16739,6 +16898,9 @@ SWIGINTERN PyObject *_wrap_ComponentMetaDataSwig_getName(PyObject *self, PyObjec
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
   return resultobj;
@@ -16792,6 +16954,9 @@ SWIGINTERN PyObject *_wrap_delete_ComponentMetaDataSwig(PyObject *self, PyObject
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -16855,6 +17020,9 @@ SWIGINTERN PyObject *_wrap_ProfileMetaDataSwig_getProfileId(PyObject *self, PyOb
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_unsigned_SS_int(static_cast< unsigned int >(result));
   return resultobj;
@@ -16908,6 +17076,9 @@ SWIGINTERN PyObject *_wrap_delete_ProfileMetaDataSwig(PyObject *self, PyObject *
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -16972,6 +17143,9 @@ SWIGINTERN PyObject *_wrap_UTF8StringSwig_iterator(PyObject *self, PyObject *arg
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   if (!result) SWIG_fail;
@@ -18825,6 +18999,9 @@ SWIGINTERN PyObject *_wrap_UTF8StringSwig_get_allocator(PyObject *self, PyObject
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj((new std::vector< unsigned char >::allocator_type(result)), SWIGTYPE_p_std__allocatorT_unsigned_char_t, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -19689,6 +19866,9 @@ SWIGINTERN PyObject *_wrap_UTF8StringSwig_copyToArray(PyObject *self, PyObject *
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_int(static_cast< int >(result));
   return resultobj;
@@ -19742,6 +19922,9 @@ SWIGINTERN PyObject *_wrap_delete_UTF8StringSwig(PyObject *self, PyObject *args)
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -19818,6 +20001,9 @@ SWIGINTERN PyObject *_wrap_new_ValueMetaDataKeySwig__SWIG_0(PyObject *self, Py_s
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ValueMetaDataKey, SWIG_POINTER_NEW |  0 );
@@ -19908,6 +20094,9 @@ SWIGINTERN PyObject *_wrap_new_ValueMetaDataKeySwig__SWIG_1(PyObject *self, Py_s
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ValueMetaDataKey, SWIG_POINTER_NEW |  0 );
@@ -20001,6 +20190,9 @@ SWIGINTERN PyObject *_wrap_ValueMetaDataKeySwig_getPropertyName(PyObject *self, 
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
   return resultobj;
@@ -20056,6 +20248,9 @@ SWIGINTERN PyObject *_wrap_ValueMetaDataKeySwig_getValueName(PyObject *self, PyO
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
   return resultobj;
@@ -20109,6 +20304,9 @@ SWIGINTERN PyObject *_wrap_delete_ValueMetaDataKeySwig(PyObject *self, PyObject 
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -20176,6 +20374,9 @@ SWIGINTERN PyObject *_wrap_ValueMetaDataSwig_getName(PyObject *self, PyObject *a
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
   return resultobj;
@@ -20230,6 +20431,9 @@ SWIGINTERN PyObject *_wrap_ValueMetaDataSwig_getDescription(PyObject *self, PyOb
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
@@ -20286,6 +20490,9 @@ SWIGINTERN PyObject *_wrap_ValueMetaDataSwig_getUrl(PyObject *self, PyObject *ar
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
   return resultobj;
@@ -20341,6 +20548,9 @@ SWIGINTERN PyObject *_wrap_ValueMetaDataSwig_getUtf8ValueName(PyObject *self, Py
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = swig::from(static_cast< std::vector< unsigned char,std::allocator< unsigned char > > >(result));
   return resultobj;
@@ -20394,6 +20604,9 @@ SWIGINTERN PyObject *_wrap_delete_ValueMetaDataSwig(PyObject *self, PyObject *ar
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -20455,6 +20668,9 @@ SWIGINTERN PyObject *_wrap_delete_ComponentMetaDataCollectionSwig(PyObject *self
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -20526,6 +20742,9 @@ SWIGINTERN PyObject *_wrap_ComponentMetaDataCollectionSwig_getByKey(PyObject *se
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ComponentMetaData, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -20588,6 +20807,9 @@ SWIGINTERN PyObject *_wrap_ComponentMetaDataCollectionSwig_getByIndex(PyObject *
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ComponentMetaData, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -20642,6 +20864,9 @@ SWIGINTERN PyObject *_wrap_ComponentMetaDataCollectionSwig_getSize(PyObject *sel
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_unsigned_SS_int(static_cast< unsigned int >(result));
@@ -20703,6 +20928,9 @@ SWIGINTERN PyObject *_wrap_delete_PropertyMetaDataCollectionSwig(PyObject *self,
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -20768,6 +20996,9 @@ SWIGINTERN PyObject *_wrap_PropertyMetaDataCollectionSwig_getByKey(PyObject *sel
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_PropertyMetaData, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -20830,6 +21061,9 @@ SWIGINTERN PyObject *_wrap_PropertyMetaDataCollectionSwig_getByIndex(PyObject *s
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_PropertyMetaData, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -20884,6 +21118,9 @@ SWIGINTERN PyObject *_wrap_PropertyMetaDataCollectionSwig_getSize(PyObject *self
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_unsigned_SS_int(static_cast< unsigned int >(result));
@@ -20945,6 +21182,9 @@ SWIGINTERN PyObject *_wrap_delete_ProfileMetaDataCollectionSwig(PyObject *self, 
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -21008,6 +21248,9 @@ SWIGINTERN PyObject *_wrap_ProfileMetaDataCollectionSwig_getByKey(PyObject *self
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ProfileMetaData, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -21070,6 +21313,9 @@ SWIGINTERN PyObject *_wrap_ProfileMetaDataCollectionSwig_getByIndex(PyObject *se
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ProfileMetaData, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -21124,6 +21370,9 @@ SWIGINTERN PyObject *_wrap_ProfileMetaDataCollectionSwig_getSize(PyObject *self,
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_unsigned_SS_int(static_cast< unsigned int >(result));
@@ -21185,6 +21434,9 @@ SWIGINTERN PyObject *_wrap_delete_ValueMetaDataCollectionSwig(PyObject *self, Py
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -21256,6 +21508,9 @@ SWIGINTERN PyObject *_wrap_ValueMetaDataCollectionSwig_getByKey(PyObject *self, 
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ValueMetaData, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -21318,6 +21573,9 @@ SWIGINTERN PyObject *_wrap_ValueMetaDataCollectionSwig_getByIndex(PyObject *self
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ValueMetaData, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -21372,6 +21630,9 @@ SWIGINTERN PyObject *_wrap_ValueMetaDataCollectionSwig_getSize(PyObject *self, P
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_unsigned_SS_int(static_cast< unsigned int >(result));
@@ -21434,6 +21695,9 @@ SWIGINTERN PyObject *_wrap_delete_MetaDataSwig(PyObject *self, PyObject *args) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -21488,6 +21752,9 @@ SWIGINTERN PyObject *_wrap_MetaDataSwig_getComponents(PyObject *self, PyObject *
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_CollectionT_byte_ComponentMetaData_t, SWIG_POINTER_OWN |  0 );
@@ -21544,6 +21811,9 @@ SWIGINTERN PyObject *_wrap_MetaDataSwig_getProperties(PyObject *self, PyObject *
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_CollectionT_std__string_PropertyMetaData_t, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -21599,6 +21869,9 @@ SWIGINTERN PyObject *_wrap_MetaDataSwig_getProfiles(PyObject *self, PyObject *ar
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_CollectionT_uint32_t_ProfileMetaData_t, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -21653,6 +21926,9 @@ SWIGINTERN PyObject *_wrap_MetaDataSwig_getValues(PyObject *self, PyObject *args
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_CollectionT_ValueMetaDataKey_ValueMetaData_t, SWIG_POINTER_OWN |  0 );
@@ -21716,6 +21992,9 @@ SWIGINTERN PyObject *_wrap_MetaDataSwig_getValuesForProperty(PyObject *self, PyO
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_CollectionT_ValueMetaDataKey_ValueMetaData_t, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -21777,6 +22056,9 @@ SWIGINTERN PyObject *_wrap_MetaDataSwig_getValuesForProfile(PyObject *self, PyOb
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_CollectionT_ValueMetaDataKey_ValueMetaData_t, SWIG_POINTER_OWN |  0 );
@@ -21840,6 +22122,9 @@ SWIGINTERN PyObject *_wrap_MetaDataSwig_getComponentForProfile(PyObject *self, P
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ComponentMetaData, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -21901,6 +22186,9 @@ SWIGINTERN PyObject *_wrap_MetaDataSwig_getComponentForProperty(PyObject *self, 
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ComponentMetaData, SWIG_POINTER_OWN |  0 );
@@ -21964,6 +22252,9 @@ SWIGINTERN PyObject *_wrap_MetaDataSwig_getDefaultProfileForComponent(PyObject *
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ProfileMetaData, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -22025,6 +22316,9 @@ SWIGINTERN PyObject *_wrap_MetaDataSwig_getDefaultValueForProperty(PyObject *sel
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ValueMetaData, SWIG_POINTER_OWN |  0 );
@@ -22088,6 +22382,9 @@ SWIGINTERN PyObject *_wrap_MetaDataSwig_getPropertiesForComponent(PyObject *self
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_CollectionT_std__string_PropertyMetaData_t, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -22150,6 +22447,9 @@ SWIGINTERN PyObject *_wrap_MetaDataSwig_getPropertyForValue(PyObject *self, PyOb
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_PropertyMetaData, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -22210,6 +22510,9 @@ SWIGINTERN PyObject *_wrap_delete_EngineBaseSwig(PyObject *self, PyObject *args)
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -22430,6 +22733,9 @@ SWIGINTERN PyObject *_wrap_EngineBaseSwig_getMetaData(PyObject *self, PyObject *
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_MetaData, 0 |  0 );
   return resultobj;
@@ -22632,6 +22938,9 @@ SWIGINTERN PyObject *_wrap_EngineBaseSwig_refreshData(PyObject *self, PyObject *
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -22696,6 +23005,9 @@ SWIGINTERN PyObject *_wrap_EngineBaseSwig_refreshDataFromFile(PyObject *self, Py
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -22789,6 +23101,9 @@ SWIGINTERN PyObject *_wrap_EngineBaseSwig_refreshDataFromMemory(PyObject *self, 
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -22914,6 +23229,9 @@ SWIGINTERN PyObject *_wrap_EngineBaseSwig_getPublishedTime(PyObject *self, PyObj
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj((new Date(result)), SWIGTYPE_p_Date, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -22968,6 +23286,9 @@ SWIGINTERN PyObject *_wrap_EngineBaseSwig_getUpdateAvailableTime(PyObject *self,
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_NewPointerObj((new Date(result)), SWIGTYPE_p_Date, SWIG_POINTER_OWN |  0 );
@@ -23024,6 +23345,9 @@ SWIGINTERN PyObject *_wrap_EngineBaseSwig_getDataFilePath(PyObject *self, PyObje
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
   return resultobj;
@@ -23078,6 +23402,9 @@ SWIGINTERN PyObject *_wrap_EngineBaseSwig_getDataFileTempPath(PyObject *self, Py
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
@@ -23134,6 +23461,9 @@ SWIGINTERN PyObject *_wrap_EngineBaseSwig_getProduct(PyObject *self, PyObject *a
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
   return resultobj;
@@ -23188,6 +23518,9 @@ SWIGINTERN PyObject *_wrap_EngineBaseSwig_getType(PyObject *self, PyObject *args
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
@@ -23244,6 +23577,9 @@ SWIGINTERN PyObject *_wrap_EngineBaseSwig_getKeys(PyObject *self, PyObject *args
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_std__vectorT_std__string_t, 0 |  0 );
   return resultobj;
@@ -23299,6 +23635,9 @@ SWIGINTERN PyObject *_wrap_EngineBaseSwig_getRequiredProperties(PyObject *self, 
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = swig::from(static_cast< std::vector< std::string,std::allocator< std::string > > >(result));
   return resultobj;
@@ -23353,6 +23692,9 @@ SWIGINTERN PyObject *_wrap_EngineBaseSwig_getIsThreadSafe(PyObject *self, PyObje
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
@@ -23843,6 +24185,9 @@ SWIGINTERN PyObject *_wrap_delete_WeightedValueStringSwig(PyObject *self, PyObje
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -24332,6 +24677,9 @@ SWIGINTERN PyObject *_wrap_delete_WeightedValueUTF8StringSwig(PyObject *self, Py
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -24818,6 +25166,9 @@ SWIGINTERN PyObject *_wrap_delete_WeightedValueBoolSwig(PyObject *self, PyObject
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -25306,6 +25657,9 @@ SWIGINTERN PyObject *_wrap_delete_WeightedValueIntSwig(PyObject *self, PyObject 
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -25793,6 +26147,9 @@ SWIGINTERN PyObject *_wrap_delete_WeightedValueDoubleSwig(PyObject *self, PyObje
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -25861,6 +26218,9 @@ SWIGINTERN PyObject *_wrap_new_IpAddressSwig__SWIG_0(PyObject *self, Py_ssize_t 
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_IpAddress, SWIG_POINTER_NEW |  0 );
   return resultobj;
@@ -25914,6 +26274,9 @@ SWIGINTERN PyObject *_wrap_new_IpAddressSwig__SWIG_1(PyObject *self, Py_ssize_t 
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_IpAddress, SWIG_POINTER_NEW |  0 );
@@ -26033,6 +26396,9 @@ SWIGINTERN PyObject *_wrap_IpAddressSwig_getCopyOfIpAddress(PyObject *self, PyOb
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -26088,6 +26454,9 @@ SWIGINTERN PyObject *_wrap_IpAddressSwig_getType(PyObject *self, PyObject *args)
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_int(static_cast< int >(result));
   return resultobj;
@@ -26141,6 +26510,9 @@ SWIGINTERN PyObject *_wrap_delete_IpAddressSwig(PyObject *self, PyObject *args) 
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -26209,6 +26581,9 @@ SWIGINTERN PyObject *_wrap_WeightedStringListSwig_iterator(PyObject *self, PyObj
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   if (!result) SWIG_fail;
@@ -28067,6 +28442,9 @@ SWIGINTERN PyObject *_wrap_WeightedStringListSwig_get_allocator(PyObject *self, 
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj((new std::vector< WeightedValue< std::string > >::allocator_type(result)), SWIGTYPE_p_std__allocatorT_WeightedValueT_std__string_t_t, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -28925,6 +29303,9 @@ SWIGINTERN PyObject *_wrap_delete_WeightedStringListSwig(PyObject *self, PyObjec
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -28992,6 +29373,9 @@ SWIGINTERN PyObject *_wrap_WeightedUTF8StringListSwig_iterator(PyObject *self, P
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   if (!result) SWIG_fail;
@@ -30850,6 +31234,9 @@ SWIGINTERN PyObject *_wrap_WeightedUTF8StringListSwig_get_allocator(PyObject *se
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj((new std::vector< WeightedValue< std::vector< unsigned char > > >::allocator_type(result)), SWIGTYPE_p_std__allocatorT_WeightedValueT_std__vectorT_uint8_t_t_t_t, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -31708,6 +32095,9 @@ SWIGINTERN PyObject *_wrap_delete_WeightedUTF8StringListSwig(PyObject *self, PyO
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -31775,6 +32165,9 @@ SWIGINTERN PyObject *_wrap_WeightedBoolListSwig_iterator(PyObject *self, PyObjec
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   if (!result) SWIG_fail;
@@ -33633,6 +34026,9 @@ SWIGINTERN PyObject *_wrap_WeightedBoolListSwig_get_allocator(PyObject *self, Py
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj((new std::vector< WeightedValue< bool > >::allocator_type(result)), SWIGTYPE_p_std__allocatorT_WeightedValueT_bool_t_t, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -34491,6 +34887,9 @@ SWIGINTERN PyObject *_wrap_delete_WeightedBoolListSwig(PyObject *self, PyObject 
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -34558,6 +34957,9 @@ SWIGINTERN PyObject *_wrap_WeightedIntListSwig_iterator(PyObject *self, PyObject
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   if (!result) SWIG_fail;
@@ -36416,6 +36818,9 @@ SWIGINTERN PyObject *_wrap_WeightedIntListSwig_get_allocator(PyObject *self, PyO
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj((new std::vector< WeightedValue< int > >::allocator_type(result)), SWIGTYPE_p_std__allocatorT_WeightedValueT_int_t_t, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -37274,6 +37679,9 @@ SWIGINTERN PyObject *_wrap_delete_WeightedIntListSwig(PyObject *self, PyObject *
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -37341,6 +37749,9 @@ SWIGINTERN PyObject *_wrap_WeightedDoubleListSwig_iterator(PyObject *self, PyObj
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   if (!result) SWIG_fail;
@@ -39199,6 +39610,9 @@ SWIGINTERN PyObject *_wrap_WeightedDoubleListSwig_get_allocator(PyObject *self, 
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj((new std::vector< WeightedValue< double > >::allocator_type(result)), SWIGTYPE_p_std__allocatorT_WeightedValueT_double_t_t, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -40057,6 +40471,9 @@ SWIGINTERN PyObject *_wrap_delete_WeightedDoubleListSwig(PyObject *self, PyObjec
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -40113,6 +40530,9 @@ SWIGINTERN PyObject *_wrap_new_WeightedStringListValueSwig(PyObject *self, PyObj
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ValueT_std__vectorT_WeightedValueT_std__string_t_t_t, SWIG_POINTER_NEW |  0 );
   return resultobj;
@@ -40167,6 +40587,9 @@ SWIGINTERN PyObject *_wrap_WeightedStringListValueSwig_hasValue(PyObject *self, 
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
@@ -40223,6 +40646,9 @@ SWIGINTERN PyObject *_wrap_WeightedStringListValueSwig_getNoValueMessage(PyObjec
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_FromCharPtr((const char *)result);
   return resultobj;
@@ -40278,6 +40704,9 @@ SWIGINTERN PyObject *_wrap_WeightedStringListValueSwig_getValue(PyObject *self, 
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = swig::from(static_cast< std::vector< WeightedValue< std::string >,std::allocator< WeightedValue< std::string > > > >(result));
   return resultobj;
@@ -40331,6 +40760,9 @@ SWIGINTERN PyObject *_wrap_delete_WeightedStringListValueSwig(PyObject *self, Py
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -40388,6 +40820,9 @@ SWIGINTERN PyObject *_wrap_new_WeightedUTF8StringListValueSwig(PyObject *self, P
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ValueT_std__vectorT_WeightedValueT_std__vectorT_uint8_t_t_t_t_t, SWIG_POINTER_NEW |  0 );
   return resultobj;
@@ -40442,6 +40877,9 @@ SWIGINTERN PyObject *_wrap_WeightedUTF8StringListValueSwig_hasValue(PyObject *se
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
@@ -40498,6 +40936,9 @@ SWIGINTERN PyObject *_wrap_WeightedUTF8StringListValueSwig_getNoValueMessage(PyO
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_FromCharPtr((const char *)result);
   return resultobj;
@@ -40553,6 +40994,9 @@ SWIGINTERN PyObject *_wrap_WeightedUTF8StringListValueSwig_getValue(PyObject *se
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = swig::from(static_cast< std::vector< WeightedValue< std::vector< uint8_t > >,std::allocator< WeightedValue< std::vector< uint8_t > > > > >(result));
   return resultobj;
@@ -40606,6 +41050,9 @@ SWIGINTERN PyObject *_wrap_delete_WeightedUTF8StringListValueSwig(PyObject *self
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -40663,6 +41110,9 @@ SWIGINTERN PyObject *_wrap_new_WeightedBoolListValueSwig(PyObject *self, PyObjec
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ValueT_std__vectorT_WeightedValueT_bool_t_t_t, SWIG_POINTER_NEW |  0 );
   return resultobj;
@@ -40717,6 +41167,9 @@ SWIGINTERN PyObject *_wrap_WeightedBoolListValueSwig_hasValue(PyObject *self, Py
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
@@ -40773,6 +41226,9 @@ SWIGINTERN PyObject *_wrap_WeightedBoolListValueSwig_getNoValueMessage(PyObject 
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_FromCharPtr((const char *)result);
   return resultobj;
@@ -40828,6 +41284,9 @@ SWIGINTERN PyObject *_wrap_WeightedBoolListValueSwig_getValue(PyObject *self, Py
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = swig::from(static_cast< std::vector< WeightedValue< bool >,std::allocator< WeightedValue< bool > > > >(result));
   return resultobj;
@@ -40881,6 +41340,9 @@ SWIGINTERN PyObject *_wrap_delete_WeightedBoolListValueSwig(PyObject *self, PyOb
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -40938,6 +41400,9 @@ SWIGINTERN PyObject *_wrap_new_WeightedIntListValueSwig(PyObject *self, PyObject
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ValueT_std__vectorT_WeightedValueT_int_t_t_t, SWIG_POINTER_NEW |  0 );
   return resultobj;
@@ -40992,6 +41457,9 @@ SWIGINTERN PyObject *_wrap_WeightedIntListValueSwig_hasValue(PyObject *self, PyO
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
@@ -41048,6 +41516,9 @@ SWIGINTERN PyObject *_wrap_WeightedIntListValueSwig_getNoValueMessage(PyObject *
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_FromCharPtr((const char *)result);
   return resultobj;
@@ -41103,6 +41574,9 @@ SWIGINTERN PyObject *_wrap_WeightedIntListValueSwig_getValue(PyObject *self, PyO
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = swig::from(static_cast< std::vector< WeightedValue< int >,std::allocator< WeightedValue< int > > > >(result));
   return resultobj;
@@ -41156,6 +41630,9 @@ SWIGINTERN PyObject *_wrap_delete_WeightedIntListValueSwig(PyObject *self, PyObj
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -41213,6 +41690,9 @@ SWIGINTERN PyObject *_wrap_new_WeightedDoubleListValueSwig(PyObject *self, PyObj
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ValueT_std__vectorT_WeightedValueT_double_t_t_t, SWIG_POINTER_NEW |  0 );
   return resultobj;
@@ -41267,6 +41747,9 @@ SWIGINTERN PyObject *_wrap_WeightedDoubleListValueSwig_hasValue(PyObject *self, 
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
@@ -41323,6 +41806,9 @@ SWIGINTERN PyObject *_wrap_WeightedDoubleListValueSwig_getNoValueMessage(PyObjec
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_FromCharPtr((const char *)result);
   return resultobj;
@@ -41378,6 +41864,9 @@ SWIGINTERN PyObject *_wrap_WeightedDoubleListValueSwig_getValue(PyObject *self, 
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = swig::from(static_cast< std::vector< WeightedValue< double >,std::allocator< WeightedValue< double > > > >(result));
   return resultobj;
@@ -41431,6 +41920,9 @@ SWIGINTERN PyObject *_wrap_delete_WeightedDoubleListValueSwig(PyObject *self, Py
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -41488,6 +41980,9 @@ SWIGINTERN PyObject *_wrap_new_IpAddressValueSwig(PyObject *self, PyObject *args
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ValueT_IpAddress_t, SWIG_POINTER_NEW |  0 );
   return resultobj;
@@ -41542,6 +42037,9 @@ SWIGINTERN PyObject *_wrap_IpAddressValueSwig_hasValue(PyObject *self, PyObject 
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
@@ -41598,6 +42096,9 @@ SWIGINTERN PyObject *_wrap_IpAddressValueSwig_getNoValueMessage(PyObject *self, 
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_FromCharPtr((const char *)result);
   return resultobj;
@@ -41653,6 +42154,9 @@ SWIGINTERN PyObject *_wrap_IpAddressValueSwig_getValue(PyObject *self, PyObject 
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj((new IpAddress(result)), SWIGTYPE_p_IpAddress, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -41706,6 +42210,9 @@ SWIGINTERN PyObject *_wrap_delete_IpAddressValueSwig(PyObject *self, PyObject *a
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -41763,6 +42270,9 @@ SWIGINTERN PyObject *_wrap_new_UTF8StringValueSwig(PyObject *self, PyObject *arg
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ValueT_std__vectorT_uint8_t_t_t, SWIG_POINTER_NEW |  0 );
   return resultobj;
@@ -41817,6 +42327,9 @@ SWIGINTERN PyObject *_wrap_UTF8StringValueSwig_hasValue(PyObject *self, PyObject
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_bool(static_cast< bool >(result));
@@ -41873,6 +42386,9 @@ SWIGINTERN PyObject *_wrap_UTF8StringValueSwig_getNoValueMessage(PyObject *self,
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_FromCharPtr((const char *)result);
   return resultobj;
@@ -41928,6 +42444,9 @@ SWIGINTERN PyObject *_wrap_UTF8StringValueSwig_getValue(PyObject *self, PyObject
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = swig::from(static_cast< std::vector< unsigned char,std::allocator< unsigned char > > >(result));
   return resultobj;
@@ -41981,6 +42500,9 @@ SWIGINTERN PyObject *_wrap_delete_UTF8StringValueSwig(PyObject *self, PyObject *
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -42046,6 +42568,9 @@ SWIGINTERN PyObject *_wrap_delete_ResultsIpiSwig(PyObject *self, PyObject *args)
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -43831,6 +44356,9 @@ SWIGINTERN PyObject *_wrap_delete_ConfigBaseSwig(PyObject *self, PyObject *args)
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -44530,6 +45058,9 @@ SWIGINTERN PyObject *_wrap_new_CollectionConfigSwig(PyObject *self, PyObject *ar
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_CollectionConfig, SWIG_POINTER_NEW |  0 );
   return resultobj;
@@ -44590,6 +45121,9 @@ SWIGINTERN PyObject *_wrap_CollectionConfigSwig_setCapacity(PyObject *self, PyOb
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -44652,6 +45186,9 @@ SWIGINTERN PyObject *_wrap_CollectionConfigSwig_setConcurrency(PyObject *self, P
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -44713,6 +45250,9 @@ SWIGINTERN PyObject *_wrap_CollectionConfigSwig_setLoaded(PyObject *self, PyObje
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -44767,6 +45307,9 @@ SWIGINTERN PyObject *_wrap_CollectionConfigSwig_getCapacity(PyObject *self, PyOb
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_unsigned_SS_int(static_cast< unsigned int >(result));
@@ -44823,6 +45366,9 @@ SWIGINTERN PyObject *_wrap_CollectionConfigSwig_getConcurrency(PyObject *self, P
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_unsigned_SS_short(static_cast< unsigned short >(result));
   return resultobj;
@@ -44878,6 +45424,9 @@ SWIGINTERN PyObject *_wrap_CollectionConfigSwig_getLoaded(PyObject *self, PyObje
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_unsigned_SS_int(static_cast< unsigned int >(result));
   return resultobj;
@@ -44931,6 +45480,9 @@ SWIGINTERN PyObject *_wrap_delete_CollectionConfigSwig(PyObject *self, PyObject 
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -44987,6 +45539,9 @@ SWIGINTERN PyObject *_wrap_new_ConfigIpiSwig(PyObject *self, PyObject *args) {
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_ConfigIpi, SWIG_POINTER_NEW |  0 );
@@ -46285,6 +46840,9 @@ SWIGINTERN PyObject *_wrap_delete_ConfigIpiSwig(PyObject *self, PyObject *args) 
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_Py_Void();
   return resultobj;
@@ -46341,6 +46899,9 @@ SWIGINTERN PyObject *_wrap_new_EvidenceBaseSwig(PyObject *self, PyObject *args) 
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_EvidenceBase, SWIG_POINTER_NEW |  0 );
   return resultobj;
@@ -46394,6 +46955,9 @@ SWIGINTERN PyObject *_wrap_delete_EvidenceBaseSwig(PyObject *self, PyObject *arg
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -46451,6 +47015,9 @@ SWIGINTERN PyObject *_wrap_new_EvidenceIpiSwig(PyObject *self, PyObject *args) {
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj(SWIG_as_voidptr(result), SWIGTYPE_p_EvidenceIpi, SWIG_POINTER_NEW |  0 );
   return resultobj;
@@ -46504,6 +47071,9 @@ SWIGINTERN PyObject *_wrap_delete_EvidenceIpiSwig(PyObject *self, PyObject *args
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -46808,6 +47378,9 @@ SWIGINTERN PyObject *_wrap_EngineIpiSwig_getPublishedTime(PyObject *self, PyObje
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_NewPointerObj((new Date(result)), SWIGTYPE_p_Date, SWIG_POINTER_OWN |  0 );
   return resultobj;
@@ -46862,6 +47435,9 @@ SWIGINTERN PyObject *_wrap_EngineIpiSwig_getUpdateAvailableTime(PyObject *self, 
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_NewPointerObj((new Date(result)), SWIGTYPE_p_Date, SWIG_POINTER_OWN |  0 );
@@ -46922,6 +47498,9 @@ SWIGINTERN PyObject *_wrap_EngineIpiSwig_getPublishedTimeFromFile(PyObject *self
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_NewPointerObj((new Date(result)), SWIGTYPE_p_Date, SWIG_POINTER_OWN |  0 );
@@ -46985,6 +47564,9 @@ SWIGINTERN PyObject *_wrap_EngineIpiSwig_getProductFromFile(PyObject *self, PyOb
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
   if (SWIG_IsNewObj(res1)) delete arg1;
@@ -47042,6 +47624,9 @@ SWIGINTERN PyObject *_wrap_EngineIpiSwig_getDataFilePath(PyObject *self, PyObjec
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
     }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
+    }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
   return resultobj;
@@ -47096,6 +47681,9 @@ SWIGINTERN PyObject *_wrap_EngineIpiSwig_getDataFileTempPath(PyObject *self, PyO
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_From_std_string(static_cast< std::string >(result));
@@ -47153,6 +47741,9 @@ SWIGINTERN PyObject *_wrap_EngineIpiSwig_refreshData(PyObject *self, PyObject *a
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -47218,6 +47809,9 @@ SWIGINTERN PyObject *_wrap_EngineIpiSwig_refreshDataFromFile(PyObject *self, PyO
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -47311,6 +47905,9 @@ SWIGINTERN PyObject *_wrap_EngineIpiSwig_refreshDataFromMemory(PyObject *self, P
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();
@@ -47726,6 +48323,9 @@ SWIGINTERN PyObject *_wrap_delete_EngineIpiSwig(PyObject *self, PyObject *args) 
     }
     catch(invalid_argument& e) {
       SWIG_exception(SWIG_ValueError, e.what());
+    }
+    catch(std::exception& e) {
+      SWIG_exception(SWIG_RuntimeError, e.what());
     }
   }
   resultobj = SWIG_Py_Void();

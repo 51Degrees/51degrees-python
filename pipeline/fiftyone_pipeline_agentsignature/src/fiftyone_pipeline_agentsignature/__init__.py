@@ -19,21 +19,28 @@
 # in the end user terms of the application under an appropriate heading,
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
- 
-def get_value_type(value):       
-    if type(value) is bool:
-        value_type = "bool"
-    elif type(value) is int:
-        value_type = "int"
-    if type(value) is str:
-        value_type = "string"
-    elif type(value) is float:
-        value_type = "double"
-    elif isinstance(type(value), list) :
-        value_type = "string[]"
-    return value_type
-	
-def is_same_type(value, expected_type):
-    valueType = get_value_type(value)
-    valid = False
-    valid = (valueType == expected_type)
+
+"""
+Reads and checks the HTTP Message Signature an automated agent sends under
+the IETF Web Bot Auth protocol.
+"""
+
+from .directory import HttpResponse, UrllibHttpClient
+from .element import AgentSignatureElement, AgentSignatureEvidenceKeyFilter
+from .evaluator import (
+    AgentSignatureConfiguration,
+    AgentSignatureEvaluator,
+    AgentSignatureResult,
+)
+from .messages import Messages
+
+__all__ = [
+    "AgentSignatureConfiguration",
+    "AgentSignatureElement",
+    "AgentSignatureEvaluator",
+    "AgentSignatureEvidenceKeyFilter",
+    "AgentSignatureResult",
+    "HttpResponse",
+    "Messages",
+    "UrllibHttpClient",
+]

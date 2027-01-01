@@ -47,6 +47,12 @@ class Constants:
     RESPONSE_DATA_KEY = "cloud-response"
     OLD_DATA_KEY = "cloud"
 
+    # The name the raw JSON is read under within that data, as the
+    # specification gives it, and the name it was read under before, which
+    # is deprecated.
+    JSON_RESPONSE = "json-response"
+    OLD_JSON_RESPONSE = "cloud"
+
     # No Data in response message to be set in exception when cloud neither
     # return any data nor any error messages
     MESSAGE_NO_DATA_IN_RESPONSE = "No data in response from cloud service at {}"
@@ -98,7 +104,7 @@ class Constants:
     EVIDENCE_OTHER = "other"
     
     # warning message to be shown for conflicted evidences
-    WARNING_MESSAGE = "WARNING: '{}:{}' evidence conflicts with "
+    WARNING_MESSAGE = "WARNING: '{}' evidence conflicts with "
     
     # error message when non-success status is returned.
     MESSAGE_ERROR_CODE_RETURNED = "Cloud service at '{}' returned status code '{}' with content {}"
@@ -110,6 +116,14 @@ class Constants:
     MESSAGE_REDIRECT = (
         "Cloud service at '{}' returned status code '{}', a redirect, "
         "which is not followed.")
+
+    # A transaction store that takes for itself and can't be read.
+    MESSAGE_STORE_WITH_NO_READ = (
+        "The store in human_confidence_transactions has a _take method of its "
+        "own and no _read method of its own. Give it a _read method that "
+        "takes the page's id and gives its transaction without using it up, "
+        "or one that calls the package's where _take does, for the "
+        "transaction to be left out of a text before it is taken.")
 
     # The HTTP statuses from which the cloud service refused a request
     # (400 to 499) and failed to answer it (500 and above). A refusal of a
@@ -144,6 +158,33 @@ class Constants:
     RESERVED_EVIDENCE_SUFFIXES = (
         RESOURCE_PARAMETER, LICENSE_PARAMETER, LICENCE_SPELLING,
         VALUES_PARAMETER)
+
+    # Evidence the request leaves out, in lower case, matched as the whole
+    # key or after a dot. The specification lists it. See is_sent in
+    # cloudrequestengine.py.
+    NEVER_SENT_EVIDENCE = ("header.cookie", "request-query", "request-path")
+
+    # A header the request leaves out, in lower case, matched as the whole
+    # key. The request-method sent is server.request-method.
+    REQUEST_METHOD_HEADER = "header.request-method"
+
+    # Evidence of how the request reached this server, in lower case, which
+    # the request leaves out unless the engine itself accepts it. Matched as
+    # the whole key.
+    CONNECTION_EVIDENCE = frozenset((
+        "server.request-scheme", "header.forwarded", "header.x-origin-proto",
+        "header.x-forwarded-proto"))
+
+    # Evidence the request leaves out unless a FlowElement in the pipeline
+    # accepts that exact key, matched in the same way. The service needs it
+    # to create a 51Did from a hashed email.
+    SENT_IF_ACCEPTED_EVIDENCE = ("id.email", "id.salt")
+
+    # The parameters the JavaScript Builder's specification lists as its
+    # accepted Evidence. It keeps every other parameter too, and keeping one
+    # isn't accepting it.
+    JAVASCRIPT_BUILDER_PARAMETERS = (
+        "query.fod-js-object-name", "query.fod-js-enable-cookies")
 
     # Evidence names, under any prefix, that make a request one made for a
     # single visitor, being the session id and the sequence of a page

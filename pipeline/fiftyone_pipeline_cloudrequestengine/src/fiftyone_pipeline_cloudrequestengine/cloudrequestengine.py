@@ -24,26 +24,35 @@ from __future__ import absolute_import
 
 import inspect
 import json
+import logging
 import math
 import os
+import re
 # Kept so that ``from ... import *`` of this module still gives it.
 import threading
 import urllib.parse
 import warnings
+import weakref
 from functools import cached_property
 from json import JSONDecodeError
 
 import requests
 from fiftyone_pipeline_core.basiclist_evidence_keyfilter import BasicListEvidenceKeyFilter
 from fiftyone_pipeline_core.evidence import HTTP_REQUEST_KEY
+from fiftyone_pipeline_core.javascriptbuilder import JavascriptBuilderElement
 from fiftyone_pipeline_core.keymask import mask_licence_keys_in_text
 from fiftyone_pipeline_engines.engine import Engine
 from fiftyone_pipeline_engines.aspectdata_dictionary import AspectDataDictionary
 
+from ._passed_on import is_passed_on, passed_on_value
 from .requestclient import RequestClient
 from .cloudrequestexception import CloudRequestException
 from .constants import Constants
 from . import humanconfidence
+from ._hidden_text import HiddenValues, license_keys
+
+_LOGGER = logging.getLogger(__name__)
+
 
 try:
     #python2
@@ -187,19 +196,116 @@ def is_answer_key(key):
             and start.lower() == Constants.ANSWER_NAME_START)
 
 
+def _is_named(key, names):
+
+    """!
+    Whether an evidence key in lower case is one of the names given, as the
+    whole key or after a dot.
+    """
+
+    return any(key == name or key.endswith(Constants.EVIDENCE_SEPERATOR + name)
+               for name in names)
+
+
+def is_accepted(key, pipeline):
+
+    """!
+    Whether a FlowElement of the pipeline accepts the key as evidence, the
+    Cloud Request Engine included. The JavaScript Builder is asked only
+    about the parameters its specification says it accepts, as usage sharing
+    asks it.
+
+    @type key: string
+    @param key: an evidence key
+    @type pipeline: Pipeline
+    @param pipeline: the pipeline processing the request
+    @rtype: bool
+    @return: True if an element accepts the key
+    """
+
+    for element in pipeline.flow_elements:
+        if isinstance(element, JavascriptBuilderElement):
+            if key.lower() in Constants.JAVASCRIPT_BUILDER_PARAMETERS:
+                return True
+        elif element.get_evidence_key_filter().filter_evidence_key(key):
+            return True
+    return False
+
+
+def is_sent(key, pipeline, accepted=False):
+
+    """!
+    Whether an evidence key can be sent to the cloud service, by the rules
+    the specification gives for the request, compared without regard to
+    letter case. They leave out the web request view, the keys in
+    Constants.NEVER_SENT_EVIDENCE, those in the core package's
+    EVIDENCE_NEVER_PASSED_ON, the Authorization, Proxy-Authorization, and
+    Request-Method headers, the keys in
+    Constants.SENT_IF_ACCEPTED_EVIDENCE that no element accepts, the cookies
+    whose names do not start 51D_, and the parameters whose names do not
+    start 51D_ and that no element accepts. Every other key is sent, whether
+    or not the service lists it. They are the rules usage sharing applies
+    whatever its configuration, apart from the keys sent where accepted. The
+    engine also leaves out the keys in Constants.CONNECTION_EVIDENCE that it
+    does not accept itself, and the query string of the Referer header. See
+    https://github.com/51Degrees/specifications/blob/3e83bc71b118402bc37299dd5de10366f23b1d05/pipeline-specification/pipeline-elements/cloud-request-engine.md#processing
+
+    @type key: string
+    @param key: an evidence key
+    @type pipeline: Pipeline
+    @param pipeline: the pipeline processing the request
+    @type accepted: bool
+    @param accepted: True where the caller knows that an element of the
+    pipeline accepts the key, so none is asked
+    @rtype: bool
+    @return: True if the key can be sent
+    """
+
+    key = str(key)
+    lower = key.lower()
+    if lower in (HTTP_REQUEST_KEY, Constants.REQUEST_METHOD_HEADER) or \
+            not is_passed_on(lower) or \
+            _is_named(lower, Constants.NEVER_SENT_EVIDENCE):
+        return False
+    if _is_named(lower, Constants.SENT_IF_ACCEPTED_EVIDENCE) and \
+            not (accepted or is_accepted(key, pipeline)):
+        return False
+    prefix, separator, _ = lower.partition(Constants.EVIDENCE_SEPERATOR)
+    if separator and prefix == Constants.EVIDENCE_COOKIE_PREFIX:
+        return is_answer_key(key)
+    if separator and prefix == Constants.EVIDENCE_QUERY_PREFIX:
+        return is_answer_key(key) or accepted or is_accepted(key, pipeline)
+    return True
+
+
 class CloudEvidenceKeyFilter(BasicListEvidenceKeyFilter):
 
     """!
     The evidence the Cloud Request Engine accepts, being the keys the cloud
-    service lists and every page script's answer, as is_answer_key says.
-    Accepting the answers puts them in the cache key, so two requests that
-    differ only in an answer never share a cached response. The answers have
-    no names to list, so list holds the listed keys alone.
+    service lists, every page script's answer, as is_answer_key says, and
+    the sealed Human Confidence result with its page id, which the engine
+    reads itself. Accepting the answers puts them in the cache key, so two
+    requests that differ only in an answer never share a cached response.
+    The answers have no names to list, so list holds the listed keys alone,
+    without the two Human Confidence keys.
     """
 
     def filter_evidence_key(self, key):
 
-        return super().filter_evidence_key(key) or is_answer_key(key)
+        return super().filter_evidence_key(key) or is_answer_key(key) or \
+            str(key).lower() in humanconfidence.REDEEM_EVIDENCE
+
+
+class _RequestValues:
+    """!
+    What the engine keeps for one FlowData: the transaction taken for each
+    page id, and every value to leave out of its log entries.
+    """
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.transactions = {}
+        self.hidden = set()
 
 
 # Engine that makes a call to the 51Degrees cloud service. It gives the raw
@@ -331,10 +437,16 @@ class CloudRequestEngine(Engine):
         self.human_confidence_transactions = settings.get(
             "human_confidence_transactions") \
             or humanconfidence.HumanConfidenceTransactions()
+        if humanconfidence._has_no_read(
+                self.human_confidence_transactions):
+            _LOGGER.warning(Constants.MESSAGE_STORE_WITH_NO_READ)
 
-        # The sealed result and transaction of the request this thread is
-        # redeeming, which masked() leaves out of every message.
+        # The sealed result and the transactions of the request this thread
+        # is processing, which masked() leaves out of every message.
         self._hidden = threading.local()
+        # The _RequestValues of each FlowData, for as long as it is in use.
+        self._request_values = weakref.WeakKeyDictionary()
+        self._request_values_lock = threading.Lock()
 
         # The evidence key filter, with the key list it was made from. See
         # get_evidence_key_filter.
@@ -644,7 +756,7 @@ class CloudRequestEngine(Engine):
     def get_evidence_key_filter(self):
         """!
         Instance of EvidenceKeyFilter based on evidence_keys, which also
-        accepts every page script's answer, as CloudEvidenceKeyFilter says.
+        accepts what CloudEvidenceKeyFilter says.
         If the constructor could not fetch the keys, this asks the cloud
         service again and raises if it fails again, so that processing
         reports the failure rather than using a filter that accepts nothing.
@@ -664,6 +776,89 @@ class CloudRequestEngine(Engine):
             kept = (keys, CloudEvidenceKeyFilter(keys))
             self._evidence_key_filter = kept
         return kept[1]
+
+    def filter_evidence(self, flowdata):
+
+        """!
+        The evidence that makes the cache key, being what the engine accepts
+        and sends, as _sends and _names_left_out say, and each value it sends
+        whose name the cloud service lists or starts 51D_. The reserved names
+        are left out, and each value is the one that is sent. A request with a
+        sealed result, a transaction, or a challenge, or with a transaction
+        kept for its page, never reaches the cache.
+
+        @type flowdata: FlowData
+        @param flowdata: a FlowData that has some Evidence set
+
+        @rtype: dict
+        @return: Returns a dictionary of evidence that has passed the filter
+        """
+
+        left_out = self._names_left_out(flowdata.evidence).union(
+            Constants.RESERVED_EVIDENCE_SUFFIXES)
+        kept = {
+            key: passed_on_value(key, value)
+            for key, value in super().filter_evidence(flowdata).items()
+            if humanconfidence.evidence_name(key) not in left_out
+            and self._sends(key, flowdata.pipeline)}
+        listed = {
+            humanconfidence.evidence_name(key)
+            for key in getattr(self.get_evidence_key_filter(), "list", ())}
+        for key, value in self.sendable_evidence(flowdata.evidence).items():
+            name = humanconfidence.evidence_name(key)
+            if name not in left_out and (
+                    name in listed
+                    or name.startswith(Constants.ANSWER_NAME_START)):
+                kept[key] = value
+        return kept
+
+    def _names_left_out(self, evidence):
+
+        """!
+        The names, in lower case, whose evidence is left out of a request
+        that redeems no sealed result, under any prefix. They are the page
+        id and the sealed result's own name. Where any evidence of that name
+        is not blank, the transaction and the challenge are left out too. The
+        request and the cache key both ask this.
+
+        @type evidence: Evidence
+        @param evidence: The flow data's Evidence
+        @rtype: set
+        @return: The names left out
+        """
+
+        names = {
+            humanconfidence.evidence_name(humanconfidence.PAGE_EVIDENCE),
+            humanconfidence.SEALED_RESULT_NAME}
+        if any(humanconfidence.evidence_name(key)
+               == humanconfidence.SEALED_RESULT_NAME
+               and not humanconfidence.is_blank(value)
+               for source in self._evidence_sources(evidence)
+               for key, value in source.items()):
+            names |= humanconfidence.TRANSACTION_SUFFIXES
+        return names
+
+    def _sends(self, key, pipeline):
+
+        """!
+        Whether this engine's request carries an evidence key, which is what
+        is_sent says of it, apart from the keys in
+        Constants.CONNECTION_EVIDENCE that this engine does not accept. The
+        request and the cache key both ask this.
+
+        @type key: string
+        @param key: an evidence key
+        @type pipeline: Pipeline
+        @param pipeline: the pipeline processing the request
+        @rtype: bool
+        @return: True if the request carries the key
+        """
+
+        accepted = self.filter_evidence_key(key)
+        if str(key).lower() in Constants.CONNECTION_EVIDENCE and \
+                not accepted:
+            return False
+        return is_sent(key, pipeline, accepted)
 
     def get_engine_properties(self):
         """!
@@ -744,27 +939,33 @@ class CloudRequestEngine(Engine):
         if has_data and check_for_error_messages:
             # The status goes with the error, so a caller can tell a
             # refusal from a failure that may pass.
+            unreadable = None
             try:
                 json_response = cloud_response.json()
             except (JSONDecodeError, requests.exceptions.JSONDecodeError):
-                raise CloudRequestException(self.masked(
+                unreadable = (
                     f'Cloud request engine properties list request returned code "{cloud_response.status_code}"'
-                    f' with non-JSON content "{cloud_response.text}"'
-                ), cloud_response.status_code)
+                    f' with non-JSON content "{cloud_response.text}"')
             except Exception as e:
-                raise CloudRequestException(self.masked(
+                unreadable = (
                     f'Cloud request engine properties list request returned code "{cloud_response.status_code}"'
-                    f' with content "{cloud_response.text}".\nError: "{type(e).__name__}: {e}"'
-                ), cloud_response.status_code)
+                    f' with content "{cloud_response.text}".\nError: "{type(e).__name__}: {e}"')
+            if unreadable is not None:
+                # Raised outside the handler, so it has no context.
+                raise CloudRequestException(
+                    self.masked(unreadable), cloud_response.status_code)
 
             has_errors = "errors" in json_response and len(json_response["errors"])
             has_data = len(json_response) > (1 if has_errors else 0)
 
-            # Each entry of the errors list is the text of one error.
+            # Each entry of the errors list is the text of one error, and so
+            # is a text where the list should be.
             if has_errors:
+                entries = json_response["errors"]
                 messages.extend(
                     entry if isinstance(entry, str) else json.dumps(entry)
-                    for entry in json_response["errors"])
+                    for entry in (
+                        [entries] if isinstance(entries, str) else entries))
 
             self._warn_response_warnings(json_response)
 
@@ -792,11 +993,14 @@ class CloudRequestEngine(Engine):
         # One error is raised with its text as the message. Several are
         # raised together, one exception for each in the exceptions of the
         # one raised.
+        headers = self._hide_in_headers(cloud_response.headers)
+        hidden = self._values_to_hide()
         errors = [
             CloudRequestException(
-                self.masked(Constants.EXCEPTION_CLOUD_ERROR.format(message)),
+                self.masked(Constants.EXCEPTION_CLOUD_ERROR.format(message),
+                            hidden),
                 cloud_response.status_code,
-                cloud_response.headers,
+                headers,
             )
             for message in messages
         ]
@@ -805,33 +1009,228 @@ class CloudRequestEngine(Engine):
         raise CloudRequestException(
             Constants.EXCEPTION_CLOUD_ERRORS_MULTIPLE,
             cloud_response.status_code,
-            cloud_response.headers,
+            headers,
             errors,
         )
 
-    def masked(self, text):
+    def masked(self, text, hidden=None):
 
         """!
-        Text from or about a cloud answer with the licence key in use left
-        out whole, and while this thread redeems a sealed result, the sealed
-        result and the transaction too. No part of any of them is kept, as
-        the Human Confidence page of the specification asks for every
-        message the engine builds:
+        Text from or about a cloud answer with the License Key of every
+        Cloud Request Engine in this engine's pipelines left out whole. While
+        this thread makes the call for a request's data, from the reading of
+        its evidence to the end of the call, the sealed result and the
+        transactions of that request are left out too. Where one of them
+        overlaps a License Key, only the key is hidden. See
         https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
 
-        The longest value goes first, so a short one that is part of a
-        longer one can't break it up before it's found. Any other key a
-        licence parameter in the text names keeps its last four characters.
+        Any other key a license parameter in the text names keeps its last
+        four characters.
+
+        @type text: object
+        @param text: the text
+        @type hidden: HiddenValues
+        @param hidden: what _values_to_hide gives, or None to call it here
+        @rtype: string
+        @return: the text with the values hidden
         """
 
-        text = str(text)
-        hidden = [value for value in getattr(self._hidden, "values", ())
-                  if value]
-        if self.license_key != "":
-            hidden.append(self.license_key)
-        for value in sorted(set(hidden), key=len, reverse=True):
-            text = text.replace(value, Constants.HIDDEN_VALUE)
-        return mask_licence_keys_in_text(text)
+        if hidden is None:
+            hidden = self._values_to_hide()
+        return mask_licence_keys_in_text(hidden.hide(str(text)))
+
+    def error_log_text(self, text, flowdata, error):
+
+        """!
+        The traceback of an error of any element, with the License Key, and
+        the sealed result and the transactions of the request, left out.
+        Every Cloud Request Engine in the pipeline leaves out the same keys
+        and values, and finds the keys first, whichever engine is first.
+        """
+
+        given, sent = humanconfidence.license_keys_to_hide(flowdata.evidence)
+        hidden = HiddenValues(
+            (*self._every_key(), *given),
+            (*self._every_value(flowdata), *sent))
+        # What replaced a value before is not searched.
+        return Constants.HIDDEN_VALUE.join(
+            self.masked(part, hidden)
+            for part in text.split(Constants.HIDDEN_VALUE))
+
+    def _every_value(self, flowdata):
+
+        """!
+        The values of a request that every Cloud Request Engine in its
+        pipeline gives, as _values_of says, and those its evidence holds. An
+        engine that can't give them doesn't stop the others being hidden.
+        """
+
+        values = set()
+        try:
+            values.update(humanconfidence.values_to_hide(flowdata.evidence))
+        except Exception:
+            pass
+        for engine in self._engines_of((flowdata.pipeline,)):
+            try:
+                values.update(engine._values_of(flowdata))
+            except Exception:
+                continue
+        return tuple(values)
+
+    def _values_of(self, flowdata):
+
+        """!
+        The sealed result of a request, the transaction kept for its page,
+        and any transaction or challenge the request itself came with, as
+        strings. A value found once stays, whatever the evidence says later.
+
+        The transaction is read from the store and stays in it, on any
+        request that names a page.
+        """
+
+        found = humanconfidence.values_to_hide(flowdata.evidence)
+        try:
+            transaction = self._read_transaction(flowdata)
+            if transaction:
+                found.append(str(transaction))
+        except Exception:
+            # The store gave none, or the evidence has no text. The other
+            # values are still hidden.
+            pass
+        kept = self._kept_for(flowdata)
+        with kept.lock:
+            kept.hidden.update(found)
+            return tuple(kept.hidden)
+
+    def _kept_for(self, flowdata):
+
+        """!
+        The _RequestValues of a FlowData, the same one on every thread.
+        """
+
+        with self._request_values_lock:
+            kept = self._request_values.get(flowdata)
+            if kept is None:
+                kept = self._request_values[flowdata] = _RequestValues()
+            return kept
+
+    def _transaction_of(self, flowdata):
+
+        """!
+        The transaction kept for the page of a request, or None, to redeem
+        with. It is taken from the store once and kept for the FlowData.
+        """
+
+        page = humanconfidence.evidence_value(
+            flowdata.evidence, humanconfidence.PAGE_EVIDENCE)
+        kept = self._kept_for(flowdata)
+        with kept.lock:
+            if repr(page) not in kept.transactions:
+                kept.transactions[repr(page)] = \
+                    self.human_confidence_transactions._take(page)
+            return kept.transactions[repr(page)]
+
+    def _read_transaction(self, flowdata):
+
+        """!
+        The transaction kept for the page of a request, or None, to leave out
+        of a text. It stays in the store, so a request that failed before its
+        call can be tried again. A store with no _read gives none until the
+        transaction is taken to redeem.
+        """
+
+        page = humanconfidence.evidence_value(
+            flowdata.evidence, humanconfidence.PAGE_EVIDENCE)
+        kept = self._kept_for(flowdata)
+        with kept.lock:
+            if repr(page) in kept.transactions:
+                return kept.transactions[repr(page)]
+            read = getattr(self.human_confidence_transactions, "_read", None)
+            return read(page) if read is not None else None
+
+    def _every_key(self):
+
+        """!
+        The License Keys of this engine and of every other Cloud Request
+        Engine in its pipelines, as license_keys gives them. One that can't
+        be read doesn't stop the others being hidden.
+        """
+
+        keys = ()
+        for engine in self._engines_of(tuple(self.pipelines or ())):
+            try:
+                keys += license_keys(engine.license_key)
+            except Exception:
+                continue
+        return keys
+
+    def _engines_of(self, pipelines):
+
+        """!
+        This engine, and every other Cloud Request Engine in the pipelines.
+        """
+
+        return [self] + [
+            element for pipeline in pipelines
+            for element in pipeline.flow_elements
+            if isinstance(element, CloudRequestEngine)
+            and element is not self]
+
+    def _values_to_hide(self, others=()):
+
+        """!
+        What masked leaves out of a text, being the License Key of every
+        engine, the License Keys and the values of the call in progress on
+        this thread, and any others given.
+        """
+
+        return HiddenValues(
+            (*self._every_key(), *getattr(self._hidden, "keys", ())),
+            (*getattr(self._hidden, "values", ()),
+             *getattr(self._hidden, "sent_keys", ()), *others))
+
+    def _hide_key_in_answer(self, text):
+
+        """!
+        The cloud answer with the License Key left out of every string in
+        it, at any depth and in any letter case. Each null reason, and
+        nothing else, has the values of the request and the License Key of
+        every other engine left out too. An answer with none of them is
+        returned as it came.
+
+        @type text: string
+        @param text: the JSON text the cloud service answered with
+        @rtype: string
+        @return: the JSON text with the values hidden
+        """
+
+        if not isinstance(text, str):
+            return text
+        own = license_keys(self.license_key)
+        text = HiddenValues(own).hide_in_json(text)
+        values = getattr(self._hidden, "values", ())
+        keys = (*self._every_key(), *getattr(self._hidden, "keys", ()))
+        if not values and set(own).issuperset(keys):
+            return text
+        return HiddenValues(keys, values).hide_in_null_reasons(text)
+
+    def _hide_in_headers(self, headers):
+
+        """!
+        The headers of an answer, for the error that keeps them, with the
+        License Key left out of every name and value. Headers without it are
+        returned as they came.
+        """
+
+        items = list(headers.items()) if hasattr(headers, "items") else []
+        hidden = HiddenValues((
+            *license_keys(self.license_key),
+            *getattr(self._hidden, "keys", ())))
+        safe = [(hidden.hide(str(name)), hidden.hide(str(value)))
+                for name, value in items]
+        if safe == [(str(name), str(value)) for name, value in items]:
+            return headers
+        return requests.structures.CaseInsensitiveDict(safe)
 
     def _warn_response_warnings(self, json_response):
 
@@ -846,8 +1245,9 @@ class CloudRequestEngine(Engine):
         entries = json_response.get("warnings")
         if not isinstance(entries, list):
             return
+        hidden = self._values_to_hide()
         for entry in entries:
-            warnings.warn(self.masked(str(entry)))
+            warnings.warn(self.masked(entry, hidden))
 
     def make_cloud_request(self, type, url, content = None):
 
@@ -859,27 +1259,40 @@ class CloudRequestEngine(Engine):
         @return Returns dict with data and error properties error contains any errors from the request, data contains the response
         """
 
-        if _takes_timeout(self.http_client):
-            cloudResponse = self.http_client.request(
-                type, url, content, self.cloud_request_origin,
-                timeout_seconds=self.timeout_seconds)
-        else:
-            cloudResponse = self.http_client.request(
-                type, url, content, self.cloud_request_origin)
+        try:
+            if _takes_timeout(self.http_client):
+                cloudResponse = self.http_client.request(
+                    type, url, content, self.cloud_request_origin,
+                    timeout_seconds=self.timeout_seconds)
+            else:
+                cloudResponse = self.http_client.request(
+                    type, url, content, self.cloud_request_origin)
+        except Exception as error:
+            # An interrupt or an exit is no failure of the request, so a
+            # BaseException that isn't an Exception goes on as it came.
+            self._values_to_hide().hide_in_error(error)
+            raise
 
-        # A redirect is never followed, whatever credential the request
-        # carries, and is a failure naming the endpoint and the status. See
-        # https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-request-engine.md#http-requests
-        status = getattr(cloudResponse, "status_code", None)
-        if status in Constants.REDIRECT_STATUS_CODES:
-            raise CloudRequestException(
-                Constants.MESSAGE_REDIRECT.format(
-                    self._endpoint_of(url), status),
-                status, {})
+        try:
+            # A redirect is never followed, and is a failure naming the
+            # endpoint and the status. See
+            # https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-request-engine.md#http-requests
+            status = getattr(cloudResponse, "status_code", None)
+            if status in Constants.REDIRECT_STATUS_CODES:
+                raise CloudRequestException(
+                    Constants.MESSAGE_REDIRECT.format(
+                        self._endpoint_of(url), status),
+                    status, {})
 
-        self.validate_response(cloudResponse)
-
-        return cloudResponse.text
+            self.validate_response(cloudResponse)
+            return self._hide_key_in_answer(cloudResponse.text)
+        except CloudRequestException:
+            # This engine's own, with the values left out already.
+            raise
+        except Exception as error:
+            # The response is the HTTP client's, and reading it can fail.
+            self._values_to_hide().hide_in_error(error)
+            raise
 
     def _endpoint_of(self, url):
 
@@ -941,44 +1354,33 @@ class CloudRequestEngine(Engine):
         sealed = humanconfidence.sealed_result_of(flowdata.evidence)
         transaction = None
         not_sent = None
-        left_out = {
-            humanconfidence.evidence_name(humanconfidence.PAGE_EVIDENCE)}
+        # Only a query.humanconfidence that is not blank is the sealed result.
+        # A value under a header, a cookie, or any other key is not sent.
+        left_out = self._names_left_out(flowdata.evidence)
         if sealed is not None:
             # Taken whether or not it is used, so it is used once.
-            transaction = self.human_confidence_transactions._take(
-                humanconfidence.evidence_value(
-                    flowdata.evidence, humanconfidence.PAGE_EVIDENCE))
-            left_out |= humanconfidence.TRANSACTION_SUFFIXES
+            transaction = self._transaction_of(flowdata)
             if self.license_key == "":
                 not_sent = humanconfidence.NOT_REDEEMED_NO_LICENSE_KEY
             elif transaction is None:
                 not_sent = humanconfidence.NOT_REDEEMED_NO_TRANSACTION
             if not_sent is not None:
                 transaction = None
-                left_out.add(humanconfidence.evidence_name(
-                    humanconfidence.SEALED_RESULT_EVIDENCE))
-            self._hidden.values = [
-                value for value in (sealed, transaction, self.license_key)
-                if value]
-        elif any(humanconfidence.evidence_name(key)
-                 == humanconfidence.SEALED_RESULT_NAME
-                 and not humanconfidence.is_blank(value)
-                 for key, value in self.sendable_evidence(
-                     flowdata.evidence).items()):
-            # Only a query.humanconfidence that is not blank is the sealed
-            # result. A value under a header, a cookie or any other key is
-            # not sent, nor is a transaction or challenge from the request,
-            # so the service can't redeem it with a transaction the request
-            # chose.
-            left_out |= humanconfidence.TRANSACTION_SUFFIXES
-            left_out.add(humanconfidence.SEALED_RESULT_NAME)
-        else:
-            # A value that is empty or only white space is no sealed result
-            # and is not sent, so the request is the same as one without it.
-            left_out.add(humanconfidence.SEALED_RESULT_NAME)
+            else:
+                left_out.discard(humanconfidence.SEALED_RESULT_NAME)
 
         try:
+            self._hidden.keys, self._hidden.sent_keys = \
+                humanconfidence.license_keys_to_hide(flowdata.evidence)
+            self._hidden.values = self._every_value(flowdata)
             content = self.get_content(flowdata, left_out)
+            if transaction is not None and not any(
+                    str(name).lower() == humanconfidence.SEALED_RESULT_NAME
+                    for name in content):
+                # A class of an application's own can leave the sealed
+                # result out, and then this call redeems nothing.
+                transaction = None
+                not_sent = humanconfidence.NOT_REDEEMED_NOTHING_REDEEMS
             content.update(self.get_credentials())
             values = list(self.requested_properties)
             if transaction is not None:
@@ -998,13 +1400,17 @@ class CloudRequestEngine(Engine):
                 raise
         finally:
             self._hidden.values = ()
+            self._hidden.keys = ()
+            self._hidden.sent_keys = ()
 
         # The report is made for the configured list alone, so a name added
         # to redeem changes nothing in it.
         if len(self.requested_properties) > 0:
             self.report_properties_not_covered(result)
 
-        data = AspectDataDictionary(self, {"cloud" : result})
+        data = AspectDataDictionary(self, {
+            Constants.JSON_RESPONSE: result,
+            Constants.OLD_JSON_RESPONSE: result})
         # Why the sealed result was not sent, or None. Read by DerivedCloud.
         # Never the sealed result itself.
         data._human_confidence_not_sent = not_sent
@@ -1029,12 +1435,17 @@ class CloudRequestEngine(Engine):
 
         # A response to a request carrying a sealed result to redeem, or to
         # one bypasses_cache picks out, is made for one visitor, so it is
-        # neither served from the cache nor stored in it. is_cacheable keeps
-        # out every other response made for one visitor.
-        if hasattr(self, "cache") and (
+        # neither served from the cache nor stored in it. Nor is one to a
+        # request with a value a log entry leaves out, a transaction kept for
+        # its page included. is_cacheable keeps out every other response made
+        # for one visitor. A request that no cache key can be written for
+        # isn't cached either.
+        if getattr(self, "cache", None) is not None and (
                 humanconfidence.sealed_result_of(
                     flowdata.evidence) is not None
-                or self.bypasses_cache(flowdata.evidence)):
+                or self.bypasses_cache(flowdata.evidence)
+                or self._every_value(flowdata)
+                or not self._can_write_cache_key(flowdata)):
             self.process_internal(flowdata)
             result = None
         else:
@@ -1047,6 +1458,27 @@ class CloudRequestEngine(Engine):
 
         return result
 
+    def _can_write_cache_key(self, flowdata):
+
+        """!
+        Whether a cache key can be written for a request. Evidence your code
+        adds can hold a value JSON has no form for, such as bytes.
+
+        @type flowdata: FlowData
+        @param flowdata: the FlowData to process
+
+        @rtype: bool
+        @return: False if no cache key can be written
+        """
+
+        try:
+            json.dumps([
+                value for value in self.filter_evidence(flowdata).values()
+                if not isinstance(value, str)])
+        except (TypeError, ValueError, RecursionError):
+            return False
+        return True
+
     @staticmethod
     def bypasses_cache(evidence):
 
@@ -1055,14 +1487,13 @@ class CloudRequestEngine(Engine):
         holds, and its answer is not stored. A page iteration carries the
         session id and the sequence, and a server may supply the visitor's
         JA4 and HTTP/2 settings, so a request carrying any of them is made
-        for one visitor. The cache key is made from the evidence the engine
-        accepts, being the keys the service lists and the page scripts'
-        answers, but the engine sends every evidence value, and the service
-        lists neither the session id nor the sequence. Two iterations of one
+        for one visitor. The cache key is made from the evidence
+        filter_evidence gives, but the engine sends other evidence too, and the
+        service lists neither the session id nor the sequence. Two iterations of one
         page that differ only in those would share a key, and the later one
         would be answered from the cache and never reach the service. So a
         request carrying any of Constants.UNCACHED_EVIDENCE_NAMES, under any
-        prefix and in any letter case, bypasses the cache, and every other
+        prefix and in any letter case, bypasses the cache. Every other
         request is cached as before.
 
         @type evidence: Evidence
@@ -1072,12 +1503,10 @@ class CloudRequestEngine(Engine):
         @return: True if the request bypasses the cache
         """
 
-        unaccepted = getattr(evidence, "get_unaccepted", dict)()
-        for source in (unaccepted, evidence.get_all()):
+        for source in CloudRequestEngine._evidence_sources(evidence):
             for key in source:
-                name = str(key).partition(Constants.EVIDENCE_SEPERATOR)
-                name = (name[2] if name[1] else name[0]).lower()
-                if name in Constants.UNCACHED_EVIDENCE_NAMES:
+                if humanconfidence.evidence_name(key) in \
+                        Constants.UNCACHED_EVIDENCE_NAMES:
                     return True
         return False
 
@@ -1193,11 +1622,11 @@ class CloudRequestEngine(Engine):
         an earlier one, and a replacement by a key other than a query key
         is logged as a warning.
 
-        The engine sends every evidence value in the flow data, including
-        the values no element in the pipeline accepts, because what the
-        cloud service uses changes over time and knowing about the other
-        evidence is important to continued optimization. The reserved names
-        and the web request view are left out.
+        The engine sends the evidence in the flow data that _sends lets
+        through, including values no element in the pipeline accepts, because
+        what the cloud service uses changes over time and knowing about the
+        other evidence is important to continued optimization. The reserved
+        names are left out.
 
         @param: flowData: FlowData
         @param left_out: names, in lower case, whose evidence is left out
@@ -1212,36 +1641,56 @@ class CloudRequestEngine(Engine):
             for key, value in self.sendable_evidence(
                 flowData.evidence).items()
             if humanconfidence.evidence_name(key) not in left_out}
-        # Add the other evidence lowest precedence first.
-        self.add_query_data(queryData, evidence, self.get_selected_evidence(evidence, Constants.EVIDENCE_OTHER))
-        # Add cookie evidence.
-        self.add_query_data(queryData, evidence, self.get_selected_evidence(evidence, Constants.EVIDENCE_COOKIE_PREFIX))
-        # Add header evidence.
-        self.add_query_data(queryData, evidence, self.get_selected_evidence(evidence, Constants.EVIDENCE_HTTPHEADER_PREFIX))
-        # Add query evidence.
-        self.add_query_data(queryData, evidence, self.get_selected_evidence(evidence, Constants.EVIDENCE_QUERY_PREFIX))
+        # The values to hide in a warning come from all the evidence, and from
+        # the transaction kept for the page.
+        in_progress = getattr(self._hidden, "values", ())
+        self._hidden.values = (
+            *in_progress, *self._every_value(flowData))
+        try:
+            # Add the other evidence lowest precedence first.
+            self.add_query_data(queryData, evidence, self.get_selected_evidence(evidence, Constants.EVIDENCE_OTHER))
+            # Add cookie evidence.
+            self.add_query_data(queryData, evidence, self.get_selected_evidence(evidence, Constants.EVIDENCE_COOKIE_PREFIX))
+            # Add header evidence.
+            self.add_query_data(queryData, evidence, self.get_selected_evidence(evidence, Constants.EVIDENCE_HTTPHEADER_PREFIX))
+            # Add query evidence.
+            self.add_query_data(queryData, evidence, self.get_selected_evidence(evidence, Constants.EVIDENCE_QUERY_PREFIX))
+        finally:
+            self._hidden.values = in_progress
         return queryData
+
+    @staticmethod
+    def _evidence_sources(evidence):
+
+        """!
+        The evidence Evidence.filter() set aside, then the evidence an
+        element accepted, each as a dictionary.
+        """
+
+        # An older fiftyone_pipeline_core sets nothing aside.
+        return (getattr(evidence, "get_unaccepted", dict)(),
+                evidence.get_all())
 
     def sendable_evidence(self, evidence):
 
         """!
-        The evidence the engine sends, being every value in the flow data,
-        whether an element accepted it or not, apart from the web request
-        view. The reserved names are left out by add_query_data, which
-        warns as it does so. An accepted value wins over a set aside one of
-        the same key.
+        The evidence the engine sends, being every value in the flow data
+        that _sends lets through, whether an element accepted it or not. The
+        Referer header is sent without its query string.
+        The reserved names are left out by add_query_data, which warns as it
+        does so. An accepted value wins over a set aside one of the same
+        key.
 
         @param evidence: The flow data's Evidence
         @return: The evidence keys and values to send
         """
 
         sendable = {}
-        # An older fiftyone_pipeline_core sets nothing aside.
-        unaccepted = getattr(evidence, "get_unaccepted", dict)()
-        for source in (unaccepted, evidence.get_all()):
+        pipeline = evidence.flowdata.pipeline
+        for source in self._evidence_sources(evidence):
             for key, value in source.items():
-                if str(key).lower() != HTTP_REQUEST_KEY:
-                    sendable[key] = value
+                if self._sends(key, pipeline):
+                    sendable[key] = passed_on_value(key, value)
         return sendable
 
     def add_query_data(self, query_data, all_evidence, evidence):
@@ -1254,6 +1703,14 @@ class CloudRequestEngine(Engine):
         keys are conflicting.
         @param evidence: Evidence to add to the query Data.
         """        
+
+        # Each name added, in lower case, to the name as it was added.
+        added = {}
+        for name in query_data:
+            added.setdefault(name.lower(), name)
+        # The evidence keys of each name and the values to hide, which are
+        # worked out for the first warning.
+        keys_of = hidden = None
 
         for evidenceKey, evidenceValue in evidence.items():
 
@@ -1281,39 +1738,51 @@ class CloudRequestEngine(Engine):
             # Evidence keys ignore letter case, so a name already added in
             # other letters is the same name, and the later, higher
             # precedence value replaces it under its own spelling.
-            existing = next((name for name in query_data
-                             if name.lower() == suffix.lower()), None)
+            existing = added.get(suffix.lower())
 
             # Check and add the evidence to the query parameters.
             if existing is None:
                 query_data[suffix] = evidenceValue
             # If the queryParameter exists already.
             else:
-                # Get the conflicting pieces of evidence and then log a 
-                # warning, if the evidence prefix is not query. Otherwise a
-                # warning is not needed as query evidence is expected 
-                # to overwrite any existing evidence with the same suffix.
+                # Get the names of the conflicting pieces of evidence and then
+                # log a warning that names them, if the evidence prefix is not
+                # query. Otherwise a warning is not needed as query evidence
+                # is expected to overwrite any existing evidence with the same
+                # suffix.
                 if (prefix.lower() != Constants.EVIDENCE_QUERY_PREFIX):
-                    conflicts = {}
-                    for key, value in all_evidence.items(): 
-                        if(key.lower() != evidenceKey.lower() and suffix.lower() in key.lower()):
-                            conflicts[key] = value
+                    if keys_of is None:
+                        keys_of = {}
+                        for key in all_evidence:
+                            keys_of.setdefault(
+                                humanconfidence.evidence_name(key),
+                                []).append(key)
+                    conflicts = [
+                        key for key in keys_of.get(suffix.lower(), ())
+                        if key.lower() != evidenceKey.lower()]
 
                     warningMessage = Constants.WARNING_MESSAGE \
-                                        .format(evidenceKey, evidenceValue) 
-                        
-                    conflictStr = ', '.join('{}:{}'.format(key, value) \
-                                for key, value in conflicts.items())
+                                        .format(evidenceKey)
+
+                    conflictStr = ', '.join(conflicts)
                     
                     if conflictStr:
-                        # The values may hold the licence key, or a sealed
-                        # result being redeemed, which no message holds.
-                        warnings.warn(
-                            self.masked(warningMessage + conflictStr))
+                        # Writes (hidden) for the License Key, a sealed
+                        # result, or a transaction in a name, whether or not
+                        # a request is being processed. get_content adds
+                        # those of the evidence it leaves out of
+                        # all_evidence.
+                        if hidden is None:
+                            hidden = self._values_to_hide(
+                                humanconfidence._values_to_hide_in(
+                                    all_evidence))
+                        warnings.warn(self.masked(
+                            warningMessage + conflictStr, hidden))
                     
                 # Overwrite the existing queryParameter value.
                 del query_data[existing]
                 query_data[suffix] = evidenceValue
+            added[suffix.lower()] = suffix
 
     def get_selected_evidence(self, evidence, type):
         

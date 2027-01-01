@@ -62,6 +62,16 @@ IMPORTED_NAMES = (
      "BrowserDerivedCloud"),
 )
 
+# Each row is a package here that relies on how another package here
+# behaves from a given version, though it imports no name for it, the
+# package it relies on and that version. The agent signature element relies
+# on core giving the request line only as the server received it.
+REQUIRED_VERSIONS = (
+    ("pipeline/fiftyone_pipeline_agentsignature",
+     "fiftyone_pipeline_core",
+     "4.6.3"),
+)
+
 # Where each package that holds one of the names above keeps its source.
 PACKAGE_FOLDERS = {
     "fiftyone_pipeline_core": "pipeline/fiftyone_pipeline_core",
@@ -178,25 +188,33 @@ class PackageRequirementTests(unittest.TestCase):
                 self.assertEqual(package, module.split(".")[0])
                 self.assertIn(name, module_names(module))
 
+    def assert_required_at(self, folder, package, version, what):
+        required = requirements(folder)
+        self.assertIn(
+            package, required,
+            "{0} needs {1} and does not require it".format(folder, what))
+        found = MINIMUM.match(required[package])
+        self.assertIsNotNone(
+            found,
+            "{0} requires {1} as {2!r}, with no minimum "
+            "version".format(folder, package, required[package]))
+        self.assertGreaterEqual(
+            version_numbers(found.group(1)),
+            version_numbers(version),
+            "{0} requires {1} {2}, below the {3} that {4} needs".format(
+                folder, package, required[package], version, what))
+
     def test_each_package_is_required_at_the_version_of_the_name(self):
         for folder, package, version, module, name in IMPORTED_NAMES:
             with self.subTest(package=folder, requires=package):
-                required = requirements(folder)
-                self.assertIn(
-                    package, required,
-                    "{0} imports {1} from {2} and does not require "
-                    "{3}".format(folder, name, module, package))
-                found = MINIMUM.match(required[package])
-                self.assertIsNotNone(
-                    found,
-                    "{0} requires {1} as {2!r}, with no minimum "
-                    "version".format(folder, package, required[package]))
-                self.assertGreaterEqual(
-                    version_numbers(found.group(1)),
-                    version_numbers(version),
-                    "{0} requires {1} {2}, below the {3} that holds "
-                    "{4}".format(folder, package, required[package],
-                                 version, name))
+                self.assert_required_at(
+                    folder, package, version,
+                    "{0} from {1}".format(name, module))
+
+    def test_each_package_is_required_at_the_version_it_relies_on(self):
+        for folder, package, version in REQUIRED_VERSIONS:
+            with self.subTest(package=folder, requires=package):
+                self.assert_required_at(folder, package, version, package)
 
 
 if __name__ == "__main__":

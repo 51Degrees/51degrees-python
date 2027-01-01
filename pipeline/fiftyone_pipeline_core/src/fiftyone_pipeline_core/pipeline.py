@@ -24,6 +24,7 @@ from types import MappingProxyType
 
 from .evidence_keyfilter import EvidenceKeyFilter
 from .flowdata import FlowData
+from .flowelement import FlowElement
 from .logger import Logger
 from .messages import Messages
 
@@ -145,6 +146,15 @@ class Pipeline:
         # finds it. It asks each element when a key is checked, so an
         # element whose keys arrive later is still read.
         self._evidence_key_filter = PipelineEvidenceKeyFilter(self)
+
+        # The elements that can keep evidence they don't accept, found once
+        # so that a request asks no other. An element that isn't a
+        # FlowElement may not have the method.
+        self._evidence_keepers = tuple(
+            element for element in self._flow_elements
+            if callable(getattr(element, "keeps_evidence_key", None))
+            and getattr(element.keeps_evidence_key, "__func__", None)
+            is not FlowElement.keeps_evidence_key)
 
         self.logger = logger
 
@@ -292,6 +302,24 @@ class Pipeline:
         """
 
         return self._evidence_key_filter
+
+    def keeps_evidence_key(self, key):
+
+        """!
+        Whether a FlowElement keeps evidence with the key though none accepts
+        it, as FlowElement.keeps_evidence_key describes.
+
+        @type key: string
+        @param key: The evidence key
+        @rtype: bool
+        @return: True if a FlowElement keeps it
+
+        """
+
+        for element in self._evidence_keepers:
+            if element.keeps_evidence_key(key):
+                return True
+        return False
 
     def element_not_found(self, element, flowdata):
         """!

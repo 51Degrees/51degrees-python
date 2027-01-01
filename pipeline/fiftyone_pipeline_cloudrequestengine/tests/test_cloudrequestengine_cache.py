@@ -24,16 +24,21 @@
 A cache never stores or serves a Cloud Request Engine response made for one
 visitor. That is a response holding a 51Did, being a top-level member named
 fodid in any case, a sealed Human Confidence result, or a browser test, and a
-response to a request carrying a session id, a sequence, a JA4 or HTTP/2
-settings, under any prefix in any letter case. The cache key holds
+response to a request carrying a session id, a sequence, a JA4, HTTP/2
+settings, a transaction, or a challenge, under any prefix in any letter case, or
+to one with a transaction kept for its page. The cache key holds
 every query and cookie value whose name starts 51D_, so two requests that
 differ only in one share no answer.
 """
 
 import json
+import warnings
 
 from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import \
     CloudRequestEngine
+from fiftyone_pipeline_cloudrequestengine.constants import Constants
+from fiftyone_pipeline_core.constants import Constants as CoreConstants
+from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_pipeline_engines.aspectdata_dictionary import \
     AspectDataDictionary
@@ -356,8 +361,11 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
         for key in keys:
             with self.subTest(key=key):
                 extra = ((key, value),)
+                # A parameter is sent where the service lists it.
+                listed = json.dumps(["query.User-Agent", key])
 
                 client = CountingClient(answer)
+                client.evidence_keys = listed
                 cache = AlwaysHitCache()
                 engine, pipeline = self.pipeline_for(client, cache)
                 cache.entry = AspectDataDictionary(engine, {
@@ -372,6 +380,7 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
                     {sent.lower() for sent in body} & set(PER_VISITOR_VALUES))
 
                 client = CountingClient(answer)
+                client.evidence_keys = listed
                 cache = BasicDictionaryCache()
                 _, pipeline = self.pipeline_for(client, cache)
                 for _ in range(2):
@@ -380,9 +389,136 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
                 self.assertEqual(2, client.data_requests)
                 self.assertEqual({}, cache.cache)
 
+    def test_only_evidence_that_is_sent_makes_the_cache_key(self):
+        """The service lists every key here. A request whose value differs in
+        one that is not sent has the answer of the first, and one that
+        differs in a key that is sent goes to the service."""
+
+        cases = [(key, False) for key in sorted(
+            CoreConstants.EVIDENCE_NEVER_PASSED_ON)] + [
+                ("server.request-path", False),
+                ("server.request-query", False),
+                ("header.request-method", False),
+                ("header.authorization", False),
+                ("header.proxy-authorization", False),
+                ("header.cookie", False),
+                ("cookie.session", False),
+                ("header.host", True),
+                ("server.request-method", True),
+                ("header.x-forwarded-proto", True)]
+        for key, differs in cases:
+            for one, two in ((key, key), (key, key.upper())):
+                with self.subTest(one=one, two=two):
+                    client = CountingClient('{"device": {}}')
+                    engine, pipeline = self.pipeline_for(
+                        client, BasicDictionaryCache())
+                    engine.evidence_keys = [
+                        "query.user-agent"] + [key for key, _ in cases]
+                    self.answer_for(pipeline, [(one, "a")])
+                    self.answer_for(pipeline, [(two, "b")])
+                    self.answer_for(pipeline)
+                    self.assertEqual(
+                        3 if differs else 1, client.data_requests)
+
+    def test_the_cache_key_has_the_referer_as_it_is_sent(self):
+        client = CountingClient('{"device": {}}')
+        engine, pipeline = self.pipeline_for(client, BasicDictionaryCache())
+        engine.evidence_keys = ["query.user-agent", "header.referer"]
+        for value, requests in (
+                ("/a?q=1", 1), ("/a?q=2", 1), ("/a", 1), ("/b?q=1", 2)):
+            self.answer_for(pipeline, [("header.referer", value)])
+            self.assertEqual(requests, client.data_requests, value)
+
+    def test_a_reserved_name_is_not_in_the_cache_key(self):
+        """The service lists each and the request has the engine's own."""
+
+        for name in Constants.RESERVED_EVIDENCE_SUFFIXES:
+            for prefix in ("query.", "Query.", "header."):
+                with self.subTest(prefix + name):
+                    client = CountingClient('{"device": {}}')
+                    engine, pipeline = self.pipeline_for(
+                        client, BasicDictionaryCache())
+                    engine.evidence_keys = ["query.user-agent", (
+                        prefix + name).lower()]
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore")
+                        for value in ("a", "b"):
+                            self.answer_for(
+                                pipeline, [(prefix + name, value)])
+                    self.assertEqual(1, client.data_requests)
+
+    def test_a_humanconfidence_under_another_key_has_its_own_answer(self):
+        """The request then goes without the transaction and the challenge,
+        so it never has the answer of the one with both. A request with any
+        of the three is neither answered from the cache nor kept in it."""
+
+        both = [("query.transaction", "t"), ("query.challenge", "c")]
+        for key in ("header.humanconfidence", "cookie.HumanConfidence",
+                    "humanconfidence"):
+            for first in (True, False):
+                with self.subTest(key=key, first=first):
+                    client = AnswerEchoingClient("transaction")
+                    engine, pipeline = self.pipeline_for(
+                        client, BasicDictionaryCache())
+                    engine.evidence_keys = [
+                        "query.user-agent", "query.transaction",
+                        "query.challenge", "header.humanconfidence"]
+                    rounds = [(both + [(key, "x")], None), (both, "t"),
+                              ([], None), (both[1:] + [(key, "y")], None)]
+                    for extra, expected in rounds if first else rounds[::-1]:
+                        answer = json.loads(self.answer_for(pipeline, extra))
+                        self.assertEqual(expected, answer["device"]["value"])
+                    self.assertEqual(4, client.data_requests)
+                    self.answer_for(pipeline, [])
+                    self.assertEqual(4, client.data_requests)
+                    self.answer_for(pipeline, both)
+                    self.assertEqual(5, client.data_requests)
+
+    def test_a_blank_humanconfidence_and_the_page_id_are_not_in_the_key(self):
+        client = CountingClient('{"device": {}}')
+        engine, pipeline = self.pipeline_for(client, BasicDictionaryCache())
+        engine.evidence_keys = [
+            "query.user-agent", "header.humanconfidence",
+            "header.humanconfidencepage"]
+        self.answer_for(pipeline)
+        for value in ("", " "):
+            self.answer_for(pipeline, [("header.humanconfidence", value)])
+        for value in ("a", "b"):
+            self.answer_for(pipeline, [("header.humanconfidencepage", value)])
+        self.assertEqual(1, client.data_requests)
+
+    def test_the_cache_key_asks_no_other_element(self):
+        """The engine accepts every key in its own cache key."""
+
+        asked = []
+
+        class Asked(FlowElement):
+            datakey = "asked"
+
+            def get_evidence_key_filter(self):
+                asked.append(True)
+                return super(Asked, self).get_evidence_key_filter()
+
+        engine = CloudRequestEngine({
+            "resource_key": "resource_key",
+            "http_client": CountingClient('{"device": {}}')})
+        engine.evidence_keys = ["query.user-agent", "query.id.email"]
+        pipeline = PipelineBuilder({
+            "add_javascript_builder": False,
+            "use_setheader_properties": False}).add(
+                Asked()).add(engine).build()
+        self.addCleanup(pipeline.close)
+        data = pipeline.create_flowdata()
+        data.evidence.add("query.user-agent", "ua")
+        data.evidence.add("query.id.email", "e")
+        asked.clear()
+        self.assertEqual({"query.user-agent": "ua", "query.id.email": "e"},
+                         engine.filter_evidence(data))
+        self.assertEqual([], asked)
+
     def test_a_session_id_alone_is_sent_and_never_cached(self):
         self.assert_sent_and_never_cached(
-            "session-id", ("query.session-id", "cookie.Session-Id"))
+            "session-id", ("query.session-id", "header.Session-Id"))
 
     def test_a_sequence_alone_is_sent_and_never_cached(self):
         self.assert_sent_and_never_cached(
@@ -413,6 +549,51 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
                     for value in ("first", "second", "first")]
                 self.assertEqual(["first", "second", "first"], answers)
                 self.assertEqual(2, client.data_requests)
+
+    def test_a_value_is_part_of_the_cache_key_by_its_name(self):
+        """Which values are part of the cache key, as the number of requests
+        that three requests with two values send."""
+
+        keys = json.dumps(["query.User-Agent", "query.kept",
+                           "query.dotted.name", "query.resource",
+                           "server.request-path"])
+        for key, count in (
+                ("query.kept", 2), ("header.kept", 2), ("Header.KEPT", 2),
+                ("server.kept", 2), ("kept", 2), ("own.kept", 2),
+                ("header.dotted.name", 2),
+                ("header.51D_x", 2), ("server.51d_x", 2),
+                ("header.other", 1), ("cookie.kept", 1),
+                ("header.resource", 1), ("header.license", 1),
+                ("header.x51D_x", 1), ("query.request-path", 1)):
+            with self.subTest(key=key):
+                client = CountingClient('{"device": {"ismobile": true}}')
+                client.evidence_keys = keys
+                _, pipeline = self.pipeline_for(
+                    client, BasicDictionaryCache())
+                for value in ("first", "second", "first"):
+                    self.answer_for(pipeline, ((key, value),))
+                self.assertEqual(count, client.data_requests)
+
+    def test_a_value_json_cannot_write_is_answered_each_time(self):
+        """A request with a value JSON has no form for is answered by the
+        cloud service each time, and one with a number or a list is
+        answered from the cache."""
+
+        loop = []
+        loop.append(loop)
+        for key, value, count in (
+                ("header.kept", b"bytes", 3), ("header.kept", object(), 3),
+                ("header.kept", loop, 3), ("query.kept", b"bytes", 3),
+                ("header.kept", 1, 2), ("header.kept", ["a", "b"], 2)):
+            with self.subTest(key=key, value=type(value)):
+                client = CountingClient('{"device": {"ismobile": true}}')
+                client.evidence_keys = json.dumps(
+                    ["query.User-Agent", "query.kept"])
+                _, pipeline = self.pipeline_for(
+                    client, BasicDictionaryCache())
+                for evidence in (((key, value),), ((key, value),), (), ()):
+                    self.answer_for(pipeline, evidence)
+                self.assertEqual(count, client.data_requests)
 
     def test_the_engine_accepts_every_51d_query_and_cookie_value(self):
         """The engine accepts a query or cookie value whose name starts

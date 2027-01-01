@@ -24,7 +24,7 @@ instead.
 
 ## Requirements
 
-* Python 3.8+
+* Python 3.10+
 * The `fiftyone_pipeline_core`, `fiftyone_pipeline_engines`,
   `fiftyone_pipeline_cloudrequestengine` and
   `fiftyone_pipeline_engines_fiftyone` packages

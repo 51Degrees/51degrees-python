@@ -40,7 +40,7 @@ from unittest import mock
 import pytest
 
 from .live_cloud import (
-    RESOURCE_KEY_VARIABLE, answered_without, find_resource_key,
+    RESOURCE_KEY_VARIABLE, answered_without, find_resource_key, live_requests,
     no_resource_key)
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "cloud" / "web.py"

@@ -42,7 +42,9 @@ from .classes.constants import Constants
 RESPONSE_KEY = "cloud-response"
 OLD_KEY = "cloud"
 
-# The name the raw JSON is read under within the data.
+# The name the specification gives the raw JSON within the data, and the old
+# name.
+JSON_RESPONSE = "json-response"
 JSON_PROPERTY = "cloud"
 
 # Answers that differ, so a test can tell which key a cloud engine read.
@@ -111,6 +113,7 @@ class CloudResponseKeyTests(CloudRequestEngineTestsBase):
         cloud-response."""
 
         response = data.get(RESPONSE_KEY)
+        self.assertEqual(Constants.jsonResponse, response.get(JSON_RESPONSE))
         self.assertEqual(Constants.jsonResponse, response.get(JSON_PROPERTY))
         self.assertIs(response, data[RESPONSE_KEY])
         self.assertIs(response, data.get(OLD_KEY))
@@ -157,6 +160,7 @@ class CloudResponseKeyTests(CloudRequestEngineTestsBase):
         json = data.get("jsonbundler").get("json")
         self.assertNotIn(OLD_KEY, json)
         self.assertNotIn(RESPONSE_KEY, json)
+        self.assertNotIn(JSON_RESPONSE, json)
 
     def test_the_engine_is_still_named_by_the_old_key(self):
         # The pipeline names its elements by datakey, which a patch release

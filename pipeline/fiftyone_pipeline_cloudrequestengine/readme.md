@@ -10,7 +10,7 @@ The Pipeline is a generic web request intelligence and data processing solution 
 
 ## Requirements
 
-* Python 3.8+
+* Python 3.10+
 
 ## This package fiftyone_pipeline_cloudrequestengine
 
@@ -76,6 +76,23 @@ cloud engines after it have no property metadata.
 Each entry in the `warnings` list of an answer from the cloud service is
 given as a warning, with any licence key masked.
 
+The engine writes `(hidden)` for the License Key, the sealed result, and the
+transaction in its errors, in the log entry about an error of any element, and
+in the reason for a property with no value. It does the same for any
+`transaction` or `challenge` the request came with. An `Exception` that your own
+HTTP client or its response raises is raised again, with the same change to its
+message, its notes, the members of an exception group, and the message of an
+exception in its arguments, where Python lets them be changed. The engine
+changes nothing else in it. An exception that isn't an `Exception`, such as
+`KeyboardInterrupt`, is raised as it came. A request with any of these values,
+or with a page whose transaction is kept, is neither served from the engine's
+cache nor stored in it. Where you keep the transactions in a store of your own,
+the engine calls `_take` only to redeem, and `_read` for the text it writes. The
+`_read` method takes the page's id and gives its transaction without using it
+up. The engine logs one warning when it's built with a store that has no `_read`
+of its own, including one that overrides `_take` and inherits the package's
+`_read`.
+
 A cloud engine takes its properties from the Cloud Request Engine in its
 pipeline. It can be in several pipelines that share one Cloud Request
 Engine, and a pipeline with a different Cloud Request Engine refuses it,
@@ -116,11 +133,11 @@ either.
 ## Reading the answer
 
 The engine's data holds the raw JSON answer of the cloud service as its
-`cloud` property, and is read under `cloud-response`, the key the
+`json-response` property, and is read under `cloud-response`, the names the
 [Element Data section of the cloud request engine specification](https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/cloud-request-engine.md#element-data)
-gives, as in `flowdata.get("cloud-response").get("cloud")`. The old key,
-`cloud`, gives the same data and is deprecated, so read under
-`cloud-response` instead. The old key will be removed in a later release.
+gives, as in `flowdata.get("cloud-response").get("json-response")`. The old
+name for both, `cloud`, still works and is deprecated. It will be removed in
+a later release.
 The engine's own data key is still `cloud`, so
 `pipeline.get_element("cloud")` still finds the engine, and the JSON for the
 browser leaves the engine's data out as before.
@@ -132,14 +149,18 @@ Add `DerivedCloud` after the engine to read `HumanConfidence` and
 holds a non-empty `query.humanconfidence`, the engine redeems that sealed
 result in its one call, asking for both properties, and `DerivedCloud`
 gives the value and the source, `Passive` or `Active`, that the cloud
-service's response holds. Where the sealed result isn't redeemed, it gives
+service's response holds. The engine accepts `query.humanconfidence` and
+`query.humanconfidencepage` whatever evidence the cloud service lists, and
+`DerivedCloud` accepts none. Where the sealed result isn't redeemed, it gives
 `Medium`, and `HumanConfidenceSource` has no value, with a message that says
 why. It adds no error of its own, and a read doesn't raise.
 
 `DerivedCloud` also works in a pipeline with no Cloud Request Engine, such
 as an on-premise one. There, nothing is redeemed: a request carrying a
 sealed result gives `Medium` and no source, and any other request gives the
-two properties with no value and a reason. `DerivedCloud` is in
+two properties with no value and a reason. The log entry about an error of any
+element has the sealed result, and any `transaction` or `challenge` the request
+came with, left out. `DerivedCloud` is in
 `fiftyone_pipeline_cloudrequestengine.humanconfidence`, and is added as any
 other element, e.g. `PipelineBuilder().add(DerivedCloud()).build()`.
 

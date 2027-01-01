@@ -28,7 +28,7 @@
     "Product": "pipeline",
     "Path": "pipeline/fiftyone_pipeline_cloudrequestengine",
     "Ignore": ["**/tox.ini"],
-    "DependsOn": ["fiftyone_pipeline_engines"],
+    "DependsOn": ["fiftyone_pipeline_core", "fiftyone_pipeline_engines"],
     "Publish": true
   },
   {
@@ -46,6 +46,15 @@
     "Ignore": ["**/tox.ini"],
     "DependsOn": ["fiftyone_pipeline_core"],
     "Publish": false
+  },
+  {
+    "Name": "fiftyone_pipeline_agentsignature",
+    "Product": "pipeline",
+    "Path": "pipeline/fiftyone_pipeline_agentsignature",
+    "Ignore": ["**/tox.ini"],
+    "DependsOn": ["fiftyone_pipeline_core", "fiftyone_pipeline_engines"],
+    "Publish": true,
+    "FirstVersion": "4.6.3"
   },
   {
     "Name": "fiftyone_pipeline_did",

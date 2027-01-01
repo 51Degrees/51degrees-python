@@ -25,7 +25,7 @@ import unittest
 from fiftyone_pipeline_core.logger import Logger
 from fiftyone_devicedetection_examples.cloud.gettingstarted_web.app import GettingStartedWeb
 
-from .live_cloud import find_resource_key, no_resource_key
+from .live_cloud import find_resource_key, live_requests, no_resource_key
 
 RESOURCE_KEY = find_resource_key()
 
