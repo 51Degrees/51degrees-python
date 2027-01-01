@@ -26,6 +26,8 @@ accepts it. The rules are those of the core package. They are written out here
 as well, so the package still works beside an older fiftyone_pipeline_core.
 """
 
+import re
+
 try:
     from fiftyone_pipeline_core.passed_on import is_passed_on, passed_on_value
 except ImportError:
@@ -33,9 +35,8 @@ except ImportError:
         "query.signature", "query.signature-input", "query.signature-agent",
         "query.host", "query.protocol", "query.request-method",
         "query.request-path", "query.request-query"))
-    _CREDENTIAL_HEADERS = (
-        "header.authorization", "header.proxy-authorization")
-    _REFERER_HEADER = "header.referer"
+    _CREDENTIAL_NAMES = ("authorization", "proxy-authorization")
+    _REFERER_NAME = "referer"
 
     def _is_named(key, name):
         return key == name or key.endswith("." + name)
@@ -43,12 +44,12 @@ except ImportError:
     def is_passed_on(key):
         key = str(key).lower()
         return key not in _NEVER_PASSED_ON and \
-            not any(_is_named(key, name) for name in _CREDENTIAL_HEADERS)
+            not any(_is_named(key, name) for name in _CREDENTIAL_NAMES)
 
     def passed_on_value(key, value):
-        if value is None or not _is_named(str(key).lower(), _REFERER_HEADER):
+        if value is None or not _is_named(str(key).lower(), _REFERER_NAME):
             return value
         if isinstance(value, bytes):
-            return value.partition(b"?")[0]
-        page, mark, _ = str(value).partition("?")
-        return page if mark else value
+            return re.split(b"[?#]", value, maxsplit=1)[0]
+        page, *rest = re.split("[?#]", str(value), maxsplit=1)
+        return page if rest else value

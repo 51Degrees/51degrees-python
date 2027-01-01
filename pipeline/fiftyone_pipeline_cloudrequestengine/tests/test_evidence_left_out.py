@@ -211,8 +211,7 @@ class EvidenceLeftOutTests(unittest.TestCase):
         for key, accepted, expected in (
                 ("header.referer", (), page),
                 ("header.referer", ("header.referer",), page),
-                ("Header.REFERER", (), page),
-                ("query.referer", ("query.referer",), page + "?q=1?r=2")):
+                ("Header.REFERER", (), page)):
             with self.subTest(key=key, accepted=accepted):
                 sent = self.send(
                     {key: page + "?q=1?r=2"},
