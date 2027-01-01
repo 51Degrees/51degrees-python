@@ -97,13 +97,14 @@ class Evidence:
         @type evidence_dictionary: dict
         @param evidence_dictionary: Dict of evidence
         @raise Exception: once the FlowData has finished processing
+        @raise TypeError: where evidence_dictionary is not a dict
         """
 
         if self.flowdata.processed:
             raise Exception(Messages.FLOW_DATA_FINISHED.format("Evidence"))
 
         if not isinstance(evidence_dictionary, dict):
-            self.flowdata.set_error("core", "Must pass valid dictionary.")
+            raise TypeError("Must pass valid dictionary.")
 
         for key, value in evidence_dictionary.items():
             self.add(key, value)
