@@ -28,11 +28,11 @@ import warnings
 
 try:
     # python2
-    from urllib import urlencode
+    from urllib import unquote_plus, urlencode
     from urlparse import parse_qsl, urlsplit
 except ImportError:
     # python3
-    from urllib.parse import parse_qsl, urlencode, urlsplit
+    from urllib.parse import parse_qsl, unquote_plus, urlencode, urlsplit
 
 
 class DeviceDetectionDataFile(DataFile):
@@ -86,17 +86,58 @@ class DeviceDetectionDataFile(DataFile):
         # A product is named only when one is configured, and then every
         # request carries it. With none configured the URL has no Product
         # parameter at all, so a license key that holds one product is
-        # served that product.
+        # served that product. A product named in the base URL is a
+        # configured one, and is used in place of any other.
         query_params = {
             "Type": self.update_url_params["type"],
             "licenseKeys": self.update_url_params.get("license_keys"),
-            "Product": self.update_url_params.get("product") or None
+            "Product": self._product_to_add(base_url)
         }
 
         # Remove keys with None values
         query_params = {k: v for k, v in query_params.items() if v is not None}
 
-        return base_url + '?' + urlencode(query_params)
+        return self._add_to_query(base_url, query_params)
+
+    def _product_to_add(self, base_url):
+
+        """!
+        The configured product, when the base URL needs it added
+        @type base_url: string
+        @param base_url: the data update URL the engine was given
+        @returns string : name of the product, or None when none is
+        configured or the base URL names one itself
+        """
+
+        query = base_url.partition("#")[0].partition("?")[2]
+        if any(name.lower() == "product" for name, value in
+               parse_qsl(query)):
+            return None
+        return self.update_url_params.get("product") or None
+
+    @staticmethod
+    def _add_to_query(base_url, query_params):
+
+        """!
+        Add parameters to a URL after those of its own query, which are
+        left as they are. When a product is added, a Product parameter of
+        the URL that has an empty value is taken out.
+        @type base_url: string
+        @param base_url: the URL to add to
+        @type query_params: dict
+        @param query_params: the parameters to add
+        @returns string : the URL with the parameters
+        """
+
+        url, mark, fragment = base_url.partition("#")
+        address, _, query = url.partition("?")
+        parameters = [own for own in query.split("&") if own]
+        if "Product" in query_params:
+            parameters = [
+                own for own in parameters
+                if unquote_plus(own).lower() not in ("product", "product=")]
+        parameters.append(urlencode(query_params))
+        return address + "?" + "&".join(parameters) + mark + fragment
 
     def swig_date_to_date(self, swig_date):
 
