@@ -40,10 +40,12 @@ from fiftyone_pipeline_cloudrequestengine.constants import Constants
 from fiftyone_pipeline_core.constants import Constants as CoreConstants
 from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+from fiftyone_pipeline_core.web import javascript_response, json_response
 from fiftyone_pipeline_engines.aspectdata_dictionary import \
     AspectDataDictionary
 from fiftyone_pipeline_engines.basic_dictionary_cache import \
     BasicDictionaryCache
+from flask import Flask, request
 
 from .classes.cloudrequestengine_testbase import CloudRequestEngineTestsBase
 from .classes.mockrequestclient import MockRequestClient
@@ -419,6 +421,23 @@ class TestCloudRequestEngineCache(CloudRequestEngineTestsBase):
                     self.answer_for(pipeline)
                     self.assertEqual(
                         3 if differs else 1, client.data_requests)
+
+    def test_vary_names_the_headers(self):
+        for listed in (["header.user-agent"],
+                       ["header.user-agent", "cookie.51D_answer"],
+                       ["header.user-agent", "header.cookie"]):
+            engine, _ = self.pipeline_for(
+                CountingClient('{"device": {}}'), BasicDictionaryCache())
+            engine.evidence_keys = listed
+            pipeline = PipelineBuilder().add(engine).build()
+            self.addCleanup(pipeline.close)
+            for respond in (json_response, javascript_response):
+                with self.subTest(listed=listed, respond=respond.__name__), \
+                        Flask(__name__).test_request_context("/"):
+                    named = respond(
+                        pipeline, request).headers["Vary"].split(", ")
+                    self.assertIn("Cookie", named)
+                    self.assertIn("User-Agent", named)
 
     def test_the_cache_key_has_the_referer_as_it_is_sent(self):
         client = CountingClient('{"device": {}}')
