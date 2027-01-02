@@ -928,11 +928,14 @@ def test_the_card_of_the_read_before_is_used_until_the_new_one_is_there(
     reading.minutes(59)
     assert reading.find("a", 0) == "a"
     reading.minutes(1)
-    assert reading.find("a", 0) is None
+    # The cards alone are asked from here on, as start_due could start a read
+    # that gets the new card.
+    assert reading.cards.find(
+        _keys_url("a"), WaitBudget(reading.timer, 0)) is None
     reading.client.end(_card_url("a"), _card("a", client_name="new"))
     # The fetch took longer than its limit, so its answer is not used.
     reading.finish()
-    assert reading.find("a", 0) is None
+    assert reading.names() == []
 
 
 def test_a_new_card_is_used_while_its_read_goes_on(caplog):
@@ -1055,6 +1058,8 @@ def test_a_read_of_more_than_an_hour_goes_on_and_no_other_starts(caplog):
     assert found == [(None, asked)]
     # The read asked for b, and the find starts the next read.
     assert reading.client.asked == asked + [_card_url("b")]
+    # That read must not move the clock, or b is past its hour too.
+    reading.client.answers[_card_url("slow")] = _card("slow")
     assert reading.find("b", 0) == "b"
     assert wait_until(
         lambda: reading.client.asked.count(REGISTRY_URL) == 2)
