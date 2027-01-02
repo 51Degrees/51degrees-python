@@ -26,12 +26,14 @@ import threading
 
 import pytest
 
+
 @pytest.fixture(autouse=True)
 def _the_log_of_this_test_alone(caplog):
     """
     Keep what an earlier test's thread logs out of this test's log. A fetch
-    that a test leaves held ends up to HOLD_LIMIT_SECONDS later, and the
-    element warns of it then.
+    that a test leaves held ends after HOLD_LIMIT_SECONDS of stub_http, and
+    the element warns of it then. What the shared timer's thread logs is left
+    out too, once an earlier test has started it.
     """
     earlier = set(threading.enumerate()) - {threading.current_thread()}
 

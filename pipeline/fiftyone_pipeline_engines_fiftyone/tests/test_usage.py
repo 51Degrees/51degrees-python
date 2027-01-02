@@ -1457,6 +1457,8 @@ class UsageTests(unittest.TestCase):
             endpoint=f"http://{testHost}:{silent.getsockname()[1]}",
             request_timeout=1 #really short request time out
         )
+        logs = []
+        usage._log = lambda level, message: logs.append((level, message))
 
         pipeline = (PipelineBuilder()) \
             .add(usage) \
@@ -1470,3 +1472,6 @@ class UsageTests(unittest.TestCase):
         # requests.post.
         usage.close()
         self.assertFalse(usage._sending)
+        self.assertEqual(1, len(logs), logs)
+        self.assertEqual("error", logs[0][0])
+        self.assertIn("Read timed out", logs[0][1])
