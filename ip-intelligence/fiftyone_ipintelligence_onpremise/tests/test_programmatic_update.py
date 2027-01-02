@@ -62,9 +62,14 @@ class ProgrammaticUpdateTests(unittest.TestCase):
     """
 
     def setUp(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.path = os.path.join(folder, os.path.basename(data_file))
+        # The update from memory writes the new data to the data file.
+        shutil.copyfile(data_file, self.path)
         self.service = DataFileUpdateService()
         self.pipeline = IpIntelligenceOnPremisePipelineBuilder(
-            data_file_path=data_file,
+            data_file_path=self.path,
             usage_sharing=False,
             auto_update=False,
             update_on_start=False,
