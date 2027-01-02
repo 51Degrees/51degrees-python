@@ -1,0 +1,29 @@
+name: Check pull request
+
+# Runs the checks in ci/check-pull-request.ps1. This file is the same in every
+# language's repository, and the checks in the script are that language's own.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - rc
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-pull-request:
+    name: Checks over the whole repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Run the checks
+        shell: pwsh
+        run: ./ci/check-pull-request.ps1
