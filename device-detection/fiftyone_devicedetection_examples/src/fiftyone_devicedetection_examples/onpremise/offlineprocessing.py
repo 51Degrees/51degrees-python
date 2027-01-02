@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -113,6 +113,27 @@ class OfflineProcessing():
             # https://51degrees.com/documentation/_pipeline_api__features__automatic_datafile_updates.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-onpremise-offlineprocessing.py&utm_term=run
             # https://51degrees.com/documentation/_pipeline_api__features__usage_sharing.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-onpremise-offlineprocessing.py&utm_term=run
             performance_profile = "LowMemory",
+            # LowMemory reads the data file from disk as it is needed, so it
+            # uses the least memory and is the slowest. The other profiles
+            # hold more of the file in memory. MaxPerformance holds all of
+            # it, which is the fastest where there is memory for it. To
+            # compare them, use one of these in place of the line above.
+            # performance_profile = "MaxPerformance",
+            # performance_profile = "HighPerformance",
+            # performance_profile = "Balanced",
+            # performance_profile = "BalancedTemp",
+            # The graph detection uses. The predictive graph, which is the
+            # default, finds a result for more User-Agents that the data file
+            # has not seen. The performance graph is faster. With both on,
+            # the performance graph is tried first. These are the defaults.
+            # use_performance_graph = False,
+            # use_predictive_graph = True,
+            # How far a User-Agent may be from what the data file holds and
+            # still match. Larger numbers find a match for more User-Agents,
+            # with less certainty. These are the defaults, which allow no
+            # difference.
+            # difference = 0,
+            # drift = 0,
             # inhibit sharing usage for this test, usually this
             # should be set "true"
             # In general, off line processing usage should NOT be shared back to 51Degrees.

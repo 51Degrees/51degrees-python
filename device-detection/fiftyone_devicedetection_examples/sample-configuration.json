@@ -1,0 +1,235 @@
+{
+    // Every option of each element of a Device Detection pipeline, for the
+    // configuration file given to PipelineBuilder().build_from_configuration.
+    // Each value is the option's default, so leave out the ones you don't
+    // change. A comment says where an option has no default that can be
+    // written here. null is the same as leaving the option out.
+    //
+    // This file is a list to copy from and not a pipeline to run. A pipeline
+    // has either the on-premise engine or the cloud elements. The comments
+    // need a JSON5 reader, such as the json5 package the examples use.
+    "PipelineOptions": {
+        "Elements": [
+            // Gives each page view a session id and counts its requests. It
+            // has no options.
+            {
+                "elementName": "SequenceElement",
+                "elementPath": "fiftyone_pipeline_core.sequenceelement"
+            },
+
+            // On-premise Device Detection, in the
+            // fiftyone_devicedetection_onpremise package.
+            {
+                "elementName": "DeviceDetectionOnPremise",
+                "elementPath": "fiftyone_devicedetection_onpremise.devicedetection_onpremise",
+                "elementParameters": {
+                    // The data file. There is no default, and it is needed.
+                    "data_file_path": "51Degrees-LiteV4.1.hash",
+                    // The content of a data file in place of its path. It is
+                    // binary, so it can only be given in code.
+                    // "data": null,
+                    // The engine doesn't take a cache, and refuses one.
+                    // "cache": null,
+                    // The properties to give, separated by commas, such as
+                    // "IsMobile,PlatformName". null gives every property.
+                    "restricted_properties": null,
+                    // The properties whose values are indexed, such as "TAC".
+                    // It makes get_profile_ids_for_property_value fast.
+                    "indexed_properties": null,
+
+                    // How much of the data file is held in memory: LowMemory,
+                    // Balanced, BalancedTemp, HighPerformance, or
+                    // MaxPerformance.
+                    "performance_profile": "Balanced",
+                    // The number of threads that use the engine at once. The
+                    // default is the number of processors.
+                    // "concurrency": 8,
+
+                    // The graphs to search. null leaves it to the native
+                    // code, which uses the predictive graph alone.
+                    "use_predictive_graph": null,
+                    "use_performance_graph": null,
+                    // How far a User-Agent may be from the data and still
+                    // match. null is 0.
+                    "drift": null,
+                    "difference": null,
+                    // Whether to give a result when nothing matched. null is
+                    // false.
+                    "allow_unmatched": null,
+                    // The longest header read, in bytes. null is 500.
+                    "max_matched_useragent_length": null,
+                    // Whether to keep the matched characters, which the
+                    // UserAgents property gives. null is true.
+                    "update_matched_useragent": null,
+
+                    // The engine reads a temporary copy of the data file, so
+                    // the file itself can be replaced.
+                    "create_temp_data_copy": true,
+                    // Use a temporary copy another process has made.
+                    "reuse_temp_file": false,
+                    // The folder for the temporary copy and for a download. null
+                    // puts the copy in the working directory.
+                    "temp_directory": null,
+
+                    // Updates of the data file. auto_update and
+                    // update_on_start need a license key. null is false.
+                    "auto_update": null,
+                    "update_on_start": false,
+                    "licence_keys": null,
+                    // Load a newer file put in place of the data file.
+                    "file_system_watcher": false,
+                    // Minutes between checks for an update.
+                    "polling_interval": 30,
+                    // The most seconds added at random to that.
+                    "update_time_maximum_randomisation": 600,
+                    // The product to download, such as "V4TAC".
+                    "data_update_product_type": null,
+                    "data_update_url": "https://distributor.51degrees.com/api/v2/download",
+                    // Whether to add the license key and the other
+                    // parameters the 51Degrees distributor needs to that URL.
+                    "data_update_use_url_formatter": true,
+                    "data_update_verify_md5": true,
+                    // Whether to send the date of the data file, so that only
+                    // a newer one is downloaded.
+                    "verify_if_modified_since": true,
+                    // Save the downloaded file, or keep it in memory.
+                    "download": true
+                }
+            },
+
+            // The request to the 51Degrees cloud service, in the
+            // fiftyone_pipeline_cloudrequestengine package. Its options are
+            // inside "settings".
+            {
+                "elementName": "CloudRequestEngine",
+                "elementPath": "fiftyone_pipeline_cloudrequestengine.cloudrequestengine",
+                "elementParameters": {
+                    "settings": {
+                        // There is no default, and this or a license key is
+                        // needed. Create one at
+                        // https://51degrees.com/configure/1QWJwHxl?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-sample-configuration.json&utm_term=resource-key
+                        "resource_key": "!!ENTER_YOUR_RESOURCE_KEY_HERE!!",
+                        // A license key in place of a resource key. It needs
+                        // requested_properties. It identifies your account,
+                        // so keep it on the server.
+                        "license_key": null,
+                        // The properties to ask for, separated by commas,
+                        // such as "device.ismobile,device.platformname".
+                        "requested_properties": null,
+                        // The default, unless the _51DEGREES_CLOUD_ENDPOINT
+                        // environment variable gives another.
+                        "cloud_endpoint": "https://cloud.51degrees.com/api/v4/",
+                        // The whole address of one endpoint. null makes it
+                        // from cloud_endpoint.
+                        "data_endpoint": null,
+                        "properties_endpoint": null,
+                        "evidence_keys_endpoint": null,
+                        // The Origin header to send, for a resource key
+                        // limited to certain domains.
+                        "cloud_request_origin": null,
+                        // How long to wait for the cloud service.
+                        "timeout_seconds": 2,
+                        // What discovery_state() gave on an earlier engine
+                        // with the same key, as JSON text, which saves the
+                        // requests made when the engine is built.
+                        "discovery_state": null
+                        // These two take an object, so they can only be
+                        // given in code.
+                        // "http_client": null,
+                        // "human_confidence_transactions": null
+                    }
+                }
+            },
+            // The device properties in the cloud service's answer. It has no
+            // options.
+            {
+                "elementName": "DeviceDetectionCloud",
+                "elementPath": "fiftyone_devicedetection_cloud.devicedetection_cloud"
+            },
+            // The devices that match a TAC or a native model name. It has no
+            // options, and the resource key has to include the lookup.
+            {
+                "elementName": "HardwareProfileCloud",
+                "elementPath": "fiftyone_devicedetection_cloud.hardwareprofile_cloud"
+            },
+
+            // The JSON the client-side script reads. It has no options, and
+            // comes before the JavaScript builder.
+            {
+                "elementName": "JSONBundlerElement",
+                "elementPath": "fiftyone_pipeline_core.jsonbundler"
+            },
+            // The client-side script. Its options are inside "settings".
+            {
+                "elementName": "JavascriptBuilderElement",
+                "elementPath": "fiftyone_pipeline_core.javascriptbuilder",
+                "elementParameters": {
+                    "settings": {
+                        // The name of the object in the page. null is "fod".
+                        "obj_name": null,
+                        // Where the script sends its request. Without a
+                        // protocol and a host, those of the page are used.
+                        // "/json" is usual for the endpoint.
+                        "protocol": null,
+                        "host": null,
+                        "endpoint": "",
+                        "enable_cookies": true,
+                        "minify": true
+                    }
+                }
+            },
+            // The response headers that ask a browser for User-Agent Client
+            // Hints. It has no options.
+            {
+                "elementName": "SetHeaderElement",
+                "elementPath": "fiftyone_pipeline_core.setheaderelement"
+            },
+
+            // Usage sharing, in the fiftyone_pipeline_engines_fiftyone
+            // package. It is always the last element.
+            {
+                "elementName": "ShareUsage",
+                "elementPath": "fiftyone_pipeline_engines_fiftyone.share_usage",
+                "elementParameters": {
+                    // The proportion of requests to share, from 0 to 1.
+                    "share_percentage": 1,
+                    // Seconds in which the same evidence is shared once.
+                    "interval": 1200,
+                    // The fewest requests sent in one message.
+                    "requested_package_size": 50,
+                    // The most requests that wait to be sent. null is 1000,
+                    // or ten times requested_package_size if that's more.
+                    "max_queue_size": null,
+                    // Headers not to share, separated by commas.
+                    "header_blacklist": [],
+                    // Requests not to share, as evidence key and value, such
+                    // as "header.user-agent:my-monitor".
+                    "ignore_flow_data_evidence_filter": null,
+                    // Share evidence again for each session, told apart by
+                    // the cookie named.
+                    "track_session": false,
+                    "cookie": null,
+                    "share_all": false,
+                    "endpoint": "https://devices-v4.51degrees.com/new.ashx",
+                    // Seconds to wait for an answer.
+                    "request_timeout": 60,
+                    // Sending pauses after this many failures in this many
+                    // seconds, for a time that grows while it keeps failing.
+                    "failures_to_enter_recovery": 10,
+                    "failures_window_seconds": 100,
+                    "initial_recovery_delay_seconds": 2.0,
+                    "max_recovery_delay_seconds": 300.0,
+                    "recovery_multiplier": 2.0,
+                    // Deprecated, and have no effect.
+                    "query_whitelist": [],
+                    "share_all_query_string_parameters": true
+                }
+            }
+        ],
+        "BuildParameters": {
+            // Whether an error while processing is kept in the FlowData's
+            // errors, and not raised. true is best for a web application.
+            "suppress_process_exceptions": false
+        }
+    }
+}

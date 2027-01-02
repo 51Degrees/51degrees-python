@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -20,6 +20,7 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
+import io
 import os
 import unittest
 from unittest import mock
@@ -32,7 +33,7 @@ from fiftyone_ipintelligence_shared.example_constants import ASN_DATAFILE_NAME
 from fiftyone_ipintelligence_shared.example_constants import EVIDENCE_FILE_NAME
 
 from . import known_address
-from .live_cloud import find_resource_key, no_resource_key
+from .live_cloud import find_resource_key, live_requests, no_resource_key
 
 # The tests run against the freely available ASN data file the data
 # repository links to, so they only rely on properties that the free data
@@ -187,9 +188,85 @@ class ExampleTests(unittest.TestCase):
             evidence,
             Logger(min_level="error"),
             lambda x: None,
-            workers=1,
+            threads=1,
             performance_profile="LowMemory")
         self.assertGreater(results["DetectionsPerSecond"], 0)
+
+    @unittest.skipUnless(
+        bool(data_file) and bool(evidence_file),
+        "No IP intelligence data file or evidence file available")
+    def test_onpremise_performance_console_on_threads(self):
+        # Every record is processed once, shared among the threads, and the
+        # data file named is the one the engine loaded, with its tier.
+        from fiftyone_ipintelligence_examples.onpremise import performance_console
+        evidence = performance_console.load_evidence(evidence_file, 50)
+        output = []
+        performance_console.PerformanceConsole().run(
+            data_file,
+            evidence,
+            Logger(min_level="error"),
+            output.append,
+            threads=4,
+            allowed_tiers=["IPIV4Asn"])
+        self.assertIn(
+            "Processed 50 IP addresses on 4 thread(s) with one pipeline",
+            output)
+        self.assertIn(
+            "Using a IPIV4Asn data file created ", " ".join(output))
+        self.assertIn(
+            " from location " + os.path.abspath(data_file), " ".join(output))
+        # The free ASN data file has no RegisteredName, so AsnName is read.
+        self.assertIn("Running, reading asnname", output)
+        self.assertEqual(
+            4, len([line for line in output if line.startswith("Thread: ")]))
+
+    @unittest.skipUnless(
+        bool(data_file) and bool(evidence_file),
+        "No IP intelligence data file or evidence file available")
+    def test_onpremise_performance_console_does_the_work_of_dotnet(self):
+        # The engine alone, with RegisteredName and AsnName named, on 4
+        # threads unless told otherwise.
+        from fiftyone_ipintelligence_examples.onpremise import performance_console
+        with performance_console._build_pipeline(
+                data_file, "MaxPerformance", 2) as pipeline:
+            self.assertEqual(
+                ["ip"],
+                [element.datakey for element in pipeline.flow_elements])
+            engine = pipeline.get_element("ip")
+            self.assertEqual(2, engine.config.getConcurrency())
+        self.assertEqual(
+            ["RegisteredName", "AsnName"],
+            performance_console.PERFORMANCE_PROPERTIES)
+        printed = io.StringIO()
+        with mock.patch("sys.stdout", printed):
+            performance_console.main([
+                "-d", data_file, "-e", evidence_file, "-n", "40"])
+        self.assertIn(
+            "Processed 40 IP addresses on 4 thread(s) with one pipeline",
+            printed.getvalue())
+
+    @unittest.skipUnless(
+        bool(data_file) and bool(evidence_file),
+        "No IP intelligence data file or evidence file available")
+    def test_onpremise_performance_console_refuses_a_tier(self):
+        # The tier comes from the data set loaded, so a free file is refused
+        # whatever it is called, nothing is measured, and run from the
+        # command line, as the performance step runs it, the exit code is 2.
+        from fiftyone_ipintelligence_examples.onpremise import performance_console
+        printed = io.StringIO()
+        with mock.patch("sys.stdout", printed), \
+                self.assertRaises(SystemExit) as ended:
+            performance_console.main([
+                "-d", data_file, "-e", evidence_file, "-n", "50",
+                "--allowed_tiers", "IPIV4Enterprise"])
+        self.assertEqual(
+            performance_console.TIER_NOT_ALLOWED_EXIT_CODE,
+            ended.exception.code)
+        self.assertIn(
+            "The data file loaded is of the IPIV4Asn tier, which is not one "
+            "of IPIV4Enterprise, so nothing was measured.",
+            printed.getvalue())
+        self.assertNotIn("Processed ", printed.getvalue())
 
     @unittest.skipUnless(
         bool(data_file) and bool(truth_file),

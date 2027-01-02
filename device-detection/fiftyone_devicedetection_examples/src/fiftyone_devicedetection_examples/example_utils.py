@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -28,7 +28,12 @@ import shlex
 import shutil
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
+
+import requests
+from fiftyone_pipeline_cloudrequestengine.cloudrequestexception import (
+    CloudRequestException)
 
 
 class ExampleUtils:
@@ -273,31 +278,6 @@ class ExampleUtils:
 
         return os.environ.get(name) or ""
 
-    # The key an evidence record gives its User-Agent under.
-    USER_AGENT_KEY = "header.user-agent:"
-
-    @staticmethod
-    def read_user_agents(evidence_file):
-        """!
-        The User-Agent of each record of a YAML evidence file that has one,
-        in the order of the file. A record gives its User-Agent on a line
-        of its own, and quotes around the whole value are taken off.
-        """
-
-        key = ExampleUtils.USER_AGENT_KEY
-        user_agents = []
-        with open(evidence_file, encoding="utf-8") as file:
-            for line in file:
-                if line[:len(key)].lower() != key:
-                    continue
-                value = line[len(key):].strip()
-                if len(value) > 1 and value[0] == value[-1] \
-                        and value[0] in "'\"":
-                    value = value[1:-1]
-                if value:
-                    user_agents.append(value)
-        return user_agents
-
     # Find the specified file. A path to a file that exists is returned as
     # it is. Next, the data repository's folder is checked in the working
     # directory and in each directory above it, and a file the data
@@ -428,6 +408,31 @@ class ExampleUtils:
         return engine.engine.getProduct()
 
     @staticmethod
+    def usable_processors():
+        """!
+        The processors this process may run on, which an affinity mask or a
+        container can make fewer than the machine has, or the machine's
+        count where the platform cannot say.
+        """
+        if hasattr(os, "sched_getaffinity"):
+            return len(os.sched_getaffinity(0))
+        return os.cpu_count() or 1
+
+    @staticmethod
+    def describe_data_file(engine):
+        """!
+        The tier, publish date and full path of the data file the engine
+        loaded, read from the loaded data set rather than from the path the
+        engine was given, in the words the C examples use.
+        """
+        native = engine.engine
+        published = native.getPublishedTime()
+        return (f"Using a {native.getProduct()} data file created "
+                f"{published.getYear():04d}-{published.getMonth():02d}-"
+                f"{published.getDay():02d} from location "
+                f"{os.path.abspath(native.getDataFilePath())}")
+
+    @staticmethod
     def is_lite_data_file(engine):
         """!
         True when the engine uses the free Lite data file.
@@ -531,3 +536,196 @@ class ExampleUtils:
                 "Contact us about the Enterprise data file, which " +
                 "includes automatic updates, at " +
                 "https://51degrees.com/contact-us?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-example_utils.py&utm_term=data-file-age-warning")
+
+    # The data key of the cloud request engine, under which a Flow Data
+    # keeps the error of a request to the cloud service that failed.
+    CLOUD_REQUEST_KEY = "cloud"
+
+    # The errors of a failed request to the cloud service that can reach a
+    # route as they are, which a web example answers with
+    # get_cloud_failure_response, as it does CloudRequestFailed.
+    CLOUD_FAILURES = (requests.exceptions.ConnectionError,
+                      requests.exceptions.Timeout,
+                      CloudRequestException)
+
+    # The errors that mean the cloud service could not be reached or did
+    # not answer in time.
+    UNREACHABLE = (requests.exceptions.ConnectionError,
+                   requests.exceptions.Timeout)
+
+    # Shown in place of a key in a message.
+    HIDDEN = "(hidden)"
+
+    @staticmethod
+    def process(flowdata):
+        """!
+        Process the Flow Data, and raise CloudRequestFailed when the
+        request to the cloud service failed, whether or not the pipeline
+        suppresses process exceptions. A pipeline that suppresses them only
+        records the error, and a page made from its results would show
+        empty values and nothing of why. One that does not raises the first
+        error, which may come from another element that failed for want of
+        the cloud's answer.
+        """
+        try:
+            flowdata.process()
+        except Exception:
+            ExampleUtils.raise_cloud_failure(flowdata)
+            raise
+        ExampleUtils.raise_cloud_failure(flowdata)
+
+    @staticmethod
+    def raise_cloud_failure(flowdata):
+        """!
+        Raise CloudRequestFailed with the error of the request to the cloud
+        service made while the Flow Data was processed, when it failed.
+        """
+        error = flowdata.errors.get(ExampleUtils.CLOUD_REQUEST_KEY)
+        if error is not None:
+            raise CloudRequestFailed(error.exception_instance) \
+                from error.exception_instance
+
+    @staticmethod
+    def respond_unless_the_cloud_failed(respond, pipeline, request):
+        """!
+        The answer respond gives, being json_response or
+        javascript_response from fiftyone_pipeline_core.web, unless the
+        request to the cloud service failed, when CloudRequestFailed is
+        raised, as process does. respond makes the Flow Data and closes it
+        before it returns, so it is given the pipeline through a view that
+        keeps the Flow Data it makes, and the errors are read afterwards. A
+        request answered with 304 or 412 is not processed, and is answered
+        as respond answers it.
+        """
+        # The ETag is worked out from the evidence keys the cloud request
+        # engine accepts, before the request is processed. When the engine
+        # could not learn them when it started, it asks again here, and a
+        # failure is the cloud's, so it is raised as such.
+        try:
+            pipeline.get_element(
+                ExampleUtils.CLOUD_REQUEST_KEY).get_evidence_key_filter()
+        except Exception as error:
+            raise CloudRequestFailed(error) from error
+        view = _FlowDataKeeper(pipeline)
+        try:
+            response = respond(view, request)
+        except Exception:
+            if view.flowdata is not None:
+                ExampleUtils.raise_cloud_failure(view.flowdata)
+            raise
+        if view.flowdata is not None:
+            ExampleUtils.raise_cloud_failure(view.flowdata)
+        return response
+
+    @staticmethod
+    def answer_cloud_failures(app, get_pipeline):
+        """!
+        Make the Flask application answer each request whose request to
+        the cloud service failed as get_cloud_failure_response says, rather
+        than with an empty page or a bare 500. get_pipeline gives the
+        pipeline in use, whose keys the message hides.
+        """
+        def answer(error):
+            engine = get_pipeline().get_element(ExampleUtils.CLOUD_REQUEST_KEY)
+            return ExampleUtils.get_cloud_failure_response(
+                error, engine.resource_key, engine.license_key)
+        for failure in ExampleUtils.CLOUD_FAILURES + (CloudRequestFailed,):
+            app.register_error_handler(failure, answer)
+
+    @staticmethod
+    def get_cloud_failure_status(error):
+        """!
+        The status to answer a failed request to the cloud service with.
+        503 Service Unavailable when the service could not be reached or
+        did not answer in time, as the example is unable to handle the
+        request until it can, which is likely to pass after a while (RFC
+        9110 section 15.6.4). 502 Bad Gateway for any other failure, being
+        an error the service answered with or an answer that could not be
+        used, the status for an invalid response from a server the example
+        relies on (RFC 9110 section 15.6.3).
+        """
+        error = getattr(error, "error", error)
+        if isinstance(error, ExampleUtils.UNREACHABLE):
+            return 503
+        return 502
+
+    @staticmethod
+    def get_cloud_failure_message(error, *keys):
+        """!
+        What went wrong with a request to the cloud service, with each of
+        the keys given hidden, as it is and as a URL carries it, and
+        without the white space around it, as the cloud request engine
+        uses it. An error can name the address it was sent to, which holds
+        the resource key.
+        """
+        if ExampleUtils.get_cloud_failure_status(error) == 503:
+            message = "The cloud service could not be reached. "
+        else:
+            message = "The cloud service gave an answer that could not be " \
+                      "used. "
+        error = getattr(error, "error", error)
+        message += f"{type(error).__name__}: {error}"
+        return ExampleUtils.hide_keys(message, *keys)
+
+    @staticmethod
+    def hide_keys(text, *keys):
+        """!
+        The text with each of the keys given hidden, as it is and as a URL
+        carries it, and without the white space around it.
+        """
+        forms = set()
+        for key in keys:
+            for value in (key or "", (key or "").strip()):
+                if value:
+                    forms.update((value, urllib.parse.quote(value, safe=""),
+                                  urllib.parse.quote_plus(value)))
+        for form in sorted(forms, key=len, reverse=True):
+            text = text.replace(form, ExampleUtils.HIDDEN)
+        return text
+
+    @staticmethod
+    def get_cloud_failure_response(error, *keys):
+        """!
+        The answer to a request whose request to the cloud service failed,
+        as a Flask view returns it: the message, the status and the
+        headers. As after any processing error, it carries
+        'Cache-Control: private, no-cache' and no ETag, so a browser does
+        not keep it.
+        """
+        return (ExampleUtils.get_cloud_failure_message(error, *keys),
+                ExampleUtils.get_cloud_failure_status(error),
+                ExampleUtils.CLOUD_FAILURE_HEADERS)
+
+    # The headers of an answer to a failed request to the cloud service.
+    CLOUD_FAILURE_HEADERS = {"Content-Type": "text/plain; charset=utf-8",
+                             "Cache-Control": "private, no-cache"}
+
+
+class CloudRequestFailed(Exception):
+    """!
+    The request to the cloud service failed while a Flow Data was processed.
+    error is the error it failed with, whatever its type.
+    """
+
+    def __init__(self, error):
+        super().__init__(str(error))
+        self.error = error
+
+
+class _FlowDataKeeper:
+    """!
+    A pipeline as json_response and javascript_response use it, which keeps
+    the Flow Data made from it, so its errors can be read once the answer is
+    made. Everything else is the pipeline's own.
+    """
+
+    def __init__(self, pipeline):
+        self._pipeline = pipeline
+        self.flowdata = None
+
+    def __getattr__(self, name):
+        return getattr(self._pipeline, name)
+
+    def create_flowdata(self):
+        self.flowdata = self._pipeline.create_flowdata()
+        return self.flowdata

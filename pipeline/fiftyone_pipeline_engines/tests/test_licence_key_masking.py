@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -65,6 +65,16 @@ class MaskTests(unittest.TestCase):
             self.assertEqual(
                 "x?licenseKeys=****AAAA" + separator + "*BBBB&a=b",
                 mask_licence_keys_in_text(text), separator)
+
+    def test_a_key_that_reads_as_hidden_stays_as_it_is(self):
+        for text, masked in (
+                ("license=(hidden)", "license=(hidden)"),
+                ("licenseKeys=(hidden).", "licenseKeys=(hidden)."),
+                ("licenseKeys=(hidden)|" + KEY + "&a=b",
+                 "licenseKeys=(hidden)|********IJKL&a=b"),
+                ("licenseKeys=" + KEY + "(hidden)",
+                 "licenseKeys=********IJKL(hidden)")):
+            self.assertEqual(masked, mask_licence_keys_in_text(text), text)
 
     def test_other_spellings_of_the_parameter_are_masked(self):
         for name in ("licenseKey", "LicenceKeys", "licence", "license_keys"):

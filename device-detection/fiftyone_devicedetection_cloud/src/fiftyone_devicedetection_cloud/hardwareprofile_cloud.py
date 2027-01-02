@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -227,6 +227,9 @@ class HardwareProfileCloud(CloudEngine):
         self.datakey = "hardware"
 
     def process_internal(self, flowdata):
+
+        if self._set_failed_request_data(flowdata):
+            return
 
         cloud_data = json.loads(_cloud_response(flowdata))
 

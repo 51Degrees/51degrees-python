@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -63,19 +63,28 @@ class MetadataConsole():
         if cloud_endpoint:
             settings["cloud_endpoint"] = cloud_endpoint
 
+        # Usage sharing is off for this example, as nothing adds a usage
+        # sharing element to this pipeline. In production turn it on, because
+        # the requests shared improve the data every user gets, by adding a
+        # ShareUsage element (from the fiftyone_pipeline_engines_fiftyone
+        # package) after every other element.
         pipeline = IpIntelligencePipelineBuilder(**settings) \
             .add_logger(logger) \
             .build()
 
-        # The IP intelligence engine holds the property metadata.
-        self.output_properties(pipeline.flow_elements_list["ip"], output)
+        # One pipeline serves every request, so an application makes it once
+        # and keeps it for as long as it runs. This one is closed at the end
+        # of the with block.
+        with pipeline:
+            # The IP intelligence engine holds the property metadata.
+            self.output_properties(pipeline.flow_elements_list["ip"], output)
 
-        # We use the CloudRequestEngine to get the evidence key details
-        # rather than the IP intelligence cloud engine. This is because the
-        # IP intelligence cloud engine does not make use of any evidence
-        # values directly; the CloudRequestEngine is the element that passes
-        # the evidence to the cloud service.
-        self.output_evidence_key_details(pipeline.flow_elements_list["cloud"], output)
+            # We use the CloudRequestEngine to get the evidence key details
+            # rather than the IP intelligence cloud engine. This is because the
+            # IP intelligence cloud engine does not make use of any evidence
+            # values directly; the CloudRequestEngine is the element that passes
+            # the evidence to the cloud service.
+            self.output_evidence_key_details(pipeline.flow_elements_list["cloud"], output)
 
     def output_properties(self, engine, output):
         output("IP Intelligence properties:")

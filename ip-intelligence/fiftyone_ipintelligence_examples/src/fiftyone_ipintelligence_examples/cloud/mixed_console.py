@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -137,6 +137,12 @@ class MixedConsole():
         # A single CloudRequestEngine makes one request to the cloud service.
         # The device detection and IP intelligence cloud engines both read
         # from that single response.
+
+        # Usage sharing is off for this example, as nothing adds a usage
+        # sharing element to this pipeline. In production turn it on, because
+        # the requests shared improve the data every user gets, by adding a
+        # ShareUsage element (from the fiftyone_pipeline_engines_fiftyone
+        # package) after every other element.
         pipeline = PipelineBuilder() \
             .add(CloudRequestEngine(settings)) \
             .add(DeviceDetectionCloud()) \
@@ -144,50 +150,56 @@ class MixedConsole():
             .add_logger(logger) \
             .build()
 
-        # Note the properties that the resource key cannot return, and say
-        # once what to do about them.
-        missing = []
-        for evidence in COMBINED_EVIDENCE:
-            missing += self.analyse_evidence(evidence, pipeline, output)
-        if missing:
-            output(ExampleUtils.get_paid_key_note(
-                missing, CONTACT_US,
-                pro_only=any(name in PRO_ONLY_PROPERTIES for name in missing)))
+        # One pipeline serves every request, so an application makes it once
+        # and keeps it for as long as it runs. This one is closed at the end
+        # of the with block.
+        with pipeline:
+            # Note the properties that the resource key cannot return, and say
+            # once what to do about them.
+            missing = []
+            for evidence in COMBINED_EVIDENCE:
+                missing += self.analyse_evidence(evidence, pipeline, output)
+            if missing:
+                output(ExampleUtils.get_paid_key_note(
+                    missing, CONTACT_US,
+                    pro_only=any(name in PRO_ONLY_PROPERTIES for name in missing)))
 
     def analyse_evidence(self, evidence, pipeline, output):
 
-        data = pipeline.create_flowdata()
+        # A FlowData is for one request. It is closed at the end of the with
+        # block, once the values needed have been read.
+        with pipeline.create_flowdata() as data:
 
-        message = []
-        message.append("=" * 70 + "\n")
-        message.append("Input values:\n")
-        for key in evidence:
-            message.append(f"\t{key}: {evidence[key]}\n")
-        output("".join(message))
+            message = []
+            message.append("=" * 70 + "\n")
+            message.append("Input values:\n")
+            for key in evidence:
+                message.append(f"\t{key}: {evidence[key]}\n")
+            output("".join(message))
 
-        data.evidence.add_from_dict(evidence)
-        data.process()
+            data.evidence.add_from_dict(evidence)
+            data.process()
 
-        message = []
-        missing = []
-        # Which of these properties a free resource key returns is not fixed
-        # here. The key is asked for each one, and any it cannot return is
-        # named once in a note, so the example is right whatever the key
-        # includes.
-        message.append("Device Detection Results:\n")
-        for name in DEVICE_PROPERTIES:
-            self.outputValue(data.device, name, message)
-            if ExampleUtils.needs_paid_key(data.device, name.lower()):
-                missing.append(name)
+            message = []
+            missing = []
+            # Which of these properties a free resource key returns is not fixed
+            # here. The key is asked for each one, and any it cannot return is
+            # named once in a note, so the example is right whatever the key
+            # includes.
+            message.append("Device Detection Results:\n")
+            for name in DEVICE_PROPERTIES:
+                self.outputValue(data.device, name, message)
+                if ExampleUtils.needs_paid_key(data.device, name.lower()):
+                    missing.append(name)
 
-        message.append("\nIP Intelligence Results:\n")
-        for name in IP_PROPERTIES:
-            self.outputValue(data.ip, name, message)
-            if ExampleUtils.needs_paid_key(data.ip, name.lower()):
-                missing.append(name)
+            message.append("\nIP Intelligence Results:\n")
+            for name in IP_PROPERTIES:
+                self.outputValue(data.ip, name, message)
+                if ExampleUtils.needs_paid_key(data.ip, name.lower()):
+                    missing.append(name)
 
-        output("".join(message))
-        return missing
+            output("".join(message))
+            return missing
 
     def outputValue(self, aspect_data, name, message):
         # `get_value` returns None when the property is not present in the

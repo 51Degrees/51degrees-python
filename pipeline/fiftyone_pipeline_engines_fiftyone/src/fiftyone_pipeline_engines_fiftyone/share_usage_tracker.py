@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -23,7 +23,24 @@
 from fiftyone_pipeline_engines.tracker import Tracker
 from cachetools import LRUCache
 
+import threading
 import time
+
+class _TimeShared(float):
+    """!
+    When evidence was shared, as time.time gives it, with the time on the
+    clock that the interval is measured with.
+    """
+
+    def __new__(cls):
+        value = super().__new__(cls, time.time())
+        value.elapsed = time.monotonic()
+        return value
+
+    def __reduce__(self):
+        # A copy is a plain float, as another process has a clock of its own.
+        return float, (float(self),)
+
 
 class ShareUsageTracker(Tracker):
     """!
@@ -45,6 +62,39 @@ class ShareUsageTracker(Tracker):
         self.interval = interval
         
         self.cache = LRUCache(maxsize=size)
+        # Requests on several threads share the tracker, and the cache is
+        # not safe to change from two threads at once, so each use of it
+        # holds this lock. A request's check and update hold it together.
+        self._lock = threading.RLock()
+
+    def after_fork(self):
+
+        """!
+        Take a new lock and an empty cache in a child process, as a thread of
+        the parent may have held the lock, and been changing the cache. The
+        child has shared nothing yet.
+        """
+
+        self._lock = threading.RLock()
+        self.cache = LRUCache(maxsize=self.cache.maxsize)
+
+    def track(self, key):
+
+        """!
+        Whether the evidence with this key should be shared, being when it
+        has not been seen within the interval.
+
+        @type key: string
+        @param key: The cache key of the evidence
+        @rtype: bool
+        @return: Whether to share the evidence
+        """
+
+        with self._lock:
+            value = self.cache.get(key)
+            if value is None:
+                return True
+            return self.match(key, value)
 
     def match(self, key, value):
         """!
@@ -57,7 +107,12 @@ class ShareUsageTracker(Tracker):
 
         """
 
-        difference = time.time() - value
+        # Setting the time of the system doesn't change the interval. A value
+        # that something else gives has only the time of the system.
+        if isinstance(value, _TimeShared):
+            difference = time.monotonic() - value.elapsed
+        else:
+            difference = time.time() - value
 
         if difference >= self.interval:
             self.set_cache_value(key, value)
@@ -76,7 +131,8 @@ class ShareUsageTracker(Tracker):
         @param key : None , or the stored data
         """
 
-        return self.cache.get(cachekey)
+        with self._lock:
+            return self.cache.get(cachekey)
 
     def set_cache_value(self, cachekey, value = None):
 
@@ -89,4 +145,5 @@ class ShareUsageTracker(Tracker):
 
         """
         
-        self.cache.__setitem__(cachekey, time.time())
+        with self._lock:
+            self.cache.__setitem__(cachekey, _TimeShared())

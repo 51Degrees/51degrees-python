@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -23,24 +23,34 @@
 ## @example onpremise/performance_console.py
 # @brief Performance Console Example - On-premise
 #
-# This example measures the performance of the on-premise IP intelligence
-# engine. It processes the IP addresses from the evidence file supplied in
-# the data repository and reports the number of IP lookups
-# performed per second.
+# Measures how many IP lookups a second one IP Intelligence engine gives,
+# shared by several threads. It does the same work as the .NET performance
+# example, so that the published figures compare. The Java example differs
+# in two ways, as each of its threads looks up the same first 10,000
+# records, where here and in .NET every record is looked up once, shared
+# among the threads, and it names only the property it reads. Here:
+# - the pipeline holds the IP Intelligence engine and no other element,
+#   with the MaxPerformance profile and only the RegisteredName and AsnName
+#   properties,
+# - each record of the YAML evidence file, up to 20,000, is looked up, and
+#   RegisteredName is read from each result, or AsnName with the free ASN
+#   data file, which has no RegisteredName,
+# - the records are shared among 4 threads by default, each thread with its
+#   own Flow Data for each record and all of them with the one pipeline,
+# - one untimed pass over the records comes first, then the timed pass,
+#   where each thread times its own share,
+# - lookups a second are the threads times the lookups divided by the sum
+#   of the seconds each thread took, as .NET and Java compute them. The
+#   rate over the wall clock time is printed beside it.
 #
-# Requesting fewer properties reduces processing time. If you do not specify
-# any properties then all properties are returned. See the documentation for
-# more detail on performance options:
+# There is one engine and one copy of the data file in memory, whatever the
+# number of threads. On a free-threaded build of Python the threads run at
+# the same time. With the global interpreter lock, as on the standard
+# builds, they take turns and more threads do not give more lookups a
+# second.
+#
+# See the documentation for more detail on performance options:
 # https://51degrees.com/documentation/_features__performance_options.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_examples-src-fiftyone_ipintelligence_examples-onpremise-performance_console.py&utm_term=top
-#
-# The native engine holds the Python GIL for the duration of each lookup, so
-# threads cannot run lookups in parallel. Parallelism therefore uses worker
-# processes, each building its own pipeline. With the default MaxPerformance
-# profile each worker loads the whole data file into its own memory, so the
-# memory used grows with the number of workers. With -p LowMemory each worker
-# reads the data file from disk as it needs it, and the operating system's
-# file cache holds one copy for all the workers, so a large Enterprise data
-# file is not held once per worker.
 #
 # Required PyPi Dependencies:
 # - fiftyone_ipintelligence
@@ -48,10 +58,9 @@
 
 import argparse
 import json
-import multiprocessing
 import sys
+import threading
 import time
-from multiprocessing import cpu_count
 
 from ruamel.yaml import YAML
 
@@ -61,9 +70,10 @@ from fiftyone_pipeline_core.logger import Logger
 from fiftyone_ipintelligence_shared.example_constants import ASN_DATAFILE_NAME
 from fiftyone_ipintelligence_shared.example_constants import EVIDENCE_FILE_NAME
 
-# The IP intelligence properties used to measure performance. Restricting the
-# work to a single component keeps the benchmark focused on lookup speed.
-PERFORMANCE_PROPERTY = "registeredcountry"
+# The properties named to the engine. RegisteredName is read where the data
+# file has it, as the Lite and Enterprise data files do, and AsnName with
+# the free ASN data file.
+PERFORMANCE_PROPERTIES = ["RegisteredName", "AsnName"]
 
 # Where to ask for a copy of the Enterprise data file, tagged with this
 # example.
@@ -81,22 +91,46 @@ FIND_OUT_MORE = [
      "https://github.com/51Degrees/51degrees-cxx"),
 ]
 
-# The number of records processed before timing starts, so that any lazy
-# initialisation is not included in the timed run.
-WARM_UP_RECORDS = 100
+# The threads the records are shared among, the number the .NET and Java
+# performance examples use.
+DEFAULT_THREADS = 4
+
+# The most evidence records read from the evidence file.
+DEFAULT_RECORD_LIMIT = 20000
+
+# The exit code when the data file loaded is not of a tier --allowed_tiers
+# names, in which case nothing is measured.
+TIER_NOT_ALLOWED_EXIT_CODE = 2
 
 
-def _build_pipeline(data_file, performance_profile, logger=None):
+class TierNotAllowedError(Exception):
+    """!
+    Raised when the tier of the data set loaded is not one of those the
+    benchmark was told it may measure.
+    """
+
+
+def _build_pipeline(data_file, performance_profile, threads, logger=None):
+    """!
+    A pipeline of the IP Intelligence engine alone, set up for speed.
+    """
     builder = IpIntelligencePipelineBuilder(
         data_file_path = data_file,
         performance_profile = performance_profile,
-        # Usage sharing is off for this example. In production turn it on,
-        # because the requests shared improve the data every user gets.
+        restricted_properties = PERFORMANCE_PROPERTIES,
+        # A hint for the number of threads that use the engine at once.
+        concurrency = threads,
+        # No JSON bundler, JavaScript builder, set headers or usage sharing
+        # element, so the engine is the only element.
+        add_javascript_builder = False,
+        use_setheader_properties = False,
+        # In production turn usage sharing on, because the requests shared
+        # improve the data every user gets.
         usage_sharing = False,
+        # The data file is used in place, rather than through a temporary
+        # copy of a potentially very large file, and never replaced.
         auto_update = False,
-        # Auto update is disabled, so the data file can be used in place.
-        # This avoids every worker process spilling its own temporary copy
-        # of a potentially very large file.
+        file_system_watcher = False,
         create_temp_data_copy = False,
         licence_keys = "")
     if logger is not None:
@@ -104,100 +138,129 @@ def _build_pipeline(data_file, performance_profile, logger=None):
     return builder.build()
 
 
-def _process_record(pipeline, record):
-    # The FlowData is closed when the function returns, which releases the
-    # results of the lookup straight away.
-    with pipeline.create_flowdata() as data:
-        data.evidence.add_from_dict(record)
-        data.process()
-        value = ExampleUtils.get_value(data.ip, PERFORMANCE_PROPERTY)
-        return value is not None and value.has_value()
+def _process_record(pipeline, name):
+    """!
+    Returns a function that looks up one record and reads the named
+    property from its result, returning whether it has a value.
+    """
+    def process(record):
+        # The FlowData is closed when the function returns, which releases
+        # the results of the lookup straight away.
+        with pipeline.create_flowdata() as data:
+            data.evidence.add_from_dict(record)
+            data.process()
+            value = data.ip.get(name)
+            if value.has_value():
+                value.value()
+                return True
+            return False
+    return process
 
 
-def _time_lookups(pipeline, records):
+def _time_lookups(process, shares):
 
     """!
-    Warm up, then time how long the pipeline takes to process the records.
-    Returns the elapsed seconds.
+    Process each share of the records on a thread of its own, all with the
+    one pipeline. Returns the seconds each thread took for its share, and
+    the seconds from the moment every thread is ready until the last one
+    finishes.
     """
 
-    for record in records[:min(len(records), WARM_UP_RECORDS)]:
-        _process_record(pipeline, record)
+    seconds = [0.0] * len(shares)
+    # The wall clock starts in the barrier's action, which runs once every
+    # thread is ready and before any of them goes on.
+    start = []
+    ready = threading.Barrier(
+        len(shares) + 1, action=lambda: start.append(time.perf_counter()))
+    errors = []
 
-    start = time.time()
-    for record in records:
-        _process_record(pipeline, record)
-    return time.time() - start
+    def process_share(index):
+        ready.wait()
+        began = time.perf_counter()
+        try:
+            for record in shares[index]:
+                process(record)
+        except Exception as e:
+            errors.append(e)
+        seconds[index] = time.perf_counter() - began
 
-
-def _worker(data_file, performance_profile, records, queue):
-
-    """!
-    Worker process entry point. Builds its own pipeline (the engine cannot be
-    shared across processes), times its share of the records and reports the
-    count and elapsed seconds back to the parent.
-    """
-
-    # The pipeline is closed at the end of the with block, which releases
-    # the native data it holds.
-    with _build_pipeline(data_file, performance_profile) as pipeline:
-        elapsed = _time_lookups(pipeline, records)
-    queue.put((len(records), elapsed))
+    threads = [threading.Thread(target=process_share, args=(index,))
+               for index in range(len(shares))]
+    for thread in threads:
+        thread.start()
+    ready.wait()
+    for thread in threads:
+        thread.join()
+    wall = time.perf_counter() - start[0]
+    if errors:
+        raise errors[0]
+    return seconds, wall
 
 
 class PerformanceConsole():
-    def run(self, data_file, evidence, logger, output, workers=None,
-            performance_profile="MaxPerformance"):
+    def run(self, data_file, evidence, logger, output,
+            threads=DEFAULT_THREADS, performance_profile="MaxPerformance",
+            allowed_tiers=None):
 
         """!
         Time how long it takes to process the supplied list of evidence
-        records. With one worker the pipeline runs in this process; with
-        more, the records are split across worker processes that each build
-        their own pipeline, since the native lookup holds the GIL and
-        threads cannot run lookups in parallel.
+        records, shared among the threads, with one pipeline. When
+        allowed_tiers is given and the tier of the data set loaded is not
+        in it, raise TierNotAllowedError and measure nothing.
         """
 
-        if workers is None:
-            workers = cpu_count()
+        threads = max(1, threads)
 
+        # Each thread gets every threads-th record, so the shares differ by
+        # one record at most, and no thread is started with none.
+        shares = [evidence[index::threads] for index in range(threads)]
+        shares = [share for share in shares if share]
+        threads = len(shares)
         count = len(evidence)
 
-        if workers > 1:
-            # Round-robin split so every worker gets a near equal share.
-            chunks = [evidence[index::workers] for index in range(workers)]
-            queue = multiprocessing.Queue()
-            processes = [
-                multiprocessing.Process(
-                    target=_worker,
-                    args=(data_file, performance_profile, chunk, queue))
-                for chunk in chunks if chunk]
-            for process in processes:
-                process.start()
-            results = [queue.get() for _process in processes]
-            for process in processes:
-                process.join()
-            count = sum(records for records, _elapsed in results)
-            # The workers run concurrently, so the slowest one defines the
-            # wall time of the run.
-            elapsed = max(elapsed for _records, elapsed in results)
-        else:
-            with _build_pipeline(
-                    data_file, performance_profile, logger) as pipeline:
-                ExampleUtils.check_data_file(pipeline, logger)
-                elapsed = _time_lookups(pipeline, evidence)
+        with _build_pipeline(
+                data_file, performance_profile, threads, logger) as pipeline:
+            ExampleUtils.check_data_file(pipeline, logger)
+            output(ExampleUtils.describe_data_file(pipeline))
+            # The tier is the one the loaded data set reports, so a file is
+            # judged by its contents and not by its name.
+            tier = ExampleUtils.get_data_file_tier(pipeline)
+            if allowed_tiers is not None and tier not in allowed_tiers:
+                raise TierNotAllowedError(
+                    f"The data file loaded is of the {tier} tier, which is "
+                    f"not one of {', '.join(allowed_tiers)}, so nothing was "
+                    f"measured.")
+            engine = pipeline.get_element("ip")
+            name = "registeredname" \
+                if ExampleUtils.has_property(engine, "RegisteredName") \
+                else "asnname"
+            process = _process_record(pipeline, name)
+            output("Warming up")
+            _time_lookups(process, shares)
+            output(f"Running, reading {name}")
+            seconds, wall = _time_lookups(process, shares)
 
-        per_second = count / elapsed if elapsed > 0 else 0
-        ms_per_lookup = (elapsed / count) * 1000 if count > 0 else 0
+        for share, elapsed in zip(shares, seconds):
+            output(f"Thread: {len(share)} lookups, elapsed {elapsed:.3f} "
+                   f"seconds, {len(share) / elapsed:.0f} lookups per second")
+        thread_seconds = sum(seconds)
+        per_second = threads * count / thread_seconds
+        ms_per_lookup = thread_seconds * 1000 / (threads * count)
+        wall_per_second = count / wall
 
-        output(f"Processed {count} IP addresses using {workers} worker "
-               f"process(es)")
-        output(f"Total time: {elapsed:.3f} seconds")
+        output(f"Processed {count} IP addresses on {threads} "
+               f"thread(s) with one pipeline")
+        output(f"Total time: {wall:.3f} seconds")
         output(f"IP lookups per second: {per_second:.0f}")
         output(f"Time per IP lookup (ms): {ms_per_lookup:.4f}")
+        output(f"IP lookups per second over the wall clock time: "
+               f"{wall_per_second:.0f}")
 
         return {
             "DetectionsPerSecond": per_second,
             "MsPerDetection": ms_per_lookup,
+            "WallClockDetectionsPerSecond": wall_per_second,
+            "Threads": threads,
         }
 
 
@@ -227,12 +290,18 @@ def main(argv):
         help="Path to the YAML evidence file")
     ap.add_argument("-j", "--json_output", default=None,
         help="Optional path to write JSON format results to")
-    ap.add_argument("-n", "--record_limit", type=int, default=5000,
-        help="Maximum number of evidence records to process")
-    ap.add_argument("-w", "--workers", type=int, default=None,
-        help="Number of worker processes (defaults to the number of CPUs)")
+    ap.add_argument("-n", "--record_limit", type=int,
+        default=DEFAULT_RECORD_LIMIT,
+        help="Maximum number of evidence records to process (default "
+             "%(default)s)")
+    ap.add_argument("-t", "--threads", type=int, default=DEFAULT_THREADS,
+        help="Number of threads (default %(default)s)")
     ap.add_argument("-p", "--performance_profile", default="MaxPerformance",
-        help="Performance profile: MaxPerformance (default) or LowMemory")
+        help="Performance profile, MaxPerformance by default")
+    ap.add_argument("--allowed_tiers", default=None,
+        help="Comma separated data file tiers that may be measured, such as "
+             "IPIV4Enterprise. With another tier nothing is measured and the "
+             "exit code is 2")
     args = ap.parse_args(argv)
 
     # By default the free ASN data file is used, which is far smaller than the
@@ -244,9 +313,17 @@ def main(argv):
 
     if data_file and evidence_file:
         evidence = load_evidence(evidence_file, args.record_limit)
-        results = PerformanceConsole().run(
-            data_file, evidence, logger, print,
-            workers=args.workers, performance_profile=args.performance_profile)
+        allowed_tiers = args.allowed_tiers.split(",") \
+            if args.allowed_tiers else None
+        try:
+            results = PerformanceConsole().run(
+                data_file, evidence, logger, print,
+                threads=args.threads,
+                performance_profile=args.performance_profile,
+                allowed_tiers=allowed_tiers)
+        except TierNotAllowedError as e:
+            print(e)
+            sys.exit(TIER_NOT_ALLOWED_EXIT_CODE)
         if args.json_output:
             with open(args.json_output, "w") as fout:
                 json.dump(results, fout)

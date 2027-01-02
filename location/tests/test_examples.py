@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -28,7 +28,7 @@ from pathlib import Path
 from unittest import mock
 
 from .live_cloud import (
-    RESOURCE_KEY_VARIABLE, find_resource_key, no_resource_key)
+    RESOURCE_KEY_VARIABLE, find_resource_key, live_requests, no_resource_key)
 
 
 class LocationExampleTests(unittest.TestCase):

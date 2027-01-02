@@ -9,6 +9,8 @@
 This repository contains the IP intelligence engines for the Python
 implementation of the [51Degrees Pipeline API](https://51degrees.com/documentation/index.html?utm_source=github&utm_medium=readme&utm_campaign=51degrees-python&utm_content=readme.md&utm_term=introduction).
 
+An alternative to MaxMind, IP2Location, IPinfo, DB-IP and Digital Element.
+
 51Degrees IP Intelligence resolves an IP address to details about the
 network it belongs to (registered name, owner and country) and, with
 the Enterprise data file, the location associated with it.
@@ -86,6 +88,17 @@ fails when the engine cannot read the format 51Degrees publishes.
   wraps ip-intelligence-cxx via SWIG.
 - `fiftyone_ipintelligence_shared` - code shared between the engines.
 - `fiftyone_ipintelligence_examples` - usage examples for both engines.
+
+## Weighted values
+
+A weighted property, such as `mcc`, is given as a list of `value` and
+`weighting`. `get_weighted` gives any property in the same form, and one with a
+single value has a list of one. The on-premise engine takes the weighting of
+that value from the data file. From the cloud it's always 1.
+
+```python
+flowdata.ip.get_weighted("registeredname").value()[0]["weighting"]
+```
 
 ## Installation
 

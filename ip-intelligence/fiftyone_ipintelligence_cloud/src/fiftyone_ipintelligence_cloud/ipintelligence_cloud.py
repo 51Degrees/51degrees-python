@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -21,6 +21,7 @@
 # *********************************************************************
 
 from __future__ import absolute_import
+from .weighted_cloud_data import WeightedCloudData
 from .weighted_cloud_engine import WeightedCloudEngine
 
 
@@ -33,8 +34,12 @@ class IpIntelligenceCloud(WeightedCloudEngine):
     of properties. Weighted properties (e.g. Mcc) are returned as
     lists of {"value": ..., "weighting": ...} dictionaries, where the
     cloud's raw 0-65535 weighting is normalised to a 0.0-1.0 proportion
-    so it matches the on-premise engine.
+    so it matches the on-premise engine. Its data is a WeightedCloudData,
+    which gives any property as weighted values.
     """
+
+    _data_class = WeightedCloudData
+
     def __init__(self):
 
         super(IpIntelligenceCloud, self).__init__()

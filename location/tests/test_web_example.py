@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -40,7 +40,7 @@ from unittest import mock
 import pytest
 
 from .live_cloud import (
-    RESOURCE_KEY_VARIABLE, answered_without, find_resource_key,
+    RESOURCE_KEY_VARIABLE, answered_without, find_resource_key, live_requests,
     no_resource_key)
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "cloud" / "web.py"
@@ -139,6 +139,8 @@ class LocationWebExampleTests(unittest.TestCase):
         self.assertIn("<h1>Client side evidence</h1>", page)
         # The script posts to the example's JSON route.
         self.assertIn("/json", page)
+        # The button's script shows the country as text.
+        self.assertIn('getElementById("country").textContent', page)
 
     def test_json_route_gives_the_country_at_the_position(self):
         response, text, location = post_position(self.client)

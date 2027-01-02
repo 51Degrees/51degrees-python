@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -30,11 +30,13 @@ import re
 import unittest
 from importlib import metadata
 from unittest import mock
+from xml.etree import ElementTree
 
 import requests
 
 from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+from fiftyone_pipeline_engines_fiftyone import share_usage
 from fiftyone_pipeline_engines_fiftyone.share_usage import ShareUsage
 
 NO_DEFAULT_ELEMENTS = {
@@ -119,10 +121,15 @@ class PackageTests(unittest.TestCase):
         # The packages are invariant values, so the record after the first,
         # written within the hour, names none (usage-sharing-element.md
         # lines 181 to 209 at d79bbe3b).
-        usage = ShareUsage(**QUEUE_ONLY)
         # A record written before the lookup of the server's address ends
-        # does not count as carrying them, so wait for it.
-        usage._server_ip_found.wait(10)
+        # does not count as carrying them, so wait for it. It gives an
+        # address at once, because the system's own lookup can take long.
+        with mock.patch.object(
+                share_usage, "host_address", lambda: "192.0.2.10"):
+            usage = ShareUsage(**QUEUE_ONLY)
+            if not usage._server_ip_found.wait(60):
+                raise AssertionError(
+                    "The lookup of the server's address did not end.")
         records = records_of(usage, [
             {"header.user-agent": "first"},
             {"header.user-agent": "second"},
@@ -145,11 +152,24 @@ class PackageTests(unittest.TestCase):
             record,
             r"</FlowElement>(<Package [^>]*>[^<]*</Package>)+<Language>")
 
+    def test_the_name_of_a_class_in_a_function_keeps_the_record_valid(self):
+        # Python writes <locals> in the name of such a class.
+        class Local(StarSign):
+            pass
+
+        record = records_of(ShareUsage(**QUEUE_ONLY), [
+            {"header.user-agent": "agent value"}], Local())[0]
+
+        names = [element.text for element in
+                 ElementTree.fromstring(record).iter("FlowElement")]
+        self.assertIn(f"{Local.__module__}.{Local.__qualname__}", names)
+
     def test_an_element_from_no_package_names_no_package(self):
         record = records_of(ShareUsage(**QUEUE_ONLY), [
             {"header.user-agent": "agent value"}], StarSign())[0]
 
-        self.assertIn("<FlowElement>StarSign</FlowElement>", record)
+        self.assertIn(
+            f"<FlowElement>{StarSign.__module__}.StarSign</FlowElement>", record)
         self.assertEqual(
             sorted(USAGE_SHARING_PACKAGES),
             sorted(canonical(name) for name, _ in packages_in(record)))

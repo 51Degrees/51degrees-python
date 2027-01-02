@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -47,9 +47,15 @@ class Constants:
     RESPONSE_DATA_KEY = "cloud-response"
     OLD_DATA_KEY = "cloud"
 
+    # The name the raw JSON is read under within that data, as the
+    # specification gives it, and the name it was read under before, which
+    # is deprecated.
+    JSON_RESPONSE = "json-response"
+    OLD_JSON_RESPONSE = "cloud"
+
     # No Data in response message to be set in exception when cloud neither
     # return any data nor any error messages
-    MESSAGE_NO_DATA_IN_RESPONSE = "No data in response from cloud service at {}"
+    MESSAGE_NO_DATA_IN_RESPONSE = "No data in response from cloud service at '{}'"
 	
     # Message when multiple errors are returned from cloud service
     EXCEPTION_CLOUD_ERRORS_MULTIPLE = \
@@ -98,10 +104,16 @@ class Constants:
     EVIDENCE_OTHER = "other"
     
     # warning message to be shown for conflicted evidences
-    WARNING_MESSAGE = "WARNING: '{}:{}' evidence conflicts with "
+    WARNING_MESSAGE = "WARNING: '{}' evidence conflicts with "
     
     # error message when non-success status is returned.
     MESSAGE_ERROR_CODE_RETURNED = "Cloud service at '{}' returned status code '{}' with content {}"
+
+    # The HTTP status that says too many requests were made, the header that
+    # says when to ask again, and what the error's message then says of it.
+    HTTP_TOO_MANY_REQUESTS = 429
+    RETRY_AFTER_HEADER = "retry-after"
+    MESSAGE_RETRY_AFTER = " The Retry-After header of the answer is '{}'."
 
     # The statuses of a redirect, which a request to the cloud service
     # never follows, and the error it gives instead. The first value is the
@@ -110,6 +122,14 @@ class Constants:
     MESSAGE_REDIRECT = (
         "Cloud service at '{}' returned status code '{}', a redirect, "
         "which is not followed.")
+
+    # A transaction store that takes for itself and can't be read.
+    MESSAGE_STORE_WITH_NO_READ = (
+        "The store in human_confidence_transactions has a _take method of its "
+        "own and no _read method of its own. Give it a _read method that "
+        "takes the page's id and gives its transaction without using it up, "
+        "or one that calls the package's where _take does, for the "
+        "transaction to be left out of a text before it is taken.")
 
     # The HTTP statuses from which the cloud service refused a request
     # (400 to 499) and failed to answer it (500 and above). A refusal of a
@@ -145,6 +165,33 @@ class Constants:
         RESOURCE_PARAMETER, LICENSE_PARAMETER, LICENCE_SPELLING,
         VALUES_PARAMETER)
 
+    # Evidence the request leaves out, in lower case, matched as the whole
+    # key or after a dot. The specification lists it. See is_sent in
+    # cloudrequestengine.py.
+    NEVER_SENT_EVIDENCE = ("header.cookie", "request-query", "request-path")
+
+    # A header the request leaves out, in lower case, matched as the whole
+    # key. The request-method sent is server.request-method.
+    REQUEST_METHOD_HEADER = "header.request-method"
+
+    # Evidence of how the request reached this server, in lower case, which
+    # the request leaves out unless the engine itself accepts it. Matched as
+    # the whole key.
+    CONNECTION_EVIDENCE = frozenset((
+        "server.request-scheme", "header.forwarded", "header.x-origin-proto",
+        "header.x-forwarded-proto"))
+
+    # Evidence the request leaves out unless a FlowElement in the pipeline
+    # accepts that exact key, matched in the same way. The service needs it
+    # to create a 51Did from a hashed email.
+    SENT_IF_ACCEPTED_EVIDENCE = ("id.email", "id.salt")
+
+    # The parameters the JavaScript Builder's specification lists as its
+    # accepted Evidence. It keeps every other parameter too, and keeping one
+    # isn't accepting it.
+    JAVASCRIPT_BUILDER_PARAMETERS = (
+        "query.fod-js-object-name", "query.fod-js-enable-cookies")
+
     # Evidence names, under any prefix, that make a request one made for a
     # single visitor, being the session id and the sequence of a page
     # iteration and the visitor's JA4 and HTTP/2 settings. A request
@@ -162,13 +209,14 @@ class Constants:
 
     # The members of a response that hold a value made for one visitor,
     # compared in any case. See CloudRequestEngine.is_cacheable. A 51Did is
-    # a top-level member. HumanConfidence and the browser tests' script are
-    # properties under the data key of the element that gives them.
+    # a top-level member. HumanConfidence is a property under derived. The
+    # browser tests are the JavaScript Properties of browserderived, and
+    # the response's javascriptProperties member lists them.
     DID_MEMBER = "fodid"
     HUMAN_CONFIDENCE_DATA_KEY = "derived"
     HUMAN_CONFIDENCE_PROPERTY = "humanconfidence"
     BROWSER_TESTS_DATA_KEY = "browserderived"
-    BROWSER_TESTS_PROPERTY = "browsertestsjavascript"
+    JAVASCRIPT_PROPERTIES_MEMBER = "javascriptproperties"
 
     # Takes the place of the licence key in every message the engine
     # builds, and of the sealed result and the transaction in a message made

@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -162,7 +162,11 @@ def stage_native_source():
 
 stage_native_source()
 
-define_macros = []
+# The native module declares that it runs without the global interpreter lock
+# on free-threaded builds of Python, as SWIG's wrapper does when this is
+# defined. Every native object a call changes is locked for that call (see
+# free_threading.i).
+define_macros = [('SWIGPYTHON_NOGIL', None)]
 extra_compile_args = []
 extra_link_args = []
 # Extra compilation flags for C library
@@ -292,7 +296,8 @@ setup(
         # The first version with ElementDataPool, which the engine of this
         # package keeps its Element Data in for reuse.
         "fiftyone_pipeline_core>=4.5.44",
-        # The release this package is built and tested with.
-        "fiftyone_pipeline_engines>=4.5.44",
+        # The first version whose data file update service asks a data file
+        # for get_published_date.
+        "fiftyone_pipeline_engines>=4.6.3",
     ],
 )

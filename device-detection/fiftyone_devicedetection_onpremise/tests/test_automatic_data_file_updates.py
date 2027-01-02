@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -22,14 +22,13 @@
 import hashlib
 import os
 import threading
-import time
 import unittest
 import gzip
 import shutil
-import requests
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_pipeline_engines.datafile_update_service import DataFileUpdateService
-from flask import Flask, send_from_directory, make_response, request
+from flask import Flask, send_from_directory, make_response
+from werkzeug.serving import make_server
 
 from fiftyone_devicedetection_examples.example_utils import ExampleUtils
 from fiftyone_devicedetection_onpremise.devicedetection_datafile import DeviceDetectionDataFile
@@ -47,16 +46,15 @@ class DeviceDetectionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.port = 5689
-        cls._run_web_server(
-            cls.port,
-            cls._init_hash_file_archive()
-        )
-
-        time.sleep(2)
+        # The server comes first, as the run ends here if its port is in use.
+        cls._run_web_server(cls.port)
+        cls.file_md5 = cls._init_hash_file_archive()
 
     @classmethod
     def tearDownClass(cls) -> None:
-        requests.get(f"http://127.0.0.1:{cls.port}/shutdown")
+        cls.server.shutdown()
+        cls.server_thread.join()
+        cls.server.server_close()
         cls.clear()
 
     def test_on_premise_data_update_url(self):
@@ -331,38 +329,33 @@ class DeviceDetectionTests(unittest.TestCase):
         self.assertNotIn("licenseKeys", url)
 
 
-    @staticmethod
-    def _run_web_server(port, file_md5):
-        def run():
-            app = Flask(__name__)
+    @classmethod
+    def _run_web_server(cls, port):
+        app = Flask(__name__)
 
-            @app.route("/")
-            def root():
-                return send_from_directory("fixtures", "51Degrees-LiteV4.1.gz", as_attachment=True)
+        @app.route("/")
+        def root():
+            return send_from_directory("fixtures", "51Degrees-LiteV4.1.gz", as_attachment=True)
 
-            @app.route("/md5")
-            def md5():
-                response = make_response(
-                    send_from_directory("fixtures", "51Degrees-LiteV4.1.gz", as_attachment=True)
-                )
-                response.headers["content-md5"] = file_md5
+        @app.route("/md5")
+        def md5():
+            response = make_response(
+                send_from_directory("fixtures", "51Degrees-LiteV4.1.gz", as_attachment=True)
+            )
+            response.headers["content-md5"] = cls.file_md5
 
-                return response
+            return response
 
-            @app.route("/status/<status>")
-            def response_status(status):
-                return "Record not found", status
+        @app.route("/status/<status>")
+        def response_status(status):
+            return "Record not found", status
 
-            @app.route("/shutdown")
-            def shutdown():
-                from flask import request
-                request.environ["werkzeug.server.shutdown"]()
-                return "OK", 200
-
-            app.run(host="127.0.0.1", port=port)
-
-        thread = threading.Thread(target=run, daemon=True)
-        thread.start()
+        # The server listens once it is made, so a request sent before its
+        # thread runs waits to be answered.
+        cls.server = make_server("127.0.0.1", port, app, threaded=True)
+        cls.server_thread = threading.Thread(
+            target=cls.server.serve_forever, daemon=True)
+        cls.server_thread.start()
 
     @staticmethod
     def _init_hash_file_archive():

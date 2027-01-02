@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -96,6 +96,8 @@ class UsageSharingExampleTests(unittest.TestCase):
             settings["requested_package_size"], usage.requested_package_size)
         self.assertEqual(settings["interval"], usage.interval)
         self.assertEqual(settings["share_percentage"], usage.share_percentage)
+        # The proportion to share goes from 0 to 1, where 1 is every request.
+        self.assertEqual(1, usage.share_percentage)
 
         # Closing the pipeline sends what is queued, which is the one
         # request processed. Only messages to the example's endpoint are

@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -24,7 +24,18 @@
 # released test files stay as they are. ci/run-integration-tests.ps1 leaves
 # the live tests out when no resource key is passed, and the other tests run.
 
+from unittest import mock
+
 import pytest
+
+
+@pytest.fixture(scope="session", autouse=True)
+def no_lookup_of_own_name():
+    """The stand-in servers of these tests don't look up the full name of
+    their own address when they start. No test uses the name, and the lookup
+    takes 35 seconds on GitHub's macOS runners."""
+    with mock.patch("socket.getfqdn", lambda name="": name):
+        yield
 
 
 # The tests given the "resource key" case of helpers.KEYS. The "licence key"

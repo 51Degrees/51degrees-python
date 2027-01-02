@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -38,7 +38,8 @@ import pytest
 
 from fiftyone_devicedetection_examples.example_utils import ExampleUtils
 
-from .live_cloud import answered_without, find_resource_key, no_resource_key
+from .live_cloud import (
+    answered_without, find_resource_key, live_requests, no_resource_key)
 
 pytestmark = pytest.mark.live
 

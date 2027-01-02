@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -146,6 +146,23 @@ class JsonBuilderDelayExecutionTests(unittest.TestCase):
 
         section = process(pipeline)
         self.assertIs(True, section.get("javascriptdelayexecution"), section)
+        self.assertEqual(
+            ["discovering.javascript"],
+            section.get("valueevidenceproperties"),
+            section)
+
+    def test_evidence_properties_are_matched_in_any_case(self):
+        """Property metadata can name the evidence properties in the letters
+        their own names have. The JSON has them in lower case."""
+
+        element = DiscoveringElement()
+        element.discover()
+        element.properties["value"] = dict(
+            KNOWN_PROPERTIES["value"], evidenceproperties=["JavaScript"])
+        pipeline = PipelineBuilder({}).add(element).build()
+        self.addCleanup(pipeline.close)
+
+        section = process(pipeline)
         self.assertEqual(
             ["discovering.javascript"],
             section.get("valueevidenceproperties"),

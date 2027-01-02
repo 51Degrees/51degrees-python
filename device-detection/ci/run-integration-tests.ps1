@@ -97,32 +97,55 @@ $env:_51DEGREES_EXAMPLE_LANG = 'python'
 # The examples run from their own virtual environment, created once here so a
 # running example never holds a file the second setup would need to replace.
 # .venv name is already taken by tox, so this venv uses another directory name.
+# The packages the publish built, which common-ci's run-integration-tests.ps1
+# above lists in this file when it runs in the publish Test job. Named from the
+# checkout root, so it is resolved before the push below.
+$builtPackages = "$PWD/package/pre-publish-requirements.txt"
 $examplesDir = (Resolve-Path "$PSScriptRoot/../fiftyone_devicedetection_examples").Path
 $py = Join-Path $examplesDir ($IsWindows ? ".virtualenv/Scripts/python.exe" : ".virtualenv/bin/python")
 Push-Location $examplesDir
 try {
     python3 -m venv .virtualenv
     if ($LASTEXITCODE -ne 0) { throw "failed to create the examples virtual environment" }
-    # The pipeline packages come from this checkout rather than a package
-    # index, so the examples run with the pipeline code they are released with.
-    $pipeline = 'fiftyone_pipeline_core', 'fiftyone_pipeline_engines',
-        'fiftyone_pipeline_engines_fiftyone', 'fiftyone_pipeline_cloudrequestengine'
-    $local = $pipeline | ForEach-Object { '-e'; "../../pipeline/$_" }
-    & $py -m pip install -e . @local
+    if ($env:GITHUB_JOB -eq 'Test' -and (Test-Path $builtPackages)) {
+        # The publish Test job runs the contract against the packages the publish
+        # built, not the checkout, so it tests what will be published, as the
+        # examples' pre-publish tox environment and the other languages' publish
+        # tests do.
+        & $py -m pip install -e . -r $builtPackages
+    } else {
+        # A pull request keeps the checkout: every 51Degrees package the examples
+        # need comes from here rather than a package index, as in the examples'
+        # tox.ini, so the examples run with the code they are released with.
+        $deviceDetection = 'fiftyone_devicedetection', 'fiftyone_devicedetection_cloud',
+            'fiftyone_devicedetection_onpremise', 'fiftyone_devicedetection_shared'
+        $pipeline = 'fiftyone_pipeline_core', 'fiftyone_pipeline_engines',
+            'fiftyone_pipeline_engines_fiftyone', 'fiftyone_pipeline_cloudrequestengine'
+        $local = @($deviceDetection | ForEach-Object { '-e'; "../$_" }) +
+            @($pipeline | ForEach-Object { '-e'; "../../pipeline/$_" })
+        & $py -m pip install -e . @local
+    }
     if ($LASTEXITCODE -ne 0) { throw "failed to install the examples package" }
+    # run_live.py, which starts the cloud example, reads live_cloud.py, and
+    # that has a fixture of pytest's.
+    & $py -m pip install pytest
+    if ($LASTEXITCODE -ne 0) { throw "failed to install pytest" }
 } finally { Pop-Location }
 
 # Starts one of this repository's web examples on the given port, waits for it
-# to answer, runs the contract tests against it and stops it again. Returns a
+# to answer, runs the contract tests against it and stops it again. With
+# -Live the example gives the cloud service the time the live tests give it,
+# as a page without the cloud's values fails the contract. Returns a
 # description of the failure, or nothing when every test passed.
-function Test-Example([string]$Name, [string]$Module, [int]$Port) {
+function Test-Example([string]$Name, [string]$Module, [int]$Port, [switch]$Live) {
     Write-Host "Running Selenium tests against the $Name example on port $Port..."
     $example = $null
     try {
         Push-Location $examplesDir
         try {
             $env:_51DEGREES_EXAMPLE_HTTP_PORTS = $Port
-            $example = & $py -m $Module 2>&1 &
+            $start = $Live ? 'tests/run_live.py' : '-m'
+            $example = & $py $start $Module 2>&1 &
         } finally { Pop-Location }
 
         # Wait for the example to come up, or to stop.
@@ -167,7 +190,7 @@ if ($runCloud) {
     $env:_51DEGREES_RESOURCE_KEY = $env:_51DEGREES_RESOURCE_KEY_BESPOKE
     try {
         $failures += Test-Example -Name 'cloud' `
-            -Module 'fiftyone_devicedetection_examples.cloud.gettingstarted_web' -Port 8097
+            -Module 'fiftyone_devicedetection_examples.cloud.gettingstarted_web' -Port 8097 -Live
     } finally {
         Remove-Item Env:_51DEGREES_RESOURCE_KEY
     }

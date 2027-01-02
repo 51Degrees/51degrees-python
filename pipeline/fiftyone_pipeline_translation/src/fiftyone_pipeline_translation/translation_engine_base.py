@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -47,6 +47,9 @@ class TranslationEngineBase(FlowElement):
     translation, e.g. a string, a list of strings or a weighted list of
     strings; the type of the output property matches the input.
 
+    Several engines in one pipeline with the same data key share one element
+    data, which holds what each of them translated.
+
     The language to translate to is either fixed (set in the constructor) or
     resolved from the evidence, looking through the evidence keys defined in
     EVIDENCE_KEYS in precedence order.
@@ -85,9 +88,13 @@ class TranslationEngineBase(FlowElement):
         file name.
 
         @type fixed_language: string
-        @param fixed_language: Fixed language to translate to. If set the engine
-        always translates to this language, otherwise the language is resolved
-        from the evidence.
+        @param fixed_language: Fixed language to translate to, being a locale
+        such as "fr_FR" or "fr-FR", or a language such as "fr", in any letter
+        case. A language is the first locale of it in alphabetical order that
+        has a source, and so is a locale with no source. If set, the evidence
+        is never used, even where no source matches, and
+        missing_translation_behavior then applies. Otherwise, or where it is
+        blank, the language is resolved from the evidence.
 
         @type missing_translation_behavior: MissingTranslationBehavior or
         string
@@ -118,11 +125,16 @@ class TranslationEngineBase(FlowElement):
         self.source_element_data_key = source_element_data_key.strip()
         self._behavior = behavior
         self._empty_translator = Translator({}, behavior)
-        self._fixed_language = (
-            validate_locale(fixed_language) if fixed_language else None)
         self._translation_properties = list(translations)
         self._languages = self._parse_sources(sources, behavior)
-        self._evidence_filter = BasicListEvidenceKeyFilter(self.EVIDENCE_KEYS)
+        fixed_language = (fixed_language or "").strip()
+        self._fixed_language = (
+            self._languages.fixed_locale(fixed_language)
+            if fixed_language else None)
+        # An Element accepts only the Evidence that can change its results,
+        # which none can with a fixed language.
+        self._evidence_filter = BasicListEvidenceKeyFilter(
+            self.EVIDENCE_KEYS if self._fixed_language is None else [])
 
         # Advertise the destination properties.
         self.properties = {}
@@ -174,8 +186,12 @@ class TranslationEngineBase(FlowElement):
 
     def process_internal(self, flowdata):
 
-        element_data = self._create_element_data(flowdata)
-        flowdata.set_element_data(element_data)
+        # An engine earlier in the pipeline with the same data key has added
+        # the element data already, and this one adds to it.
+        element_data = flowdata.data.get(self.datakey.lower())
+        if not isinstance(element_data, ElementDataDictionary):
+            element_data = self._create_element_data(flowdata)
+            flowdata.set_element_data(element_data)
 
         source_data = self._get_source_data(flowdata)
         if source_data is None:
@@ -229,7 +245,11 @@ class TranslationEngineBase(FlowElement):
         language = self._get_target_language(flowdata)
         if language is None:
             return None, None
-        result = self._languages.try_get_translator(language)
+        # A fixed language is one locale, not an Accept-Language value.
+        if self._fixed_language is not None:
+            result = self._languages.get_translator(language)
+        else:
+            result = self._languages.try_get_translator(language)
         if result is None:
             return None, None
         return result

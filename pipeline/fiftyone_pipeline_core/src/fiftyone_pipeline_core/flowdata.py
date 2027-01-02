@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -20,7 +20,7 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
-from .elementdata import ElementData, _FlowDataDict
+from .elementdata import ElementData, _FlowDataDict, _own_attribute
 from .evidence import Evidence
 from .flowerror import FlowError
 from .messages import Messages
@@ -102,7 +102,7 @@ class ElementDataView(MutableMapping):
     def _finished(self):
         # Read from the FlowData's own fields, because FlowData treats an
         # attribute it does not have as the key of Element Data.
-        return self._flowdata.__dict__.get("processed")
+        return _own_attribute(self._flowdata, "processed")
 
     def __setitem__(self, key, element_data):
         if self._finished():
@@ -165,7 +165,7 @@ def _give_back(element_data):
     # that element keeps one. An element that is not a FlowElement has no
     # get_element_data_pool and keeps no pool.
     if isinstance(element_data, ElementData):
-        flow_element = element_data.__dict__.get("flow_element")
+        flow_element = _own_attribute(element_data, "flow_element")
         get_pool = getattr(flow_element, "get_element_data_pool", None)
         pool = get_pool() if callable(get_pool) else None
         if pool is not None:
@@ -235,7 +235,7 @@ class FlowData:
         if name in _GIVEN:
             # Read from the instance's own fields, because a missing
             # attribute is treated as the key of ElementData.
-            if self.__dict__.get("processed"):
+            if _own_attribute(self, "processed"):
                 raise Exception(Messages.FLOW_DATA_FINISHED.format(
                     _GIVEN[name]))
             # The ElementData goes to the data property as it was given,
@@ -475,8 +475,8 @@ class FlowData:
         @rtype: ElementDataView
         """
 
-        if self.__dict__.get("processed"):
-            view = self.__dict__.get("_finished_view")
+        if _own_attribute(self, "processed"):
+            view = _own_attribute(self, "_finished_view")
             if view is None:
                 view = ElementDataView(self, self._head)
                 self._finished_view = view
@@ -496,6 +496,31 @@ class FlowData:
         self._write_head(head)
 
 
+    def _error_log_text(self, text, error):
+
+        """!
+        The text of an error as it is kept and logged. Each element of the
+        Pipeline can change it, whichever element the error is of.
+
+        @type text: string
+        @param text: the traceback, the text set_error was given, or part of
+        another log entry about the request
+        @type error: Exception
+        @param error: the error, or None for another log entry
+        @rtype: string
+        @return: the text to keep and log
+        """
+
+        for flow_element in self.pipeline.flow_elements:
+            try:
+                changed = flow_element.error_log_text(text, self, error)
+            except Exception:
+                # The text stays as it was before this element.
+                continue
+            if isinstance(changed, str):
+                text = changed
+        return text
+
     def set_error(self, flow_error):
     
         """!
@@ -510,13 +535,25 @@ class FlowData:
         if self.processed:
             raise Exception(Messages.FLOW_DATA_FINISHED.format("an error"))
 
+        given = getattr(flow_error, "exception_traceback", None)
+        if not isinstance(given, str):
+            given = ""
+        text = self._error_log_text(
+            given, getattr(flow_error, "exception_instance", None))
+        if text != given:
+            try:
+                flow_error.exception_traceback = text
+            except Exception:
+                # An error of the caller's own that can't be written to is
+                # kept as it is. The log entry has the changed text.
+                pass
         self.errors[flow_error.flow_element] = flow_error
 
         log_message = "Error occurred during processing"
 
         if flow_error.flow_element:
             
-            log_message = log_message + " of " + flow_error.flow_element + ". \n" + flow_error.exception_traceback
+            log_message = log_message + " of " + flow_error.flow_element + ". \n" + text
 
         self.pipeline.log("error", log_message)
 

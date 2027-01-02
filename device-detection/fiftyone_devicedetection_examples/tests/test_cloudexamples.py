@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -36,7 +36,7 @@ from fiftyone_devicedetection_examples.cloud.gettingstarted_console import Getti
 from fiftyone_devicedetection_examples.cloud.configurator_console import ConfiguratorConsole
 
 from .hardware_lookup_output import lookup_fault
-from .live_cloud import find_resource_key, no_resource_key
+from .live_cloud import find_resource_key, live_requests, no_resource_key
 
 NO_KEY = no_resource_key(
     "the device product, and the hardware product for the lookups",
@@ -168,8 +168,10 @@ class DeviceDetectionExampleTests(unittest.TestCase):
         environment[ExampleUtils.RESOURCE_KEY_ENV_VAR] = self.resource_key
 
         finished = subprocess.run(
-            [sys.executable, example], capture_output=True, text=True,
-            env=environment, timeout=120)
+            [sys.executable, os.path.join(
+                os.path.dirname(os.path.abspath(__file__)), "run_live.py"),
+             example],
+            capture_output=True, text=True, env=environment, timeout=300)
 
         output = finished.stdout + finished.stderr
         self.assertEqual(0, finished.returncode, output)

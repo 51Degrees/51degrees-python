@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -29,7 +29,7 @@ sealed creator context result, and gives a typed
 Redemption outcome the way the 51Did client does, with the same
 :class:`~fiftyone_pipeline_did.RedeemStatus`, the same errors and the same
 transport. See
-https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#the-human-confidence-class-library
+https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#the-human-confidence-class-library
 
 A server that uses a Pipeline doesn't need this, as the Cloud Request
 Engine redeems a sealed result in its own call.
@@ -43,6 +43,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, Optional
 
+from ._hidden_text import HiddenValues, license_keys as _license_keys
 from .did_client import (
     DEFAULT_ENDPOINT,
     DEFAULT_TIMEOUT,
@@ -50,9 +51,11 @@ from .did_client import (
     HumanConfidenceValue,
     RedeemStatus,
     _endpoint_from_environment,
+    _form_body,
     _redeem_error,
     _send,
     _status_of,
+    _hide_in_answer,
     _try_parse_json,
     parse_iso8601,
 )
@@ -84,7 +87,9 @@ class HumanConfidenceRedeemResult:
         read a response, as it applies what the HTTP status means."""
         #: The HTTP status the remote server answered with, 200 or 503.
         self.status_code = status_code
-        #: The response body exactly as received.
+        #: The response body as received, with ``(hidden)`` for the License
+        #: Key, and for the sealed result and the transaction in its
+        #: ``humanConfidenceNullReason``.
         self.raw = raw
         status = parsed.get("status")
         status = status if isinstance(status, str) else ""
@@ -97,7 +102,8 @@ class HumanConfidenceRedeemResult:
         #: package does not know reads as :attr:`RedeemStatus.UNREADABLE`,
         #: and so does ``success`` where ``humanConfidence`` is not High,
         #: Medium or Low, or ``humanConfidenceSource`` is not Passive or
-        #: Active.
+        #: Active. Where the outcome is not SUCCESS the value is MEDIUM and
+        #: the source is ``None``.
         self.status = _status_of(status, "")
         if self.status is RedeemStatus.SUCCESS and \
                 (value is None or source is None):
@@ -107,13 +113,10 @@ class HumanConfidenceRedeemResult:
         self.human_confidence_raw: Optional[str] = \
             word if isinstance(word, str) else None
         #: HumanConfidence, being HIGH, MEDIUM or LOW of
-        #: :class:`HumanConfidenceValue`. It is MEDIUM wherever the
-        #: Redemption outcome is not SUCCESS, so it is never HIGH or LOW for
-        #: a sealed result that did not redeem.
+        #: :class:`HumanConfidenceValue`.
         self.human_confidence = value if success \
             else HumanConfidenceValue.MEDIUM
-        #: HumanConfidenceSource, one of :class:`HumanConfidenceSource`,
-        #: where the Redemption outcome is SUCCESS, and ``None`` otherwise.
+        #: HumanConfidenceSource, one of :class:`HumanConfidenceSource`.
         self.human_confidence_source: Optional[HumanConfidenceSource] = \
             source if success else None
         verified_at = parsed.get("verifiedAt")
@@ -233,12 +236,13 @@ class HumanConfidenceClient:
             ("license", self._license_key),
         ]
         url = self._endpoint + "hc/redeem"
-        hidden = (self._license_key, sealed_text, transaction_text)
+        license_keys = _license_keys(self._license_key)
+        hidden = HiddenValues(license_keys, (sealed_text, transaction_text))
         status, body = await _send(
             self._transport, self._timeout,
             urllib.request.Request(
                 url,
-                data=urllib.parse.urlencode(form).encode("ascii"),
+                data=_form_body(form, hidden),
                 headers={
                     "User-Agent": USER_AGENT,
                     "Content-Type": "application/x-www-form-urlencoded",
@@ -246,6 +250,7 @@ class HumanConfidenceClient:
                 method="POST"),
             hidden)
         if status in (200, 503):
-            return HumanConfidenceRedeemResult.from_response(status, body)
+            return HumanConfidenceRedeemResult.from_response(
+                status, _hide_in_answer(body, license_keys, hidden))
         raise _redeem_error(status, body, url, hidden,
                             "Human Confidence redemption")

@@ -94,4 +94,14 @@ static void refreshWithoutGil(Refresh refresh) {
 	refreshWithoutGil([&]() { arg1->refreshData(arg2, arg3); });
 %}
 
+/* An engine is built from the path of a data file or from its content, so the
+ * overload is chosen by whether the argument has a buffer, such as bytes. A
+ * path is text, which has none. */
+%typemap(typecheck, precedence=SWIG_TYPECHECK_POINTER)
+	(unsigned char data[], long length) {
+	$1 = PyObject_CheckBuffer($input);
+}
+
+%include "free_threading.i"
+
 %include "cxx/src/dd/hash/hash.i"

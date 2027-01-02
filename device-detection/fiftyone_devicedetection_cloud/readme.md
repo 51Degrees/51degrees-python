@@ -26,6 +26,8 @@ fd.process()
 print(fd.device.ismobile.value())
 ```
 
+The builder also adds a `BrowserDerivedCloud` engine after the cloud request engine. HumanConfidence comes with browser tests, and the engine puts them into the FlowData as JavaScript properties. The client script your server serves then runs them. The engine works from the cloud request engine's response and makes no request of its own.
+
 For more in-depth examples, check out the [examples](https://51degrees.com/device-detection-python/examples.html?utm_source=pypi&utm_medium=package&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_cloud&utm_term=from-pypi) page in the documentation.
 
 ### From GitHub

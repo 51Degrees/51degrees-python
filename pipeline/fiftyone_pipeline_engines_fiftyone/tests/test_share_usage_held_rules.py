@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -54,7 +54,7 @@ QUEUE_ONLY = {
 }
 
 # The tracker reads the time through this name.
-TIME = "fiftyone_pipeline_engines_fiftyone.share_usage_tracker.time.time"
+TIME = "fiftyone_pipeline_engines_fiftyone.share_usage_tracker.time.monotonic"
 
 INTERVAL_SECONDS = 60
 START = 1000000.0

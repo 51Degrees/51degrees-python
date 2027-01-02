@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -613,7 +613,6 @@ FOD_ID_STAR_NAMES = (
     "SignatureStatus",
     "Version",
     "IdType",
-    "Terms",
     "Usage",
     "DATE_EPOCH",
     "FodIdParseStatus",
@@ -728,6 +727,17 @@ class FodIdLayoutNameTests(unittest.TestCase):
             [], [name for name in FOD_ID_STAR_NAMES if name not in names])
         for name in FOD_ID_STAR_NAMES:
             self.assertIs(getattr(fod_id_module, name), names[name], name)
+
+    def test_terms_warns_and_is_not_offered(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            value = fod_id_module.Terms
+        self.assertIs(Terms, value)
+        self.assert_layout_warning(caught, "Terms")
+        self.assertNotIn("Terms", vars(fod_id_module))
+        self.assertNotIn("Terms", dir(fod_id_module))
+        names, _ = self.star_import()
+        self.assertNotIn("Terms", names)
 
     def test_a_name_it_never_held_is_still_missing(self):
         for name in ("PAYLOAD_LENGTH", "RANDOM_PAYLOAD_LENGTH",

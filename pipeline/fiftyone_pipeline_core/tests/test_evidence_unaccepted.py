@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -58,7 +58,7 @@ class UnacceptedEvidenceTests(unittest.TestCase):
 
     def test_the_web_request_is_added_and_set_aside(self):
         """No element reads server.http-request as evidence, even an element
-        that accepts every key, as the JavaScript builder does."""
+        that accepts every key."""
 
         pipeline = PipelineBuilder().add(ExampleFlowElement1()).build()
         app = Flask(__name__)

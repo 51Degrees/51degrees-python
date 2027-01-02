@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -85,9 +85,13 @@ class DefaultElementsAcceptTests(unittest.TestCase):
         self.assertFalse(sequence.filter_evidence_key("query.other"))
 
         builder = JavascriptBuilderElement({})
-        self.assertTrue(builder.filter_evidence_key("query.anything"))
+        self.assertTrue(
+            builder.filter_evidence_key("query.fod-js-object-name"))
+        self.assertTrue(
+            builder.filter_evidence_key("query.fod-js-enable-cookies"))
         self.assertTrue(builder.filter_evidence_key("header.host"))
         self.assertTrue(builder.filter_evidence_key("header.protocol"))
+        self.assertFalse(builder.filter_evidence_key("query.anything"))
         self.assertFalse(builder.filter_evidence_key("header.x-query"))
         self.assertFalse(builder.filter_evidence_key("cookie.query"))
 

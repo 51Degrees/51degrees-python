@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -411,11 +411,16 @@ class DeviceDetectionTests(unittest.TestCase):
 
         fd.evidence.add("query.header.user-agent", "Some user agent")
 
-        fd.evidence.add("query.51D_ProfileIds", "12280|17779|17470|18092")
+        profile_ids = "12280|17779|17470|18092"
+        fd.evidence.add("query.51D_ProfileIds", profile_ids)
 
         fd.process()
 
-        self.assertEqual(fd.device.deviceid.value(), "12280-17779-17470-18092")
+        # The device id echoes the overridden profile ids, joined by '-', so
+        # derive it from the override rather than pinning the ids the data file
+        # renumbers.
+        self.assertEqual(fd.device.deviceid.value(),
+                         profile_ids.replace("|", "-"))
 
     def test_profile_overrides_no_headers(self):
         """!
@@ -429,11 +434,13 @@ class DeviceDetectionTests(unittest.TestCase):
         fd = pipeline.create_flowdata()
         self.addCleanup(fd.close)
 
-        fd.evidence.add("query.51D_ProfileIds", "12280|17779|17470|18092")
+        profile_ids = "12280|17779|17470|18092"
+        fd.evidence.add("query.51D_ProfileIds", profile_ids)
 
         fd.process()
 
-        self.assertEqual(fd.device.deviceid.value(), "12280-17779-17470-18092")
+        self.assertEqual(fd.device.deviceid.value(),
+                         profile_ids.replace("|", "-"))
 
     def test_profile_overrides_deviceid(self):
         """!
@@ -447,11 +454,12 @@ class DeviceDetectionTests(unittest.TestCase):
         fd = pipeline.create_flowdata()
         self.addCleanup(fd.close)
 
-        fd.evidence.add("query.51D_ProfileIds", "12280-17779-17470-18092")
+        profile_ids = "12280-17779-17470-18092"
+        fd.evidence.add("query.51D_ProfileIds", profile_ids)
 
         fd.process()
 
-        self.assertEqual(fd.device.deviceid.value(), "12280-17779-17470-18092")
+        self.assertEqual(fd.device.deviceid.value(), profile_ids)
 
     def test_device_id(self):
         """!
@@ -469,7 +477,16 @@ class DeviceDetectionTests(unittest.TestCase):
 
         fd.process()
 
-        self.assertEqual(fd.device.deviceid.value(), "12280-81243-82102-18092")
+        # The device id is the matched profile ids joined by '-'. They renumber
+        # when the data file is rebuilt, so check the shape, not the numbers:
+        # every part is a number and at least one profile matched, rather than
+        # the 0-0-0-0 of no match, and the iPhone user agent detects as mobile.
+        device_id = fd.device.deviceid.value()
+        parts = device_id.split("-")
+        self.assertTrue(parts and all(part.isdigit() for part in parts),
+                        device_id)
+        self.assertTrue(any(part != "0" for part in parts), device_id)
+        self.assertTrue(fd.device.ismobile.value())
 
     def test_build_from_config(self):
 
@@ -611,11 +628,13 @@ class DeviceDetectionTests(unittest.TestCase):
 
     def test_engine_init_performance(self):
         """!
-        Test how long it takes for the engine to be initialised
-        by looking at the metadata dictionary created on init
+        Test how much processor time it takes for the engine to be
+        initialised by looking at the metadata dictionary created on init
         """
 
-        start = time.time()
+        # The processor time of this process, so that other work on the
+        # machine is not counted.
+        start = time.process_time()
 
         pipeline = DeviceDetectionOnPremisePipelineBuilder(
             data_file_path=data_file, usage_sharing=False, licence_keys="").build()
@@ -633,7 +652,7 @@ class DeviceDetectionTests(unittest.TestCase):
         for engine_property in properties:
             self.assertNotEqual(fd.device.get(engine_property), None)
 
-        end = time.time()
+        end = time.process_time()
 
         total = end - start
 

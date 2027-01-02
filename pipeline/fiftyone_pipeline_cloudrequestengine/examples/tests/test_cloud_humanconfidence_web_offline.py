@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -135,7 +135,8 @@ class StubCloud:
 
         if path == "evidencekeys":
             return StubResponse([
-                "header.user-agent", "header.sec-ch-ua", "query.client-ip"])
+                "header.user-agent", "header.sec-ch-ua", "query.client-ip",
+                "query.humanconfidence"])
 
         if path == "hc/redeem":
             return self.redeem_answer

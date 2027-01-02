@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -54,6 +54,9 @@ setuptools.setup(
     packages=["fiftyone_pipeline_cloudrequestengine"],
     package_dir={"": "src"},
     install_requires=[
+          # The first version that gives each element the text of an error
+          # before it is logged.
+          'fiftyone_pipeline_core>=4.6.3',
           # The release this package is built and tested with.
           'fiftyone_pipeline_engines>=4.5.44',
           'requests',

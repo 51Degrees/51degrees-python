@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -20,9 +20,10 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
-"""The Cloud Request Engine sends every Evidence value in the Flow Data,
-apart from the reserved names and the web request view, as the Processing
-section of cloud-request-engine.md says at e972d136."""
+"""The Cloud Request Engine sends the Evidence in the Flow Data, whether or
+not the cloud service lists it, apart from what the Processing section of
+cloud-request-engine.md leaves out at 3e83bc71. What it leaves out by prefix
+and name is tested in test_evidence_left_out.py."""
 
 import warnings
 
@@ -42,7 +43,8 @@ class TestAllEvidenceSent(CloudRequestEngineTestsBase):
     A cloud-only pipeline, so the Cloud Request Engine is the only element
     and its accepted Evidence is the list the stand-in service gives, which
     holds query.User-Agent alone. Everything else is Evidence no element in
-    the pipeline accepts, and the engine still sends it.
+    the pipeline accepts, and the engine still sends the headers, the other
+    prefixes, and the parameters and cookies whose names start with 51D_.
     """
 
     def send(self, evidence, settings=None):
@@ -71,18 +73,18 @@ class TestAllEvidenceSent(CloudRequestEngineTestsBase):
         """
         The stand-in service lists none of these three names, so a store
         that keeps only the accepted Evidence loses all three before the
-        engine reads them. The specification says the engine makes the
-        request "with every Evidence value in the Flow Data, apart from the
-        reserved names and the web request view".
+        engine reads them. The specification says the engine sends Evidence
+        the service does not list, apart from the keys it names. A parameter
+        or a cookie is sent for the 51D_ its name starts with.
         """
 
         content = self.send({
-            "query.my-own-thing": "a value",
+            "query.51D_my-own-thing": "a value",
             "header.sec-ch-ua-platform": "Windows",
             "cookie.51D_experiment": "b",
         })
 
-        self.assertEqual("a value", content["my-own-thing"])
+        self.assertEqual("a value", content["51D_my-own-thing"])
         self.assertEqual("Windows", content["sec-ch-ua-platform"])
         self.assertEqual("b", content["51D_experiment"])
 
@@ -94,11 +96,11 @@ class TestAllEvidenceSent(CloudRequestEngineTestsBase):
 
         content = self.send({
             "query.User-Agent": "a browser",
-            "query.my-own-thing": "a value",
+            "query.51D_my-own-thing": "a value",
         })
 
         self.assertEqual("a browser", content["User-Agent"])
-        self.assertEqual("a value", content["my-own-thing"])
+        self.assertEqual("a value", content["51D_my-own-thing"])
 
     def test_query_evidence_wins_whether_listed_or_not(self):
         """
@@ -107,12 +109,12 @@ class TestAllEvidenceSent(CloudRequestEngineTestsBase):
         """
 
         content = self.send({
-            "cookie.my-own-thing": "from the cookie",
-            "header.my-own-thing": "from the header",
-            "query.my-own-thing": "from the query",
+            "cookie.51D_my-own-thing": "from the cookie",
+            "header.51D_my-own-thing": "from the header",
+            "query.51D_my-own-thing": "from the query",
         })
 
-        self.assertEqual("from the query", content["my-own-thing"])
+        self.assertEqual("from the query", content["51D_my-own-thing"])
 
     def test_each_prefix_wins_over_every_later_one(self):
         """
@@ -128,7 +130,7 @@ class TestAllEvidenceSent(CloudRequestEngineTestsBase):
         evidence = {}
         for i, higher in enumerate(order):
             for lower in order[i + 1:]:
-                name = "n-" + higher + "-" + lower
+                name = "51D_n-" + higher + "-" + lower
                 evidence[higher + "." + name] = higher
                 evidence[lower + "." + name] = lower
 
@@ -137,7 +139,7 @@ class TestAllEvidenceSent(CloudRequestEngineTestsBase):
         wrong = []
         for i, higher in enumerate(order):
             for lower in order[i + 1:]:
-                name = "n-" + higher + "-" + lower
+                name = "51D_n-" + higher + "-" + lower
                 if content.get(name) != higher:
                     wrong.append(name + " sent " + str(content.get(name)))
         self.assertEqual([], wrong)
@@ -180,11 +182,11 @@ class TestAllEvidenceSent(CloudRequestEngineTestsBase):
         """
 
         evidence = {
-            "query.resource": "evidence_resource",
-            "query.License": "evidence_license",
+            "header.resource": "evidence_resource",
+            "server.License": "evidence_license",
             "header.LICENCE": "evidence_licence",
-            "cookie.values": "evidence_values",
-            "query.my-own-thing": "a value",
+            "server.values": "evidence_values",
+            "query.51D_my-own-thing": "a value",
         }
 
         # A resource key and a licence key, with no property list, so
@@ -196,7 +198,7 @@ class TestAllEvidenceSent(CloudRequestEngineTestsBase):
         self.assertNotIn(Constants.LICENCE_SPELLING, content)
         for name, value in content.items():
             self.assertNotIn("evidence_", str(value), name)
-        self.assertEqual("a value", content["my-own-thing"])
+        self.assertEqual("a value", content["51D_my-own-thing"])
 
         # A licence key alone, with the property list it needs, so nothing
         # the engine sends is called resource.
@@ -212,7 +214,7 @@ class TestAllEvidenceSent(CloudRequestEngineTestsBase):
         self.assertNotIn(Constants.LICENCE_SPELLING, content)
         for name, value in content.items():
             self.assertNotIn("evidence_", str(value), name)
-        self.assertEqual("a value", content["my-own-thing"])
+        self.assertEqual("a value", content["51D_my-own-thing"])
 
     def test_the_web_request_view_is_never_sent(self):
         """
@@ -223,12 +225,12 @@ class TestAllEvidenceSent(CloudRequestEngineTestsBase):
 
         content = self.send({
             "server.http-request": {"headers": {"user-agent": "a browser"}},
-            "query.my-own-thing": "a value",
+            "query.51D_my-own-thing": "a value",
         })
 
         self.assertEqual(
             [], [name for name in content if "http-request" in name.lower()])
-        self.assertEqual("a value", content["my-own-thing"])
+        self.assertEqual("a value", content["51D_my-own-thing"])
 
     def test_a_reserved_name_is_left_out_under_any_prefix_and_case(self):
         """
@@ -239,8 +241,8 @@ class TestAllEvidenceSent(CloudRequestEngineTestsBase):
 
         content = self.send({
             "header.ReSoUrCe": "evidence_resource",
-            "cookie.LiCeNsE": "evidence_license",
-            "query.VALUES": "evidence_values",
+            "server.LiCeNsE": "evidence_license",
+            "fiftyone.VALUES": "evidence_values",
         })
 
         for name, value in content.items():
@@ -254,7 +256,7 @@ class TestAllEvidenceSent(CloudRequestEngineTestsBase):
         """
 
         content = self.send({
-            "query.a.license": "after the first dot",
+            "header.a.license": "after the first dot",
             "header.x.y.z": "three parts",
             "nodot": "no prefix",
         })

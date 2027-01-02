@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -42,8 +42,26 @@
 # closes it when the request ends. To hand work to another thread or task,
 # read the values it needs from the Flow Data first and pass those values,
 # not the Flow Data.
+#
+# ## Behind a proxy
+#
+# The visitor's address is the address of the connection. Behind a reverse
+# proxy or a load balancer that is the proxy's address, so the page shows the
+# proxy's country. The proxy puts the visitor's address in the
+# X-Forwarded-For header, but a visitor can send that header too, so this
+# example doesn't read it. An application behind a proxy tells Flask how many
+# proxies of its own to trust, here one, and request.remote_addr is then the
+# visitor's address.
+# ```
+# from werkzeug.middleware.proxy_fix import ProxyFix
+# app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
+# ```
+# Set x_for to the exact number of proxies that add to the header. With none
+# in front of the application, leave ProxyFix out, because anyone could then
+# choose the address that is looked up.
 
 from flask import Flask, request
+from markupsafe import escape
 
 from fiftyone_pipeline_core.logger import Logger
 from fiftyone_pipeline_core.web import webevidence
@@ -70,6 +88,12 @@ FIND_OUT_MORE = [
 app = Flask(__name__)
 
 pipeline = None
+
+# A request whose request to the cloud service failed has no values to show,
+# so it is answered with 503 when the service could not be reached, or 502
+# when it answered with an error, and the error, with the keys hidden,
+# rather than with a bare 500.
+ExampleUtils.answer_cloud_failures(app, lambda: pipeline)
 
 
 def build_pipeline(resource_key):
@@ -120,23 +144,26 @@ def index():
         flowdata.evidence.add_from_dict(webevidence(request))
 
         # Use the IP address supplied as a query parameter, or fall back
-        # to the address of the requester.
+        # to the address of the requester, which behind a proxy needs
+        # ProxyFix. See "Behind a proxy" at the top of this file.
         client_ip = request.args.get("client-ip", request.remote_addr)
 
         flowdata.evidence.add(Constants.EVIDENCE_QUERY_CLIENT_IP_51D_KEY, client_ip)
 
-        # Process the flowdata
-        flowdata.process()
+        # Process the flowdata. A failed request to the cloud service is
+        # raised, and answered with its error.
+        ExampleUtils.process(flowdata)
 
         ip_data = flowdata.ip
 
+        # Every value is escaped, so that the page shows it as it is.
         return f"""
     <h2>51Degrees IP Intelligence - Getting Started Web (Cloud)</h2>
-    <p>IP address: {client_ip}</p>
+    <p>IP address: {escape(client_ip)}</p>
     <ul>
-        <li>Registered Name: {get_value(ip_data, "registeredname")}</li>
-        <li>Registered Country: {get_value(ip_data, "registeredcountry")}</li>
-        <li>Country: {get_value(ip_data, "country")}</li>
+        <li>Registered Name: {escape(get_value(ip_data, "registeredname"))}</li>
+        <li>Registered Country: {escape(get_value(ip_data, "registeredcountry"))}</li>
+        <li>Country: {escape(get_value(ip_data, "country"))}</li>
     </ul>
     {get_paid_key_note_html(ip_data)}
     <p>Add ?client-ip=x.x.x.x to the url to lookup a different address.</p>

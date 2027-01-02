@@ -30,6 +30,37 @@ The data file update example needs a licence key, and the hardware profile
 examples need the TAC data file or its CSV export, so without them each one
 says what it needs and where to ask for it, and stops.
 
+## Configuration file
+
+[sample-configuration.json](sample-configuration.json) lists every option of
+each element of a Device Detection pipeline, with its default and what it
+does, for a pipeline built from a configuration file. It is a list to copy
+from and not a pipeline to run. The `cloud/gettingstarted_console` and
+`onpremise/gettingstarted_web` examples each build a pipeline from a
+configuration file of their own.
+
+## Performance example
+
+`onpremise/performance.py` measures how many detections a second one Device
+Detection engine gives, shared by several threads. It does the same work as
+the .NET performance example, so that the published figures compare. The
+Java example differs in one way, as each of its threads detects the same
+first 10,000 records, where here and in .NET every record is detected once,
+shared among the threads. The pipeline holds the engine alone, with the
+MaxPerformance profile, the performance graph alone, and only the IsMobile
+property. Every record of the YAML evidence file is detected with all of its
+evidence, and IsMobile is read from each result. The records are shared
+among 4 threads by default (`-t` sets another number), after one untimed
+pass over them. Detections a second are the threads times the detections
+divided by the sum of the seconds each thread took, as .NET and Java compute
+them, and the rate over the wall clock time is printed beside it. On a
+free-threaded build of Python the threads run at the same time. With the
+global interpreter lock they take turns.
+
+```
+python -m fiftyone_devicedetection_examples.onpremise.performance [-d data-file] [-e evidence-file] [-t threads] [-j json-file]
+```
+
 ## Web examples
 
 The `gettingstarted_web` and `useragentclienthints_web` examples, under

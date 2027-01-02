@@ -1,0 +1,93 @@
+[
+    {
+        "Path": "device-detection/fiftyone_devicedetection_examples",
+        "Test": "tests/test_builder_browser_tests.py::BuilderBrowserTestsTests::test_a_cloud_pipeline_carries_the_browser_tests",
+        "Package": "fiftyone_devicedetection",
+        "Until": "4.6.2",
+        "Needs": "the browser tests in the cloud pipelines (#318)"
+    },
+    {
+        "Path": "device-detection/fiftyone_devicedetection_examples",
+        "Test": "tests/test_onpremiseperformance.py::OnPremisePerformanceTests::test_the_pipeline_is_the_engine_alone",
+        "Package": "fiftyone_devicedetection_onpremise",
+        "Until": "4.6.2",
+        "Needs": "use_predictive_graph=False doing what it says (#349)"
+    },
+    {
+        "Path": "device-detection/fiftyone_devicedetection_examples",
+        "Test": "tests/test_onpremise_metadata.py::OnPremiseMetadataTests::test_the_tier_and_the_publish_date_are_shown",
+        "Package": "fiftyone_devicedetection_onpremise",
+        "Until": "4.6.2",
+        "Needs": "the data file's get_published_date (#403)"
+    },
+    {
+        "Path": "device-detection/fiftyone_devicedetection_examples",
+        "Test": "tests/test_onpremise_metadata.py::OnPremiseMetadataTests::test_each_component_is_shown",
+        "Package": "fiftyone_devicedetection_onpremise",
+        "Until": "4.6.2",
+        "Needs": "the data file's get_published_date (#403)"
+    },
+    {
+        "Path": "device-detection/fiftyone_devicedetection_examples",
+        "Test": "tests/test_onpremise_metadata.py::OnPremiseMetadataTests::test_each_property_is_shown_with_its_component",
+        "Package": "fiftyone_devicedetection_onpremise",
+        "Until": "4.6.2",
+        "Needs": "the data file's get_published_date (#403)"
+    },
+    {
+        "Path": "device-detection/fiftyone_devicedetection_examples",
+        "Test": "tests/test_sample_configuration.py::SampleConfigurationTests::test_every_option_of_a_constructor_is_listed_with_its_default",
+        "Package": "fiftyone_devicedetection_onpremise",
+        "Until": "4.6.2",
+        "Needs": "the options temp_directory, indexed_properties, and verify_if_modified_since (#466)"
+    },
+    {
+        "Path": "device-detection/fiftyone_devicedetection_examples",
+        "Test": "tests/test_sample_configuration.py::SampleConfigurationTests::test_every_setting_an_element_reads_is_listed",
+        "Package": "fiftyone_pipeline_cloudrequestengine",
+        "Until": "4.6.2",
+        "Needs": "the settings for the address of each endpoint (#468)"
+    },
+    {
+        "Path": "device-detection/fiftyone_devicedetection_examples",
+        "Test": "tests/test_sample_configuration.py::SampleConfigurationTests::test_the_elements_can_be_built_from_the_file",
+        "Package": "fiftyone_pipeline_engines_fiftyone",
+        "Until": "4.6.2",
+        "Needs": "the option ignore_flow_data_evidence_filter (#468)"
+    },
+    {
+        "Path": "ip-intelligence/fiftyone_ipintelligence_examples",
+        "Test": "tests/test_onpremise_metadata.py::OnPremiseMetadataTests::test_the_tier_and_the_publish_date_are_shown",
+        "Package": "fiftyone_ipintelligence_onpremise",
+        "Until": "4.6.2",
+        "Needs": "the data file's get_published_date (#403)"
+    },
+    {
+        "Path": "ip-intelligence/fiftyone_ipintelligence_examples",
+        "Test": "tests/test_onpremise_metadata.py::OnPremiseMetadataTests::test_each_property_is_shown_with_its_component",
+        "Package": "fiftyone_ipintelligence_onpremise",
+        "Until": "4.6.2",
+        "Needs": "the data file's get_published_date (#403)"
+    },
+    {
+        "Path": "ip-intelligence/fiftyone_ipintelligence_examples",
+        "Test": "tests/test_onpremise_metadata.py::OnPremiseMetadataTests::test_each_evidence_key_is_shown",
+        "Package": "fiftyone_ipintelligence_onpremise",
+        "Until": "4.6.2",
+        "Needs": "the data file's get_published_date (#403)"
+    },
+    {
+        "Path": "ip-intelligence/fiftyone_ipintelligence_examples",
+        "Test": "tests/test_examples.py::ExampleTests::test_onpremise_metadata_console",
+        "Package": "fiftyone_ipintelligence_onpremise",
+        "Until": "4.6.2",
+        "Needs": "the data file's get_published_date (#403)"
+    },
+    {
+        "Path": "ip-intelligence/fiftyone_ipintelligence_examples",
+        "Test": "tests/test_examples_without_settings.py::ExamplesWithoutSettingsTests::test_metadata_console",
+        "Package": "fiftyone_ipintelligence_onpremise",
+        "Until": "4.6.2",
+        "Needs": "the data file's get_published_date (#403)"
+    }
+]

@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -70,41 +70,52 @@ class GetAllPropertiesConsole():
         if cloud_endpoint:
             settings["cloud_endpoint"] = cloud_endpoint
 
+        # Usage sharing is off for this example, as nothing adds a usage
+        # sharing element to this pipeline. In production turn it on, because
+        # the requests shared improve the data every user gets, by adding a
+        # ShareUsage element (from the fiftyone_pipeline_engines_fiftyone
+        # package) after every other element.
         pipeline = IpIntelligencePipelineBuilder(**settings) \
             .add_logger(logger) \
             .build()
 
-        self.analyse_evidence(SOME_IP_ADDRESS, pipeline, output)
+        # One pipeline serves every request, so an application makes it once
+        # and keeps it for as long as it runs. This one is closed at the end
+        # of the with block.
+        with pipeline:
+            self.analyse_evidence(SOME_IP_ADDRESS, pipeline, output)
 
     def analyse_evidence(self, ip_address, pipeline, output):
 
-        data = pipeline.create_flowdata()
-        data.evidence.add_from_dict(
-            {Constants.EVIDENCE_QUERY_CLIENT_IP_KEY: ip_address})
-        data.process()
+        # A FlowData is for one request. It is closed at the end of the with
+        # block, once the values needed have been read.
+        with pipeline.create_flowdata() as data:
+            data.evidence.add_from_dict(
+                {Constants.EVIDENCE_QUERY_CLIENT_IP_KEY: ip_address})
+            data.process()
 
-        ip_data = data.ip
+            ip_data = data.ip
 
-        output(f"What property values are associated with the IP "
-               f"'{ip_address}'?")
+            output(f"What property values are associated with the IP "
+                   f"'{ip_address}'?")
 
-        # Enumerate every property exposed by the engine and display its
-        # value, sorted by property name.
-        engine = pipeline.flow_elements_list["ip"]
-        property_names = sorted(engine.get_properties().keys())
-        missing = []
-        for property_name in property_names:
-            output(f"\t{property_name} = "
-                   f"{self.get_value_to_output(ip_data, property_name)}")
-            if ExampleUtils.needs_paid_key(ip_data, property_name):
-                missing.append(property_name)
+            # Enumerate every property exposed by the engine and display its
+            # value, sorted by property name.
+            engine = pipeline.flow_elements_list["ip"]
+            property_names = sorted(engine.get_properties().keys())
+            missing = []
+            for property_name in property_names:
+                output(f"\t{property_name} = "
+                       f"{self.get_value_to_output(ip_data, property_name)}")
+                if ExampleUtils.needs_paid_key(ip_data, property_name):
+                    missing.append(property_name)
 
-        # Say once what to do about any shown property the key could not
-        # return.
-        if missing:
-            output(ExampleUtils.get_paid_key_note(
-                missing, CONTACT_US,
-                pro_only=ExampleUtils.needs_pro_key(missing)))
+            # Say once what to do about any shown property the key could not
+            # return.
+            if missing:
+                output(ExampleUtils.get_paid_key_note(
+                    missing, CONTACT_US,
+                    pro_only=ExampleUtils.needs_pro_key(missing)))
 
     def get_value_to_output(self, ip_data, property_name):
         # Retrieve the value via the engine. Missing properties return a

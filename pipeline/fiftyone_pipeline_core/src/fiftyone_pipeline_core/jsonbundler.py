@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -20,6 +20,8 @@
 # such notice(s) shall fulfill the requirements of that article.
 # *********************************************************************
 
+import datetime
+
 from .basiclist_evidence_keyfilter import BasicListEvidenceKeyFilter
 from .flowelement import FlowElement
 from .elementdata_dictionary import ElementDataDictionary
@@ -28,6 +30,50 @@ from .elementdata_pool import ElementDataPool
 # The property types that hold a shape in well-known text. The JSON holds such
 # a value as an object with one member, value, holding the text.
 WKT_TYPES = ("wkt", "wktstring", "wkb", "wkbr")
+
+# The raw weighting of a weighted value whose weighting is 1.
+RAW_WEIGHTING_MAX = 65535
+
+
+def _add_raw_weighting(written):
+
+    # The specification writes a weighted value with its raw weighting, from
+    # 0 to 65535, under rawweighting. The engines give its weighting, from 0
+    # to 1, which stays beside it. Rounding gives back the whole number the
+    # weighting was divided from. A record with any other keys, or with a
+    # weighting that is not from 0 to 1, is not a weighted value.
+    if len(written) == 2 and "value" in written and "weighting" in written:
+        weighting = written["weighting"]
+        if (isinstance(weighting, (int, float))
+                and not isinstance(weighting, bool)
+                and 0 <= weighting <= 1):
+            written["rawweighting"] = round(weighting * RAW_WEIGHTING_MAX)
+    return written
+
+
+def json_value(value):
+
+    """!
+    A value as JSON can hold it. A point in time, which JSON has no type
+    for, is ISO 8601 text, as the other Pipeline languages write it, with no
+    trailing zeros in a fraction of a second. Lists and dicts are converted
+    item by item, a weighted value is given its rawweighting, and anything
+    else is returned as it is.
+    """
+
+    if isinstance(value, (datetime.datetime, datetime.date, datetime.time)):
+        text = value.isoformat()
+        if getattr(value, "microsecond", 0):
+            whole, _, rest = text.partition(".")
+            fraction = rest[:6].rstrip("0")
+            text = whole + "." + fraction + rest[6:]
+        return text
+    if isinstance(value, (list, tuple)):
+        return [json_value(item) for item in value]
+    if isinstance(value, dict):
+        return _add_raw_weighting(
+            {key: json_value(item) for key, item in value.items()})
+    return value
 
 class JSONBundlerElement(FlowElement):
 
@@ -88,15 +134,15 @@ class JSONBundlerElement(FlowElement):
 
             if hasattr(value, "has_value"):
                 if value.has_value():
-                    written[key] = value.value()
+                    written[key] = json_value(value.value())
                 else:
                     written[key] = None
                     written[key + "nullreason"] = (
                         value.no_value_message() or "Unknown")
             elif value is not None:
-                written[key] = value
+                written[key] = json_value(value)
 
-        return written
+        return _add_raw_weighting(written)
 
     def process_internal(self, flowdata):
 
@@ -155,7 +201,11 @@ class JSONBundlerElement(FlowElement):
 
                     if("evidenceproperties" in propertymeta):
 
-                        delayed_evidence_properties_list = list(filter(lambda x: x in delay_execution_list, propertymeta["evidenceproperties"]))
+                        # The property keys are in lower case, and the
+                        # metadata can name them in any case.
+                        delayed_evidence_properties_list = list(filter(
+                            lambda x: x in delay_execution_list,
+                            [name.lower() for name in propertymeta["evidenceproperties"]]))
 
                         if len(delayed_evidence_properties_list):
                             
@@ -177,9 +227,18 @@ class JSONBundlerElement(FlowElement):
 
             # Create empty area for FlowElement properties to go
 
-            output[flow_element.datakey.lower()] = {}
+            datakey = flow_element.datakey.lower()
+            element_output = output[datakey] = {}
+
+            # The element's data is found once for all its properties. When
+            # it cannot be found, no property of the element gets a value.
+            try:
+                element_data = flowdata.get(flow_element.datakey)
+            except Exception:
+                element_data = None
 
             for propertykey, propertymeta in properties.items():
+                name = propertykey.lower()
                 value = None
                 null_reason = "Unknown"
                 no_value = False
@@ -187,12 +246,14 @@ class JSONBundlerElement(FlowElement):
                 # Check if property has any delayed execution evidence properties and set in JSON if yes
 
                 if propertykey in property_cache["evidenceProperties"]:
-                    output[flow_element.datakey.lower()][propertykey.lower() + 'evidenceproperties'] = property_cache["evidenceProperties"][propertykey]
+                    element_output[name + 'evidenceproperties'] = property_cache["evidenceProperties"][propertykey]
                 
 
                 try:
 
-                    value_container = flowdata.get(flow_element.datakey).get(propertykey)
+                    if element_data is None:
+                        continue
+                    value_container = element_data.get(propertykey)
 
                     # Check if value is of the aspect property value type
 
@@ -237,6 +298,8 @@ class JSONBundlerElement(FlowElement):
 
                     continue
 
+                value = json_value(value)
+
                 if (isinstance(value, str)
                         and str(propertymeta.get("type", "")).lower() in WKT_TYPES):
                     value = {"value": value}
@@ -245,21 +308,21 @@ class JSONBundlerElement(FlowElement):
                 # that is not an engine can give, has no entry of its own. A
                 # JavaScript Property is still listed below.
                 if value is not None or no_value:
-                    output[flow_element.datakey.lower()][propertykey.lower()] = value
+                    element_output[name] = value
                     if value is None:
-                        output[flow_element.datakey.lower()][propertykey.lower() + "nullreason"] = null_reason
+                        element_output[name + "nullreason"] = null_reason
 
                 # A Property with delayed execution is marked only when it
                 # has a value.
                 if (value is not None and
                         propertykey in property_cache["delayExecutionList"]):
-                    output[flow_element.datakey.lower()][propertykey.lower() + "delayexecution"] = True
+                    element_output[name + "delayexecution"] = True
 
                 if sequence < 10:
 
                     if "type" in propertymeta and propertymeta["type"].lower() == "javascript":
 
-                        output["javascriptProperties"].append(flow_element.datakey.lower() + "." + propertykey.lower())
+                        output["javascriptProperties"].append(datakey + "." + name)
                  
         data = self._element_data_pool.take()
         if data is None:

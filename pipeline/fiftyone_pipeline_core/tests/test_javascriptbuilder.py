@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -29,6 +29,8 @@ from fiftyone_pipeline_core.elementdata_dictionary import ElementDataDictionary
 from fiftyone_pipeline_core.aspectproperty_value import AspectPropertyValue
 from fiftyone_pipeline_core.constants import Constants
 from parameterized import parameterized
+
+from .classes.acceptseverykeyelement import AcceptsEveryKeyElement
 
 
 class TestEngine(FlowElement):
@@ -293,7 +295,10 @@ class JavaScriptBundlerTests(unittest.TestCase):
         put a value in that record that can never match, the cache would be
         thrown away and the snippets would run again on every page."""
 
-        Pipeline = (TestPipeline(False)).Pipeline
+        # The parameters carry only the query values an element accepts.
+        Pipeline = PipelineBuilder(
+            {"javascript_builder_settings": {"minify": False}}) \
+            .add(TestEngine()).add(AcceptsEveryKeyElement()).build()
 
         FlowData = Pipeline.create_flowdata()
 
@@ -332,7 +337,7 @@ class JavaScriptBundlerTests(unittest.TestCase):
             "same reason as the session id")
         self.assertIn(
             "kept", parameters[0],
-            "every other query evidence value is still in the parameters, "
+            "a query value an element accepts is still in the parameters, "
             "or this test would pass with no parameters at all")
 
 

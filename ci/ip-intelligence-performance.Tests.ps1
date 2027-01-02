@@ -2,7 +2,7 @@
 #
 # common-ci runs the script from its own folder, which holds the assets, with
 # the product folder as RepoName. Each test lays out such a folder with empty
-# stand-ins for the free Lite data file and the evidence, and mocks python, so
+# stand-ins for the Enterprise data file and the evidence, and mocks python, so
 # that what is checked is what the script measures and on which file, not the
 # measurement itself.
 
@@ -10,8 +10,9 @@ BeforeAll {
     $script:Script = Join-Path $PSScriptRoot '..' 'ip-intelligence' 'ci' `
         'run-performance-tests.ps1'
 
-    # The free data file and the evidence, as common-ci's assets name them.
-    $script:LiteFile = '51Degrees-LiteIpiV41.ipi'
+    # The Enterprise data file, which the benchmarks measure on, and the
+    # evidence, as common-ci's assets name them.
+    $script:DataFile = '51Degrees-EnterpriseIpiV41.ipi'
     $script:EvidenceFile = 'ip-intelligence-evidence.yml'
 
     # The web benchmark, in the same place as Device Detection's, and the
@@ -40,7 +41,7 @@ BeforeEach {
         (Join-Path $script:CommonCi 'assets')
     $script:Product = (New-Item -ItemType Directory -Force `
         (Join-Path $script:CommonCi 'ip-intelligence')).FullName
-    foreach ($name in $script:LiteFile, $script:EvidenceFile) {
+    foreach ($name in $script:DataFile, $script:EvidenceFile) {
         Set-Content (Join-Path $script:Assets $name) ''
     }
 
@@ -66,49 +67,84 @@ It 'has a web benchmark in the same form as Device Detection' {
         Should -Exist
 }
 
-It 'runs the web benchmark on the free Lite file and the evidence' {
+It 'runs the web benchmark on the Enterprise file and the evidence' {
     & $script:Script -RepoName $script:Product -Name 'test' | Out-Null
 
     Should -Invoke python -Times 1 -Exactly -ParameterFilter {
         $args[0] -eq $script:WebBenchmark -and
-        (Split-Path -Leaf $args[1]) -eq $script:LiteFile -and
+        (Split-Path -Leaf $args[1]) -eq $script:DataFile -and
         (Split-Path -Leaf $args[2]) -eq $script:EvidenceFile -and
         $args -contains '--output'
     }
 }
 
-It 'runs the console benchmark on the free Lite file and the evidence' {
+It 'runs the console benchmark on the Enterprise file and the evidence' {
     $output = & $script:Script -RepoName $script:Product -Name 'test' |
         Out-String
 
     Should -Invoke python -Times 1 -Exactly -ParameterFilter {
         $args[0] -eq $script:ConsoleBenchmark -and
-        (Get-OptionFile $args '--data_file') -eq $script:LiteFile -and
-        (Get-OptionFile $args '--evidence_file') -eq $script:EvidenceFile
+        (Get-OptionFile $args '--data_file') -eq $script:DataFile -and
+        (Get-OptionFile $args '--evidence_file') -eq $script:EvidenceFile -and
+        $args[[Array]::IndexOf($args, '--allowed_tiers') + 1] -eq
+            'IPIV4Enterprise'
     }
-    $output | Should -Match 'on 51Degrees-LiteIpiV41\.ipi'
+    $output | Should -Match 'on 51Degrees-EnterpriseIpiV41\.ipi'
 }
 
 It 'writes the summary the performance step reports' {
     & $script:Script -RepoName $script:Product -Name 'test' | Out-Null
 
     # common-ci compares results_<Name>.json, one file for each configuration,
-    # which also holds Device Detection's figures, so these carry the product.
+    # which also holds Device Detection's figures, so these are lookups, the
+    # names most languages graph IP Intelligence under.
     $folder = Join-Path $script:Product 'test-results' 'performance-summary'
     Get-ChildItem $folder | ForEach-Object Name | Should -Be 'results_test.json'
     $results = Get-Content (Join-Path $folder 'results_test.json') |
         ConvertFrom-Json
-    $results.HigherIsBetter.IpIntelligence_DetectionsPerSecond | Should -Be 1
-    $results.LowerIsBetter.IpIntelligence_AvgMillisecsPerDetection |
-        Should -Be 1
+    @($results.HigherIsBetter.PSObject.Properties.Name) |
+        Should -Be @('LookupsPerSecond')
+    @($results.LowerIsBetter.PSObject.Properties.Name) |
+        Should -Be @('AvgMillisecsPerLookup')
+    $results.HigherIsBetter.LookupsPerSecond | Should -Be 1
+    $results.LowerIsBetter.AvgMillisecsPerLookup | Should -Be 1
 }
 
-It 'fails rather than skipping when the free Lite file is absent' {
-    Remove-Item (Join-Path $script:Assets $script:LiteFile)
+It 'adds figures that Device Detection does not write' {
+    & $script:Script -RepoName $script:Product -Name 'test' | Out-Null
+
+    # The root step merges this summary into Device Detection's and fails on
+    # a figure both write, so none of these may be a Device Detection name.
+    $deviceDetection = Join-Path $PSScriptRoot '..' 'device-detection' 'ci' `
+        'run-performance-tests.ps1'
+    $results = Get-Content (Join-Path $script:Product 'test-results' `
+        'performance-summary' 'results_test.json') | ConvertFrom-Json
+    $text = Get-Content -Raw $deviceDetection
+    foreach ($section in $results.HigherIsBetter, $results.LowerIsBetter) {
+        foreach ($name in $section.PSObject.Properties.Name) {
+            $text | Should -Not -Match "\b$name\b"
+        }
+    }
+}
+
+It 'fails rather than skipping when the Enterprise file is absent' {
+    Remove-Item (Join-Path $script:Assets $script:DataFile)
 
     { & $script:Script -RepoName $script:Product -Name 'test' } |
-        Should -Throw "*$($script:LiteFile)*"
+        Should -Throw "*$($script:DataFile)*"
     Should -Invoke python -Times 0 -Exactly
+}
+
+It 'runs the console benchmark on 4 threads, as .NET and Java do' {
+    $output = & $script:Script -RepoName $script:Product -Name 'test' |
+        Out-String
+
+    # Passed although it is the benchmark's default, so the log shows it.
+    Should -Invoke python -Times 1 -Exactly -ParameterFilter {
+        $index = [Array]::IndexOf($args, '--threads')
+        $index -ge 0 -and "$($args[$index + 1])" -eq '4'
+    }
+    $output | Should -Match 'Console performance tests on .* with 4 threads'
 }
 
 It 'runs nothing when performance is turned off' {

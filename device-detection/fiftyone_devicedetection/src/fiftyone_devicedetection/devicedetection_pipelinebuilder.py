@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -22,6 +22,7 @@
 
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import CloudRequestEngine
+from fiftyone_pipeline_cloudrequestengine.browserderived import BrowserDerivedCloud
 from fiftyone_devicedetection_cloud.devicedetection_cloud import DeviceDetectionCloud
 from fiftyone_devicedetection_onpremise.devicedetection_onpremise import DeviceDetectionOnPremise
 from fiftyone_devicedetection_shared.utils import merge_two_dicts
@@ -130,8 +131,14 @@ class DeviceDetectionPipelineBuilder(PipelineBuilder):
         @param update_time_maximum_randomisation :
         Maximum randomisation offset in seconds to polling time interval
         @type verify_md5 : bool
-        @type create_temp_copy: bool
-        @param create_temp_copy: whether to copy datafile to temporary location when updating
+        @type create_temp_data_copy: bool
+        @param create_temp_data_copy: whether the engine works from a temporary copy of the data file, rather than the data file itself. It always does when auto_update is on
+        @type temp_directory: string
+        @param temp_directory: folder for the temporary copy of the data file and for a download until it replaces the data file. Left unset, the copy is made in the process's working directory, and the download is in the operating system's default folder
+        @type verify_if_modified_since: bool
+        @param verify_if_modified_since: whether a request for an update sends the date of the data in use in an If-Modified-Since header, so that data which is no newer isn't downloaded
+        @type indexed_properties: list
+        @param indexed_properties: names of the properties, such as TAC and NativeModel, whose values are indexed when the data loads, so that the engine's get_profile_ids_for_property_value finds a value of one of them without reading every profile
         @type data_file_update_base_url: string
         @param data_file_update_base_url: base url for the datafile update service
 
@@ -169,6 +176,10 @@ class DeviceDetectionPipelineBuilder(PipelineBuilder):
                 request_engine.set_cache(settings["cache"])
 
             self.add(request_engine)
+            # browserderived carries the browser tests that come with
+            # HumanConfidence. They are JavaScript properties, which the
+            # client script runs.
+            self.add(BrowserDerivedCloud())
             device = DeviceDetectionCloud()
 
         self.add(device)

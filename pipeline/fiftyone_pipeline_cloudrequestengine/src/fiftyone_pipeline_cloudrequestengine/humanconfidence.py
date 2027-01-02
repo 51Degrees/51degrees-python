@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -33,7 +33,7 @@ HumanConfidence and HumanConfidenceSource. A consumer never redeems a sealed
 result itself.
 
 See the Human Confidence page of the pipeline specification:
-https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md
+https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md
 """
 
 import json
@@ -46,6 +46,7 @@ from collections import OrderedDict
 
 from fiftyone_pipeline_core.aspectproperty_value import AspectPropertyValue
 
+from ._hidden_text import HiddenValues, license_keys
 from .clouddata import CloudData
 from .cloudengine import CloudEngine
 from .cloudrequestexception import CloudRequestException
@@ -61,6 +62,10 @@ SEALED_RESULT_NAME = "humanconfidence"
 # handle: the transaction itself is never taken from the request.
 PAGE_EVIDENCE = "query.humanconfidencepage"
 
+# The evidence the Cloud Request Engine reads to redeem a sealed result, which
+# it accepts whatever the cloud service lists.
+REDEEM_EVIDENCE = (SEALED_RESULT_EVIDENCE, PAGE_EVIDENCE)
+
 # The name the JSON call sends the kept transaction under.
 TRANSACTION_PARAMETER = "transaction"
 
@@ -68,6 +73,16 @@ TRANSACTION_PARAMETER = "transaction"
 # redeems, so the kept transaction is the only one. challenge is the older
 # name of the same value.
 TRANSACTION_SUFFIXES = frozenset(("transaction", "challenge"))
+
+# Evidence whose key strips to one of these is a License Key.
+LICENSE_KEY_NAMES = frozenset(
+    ("license-key", "licence-key", "license", "licence"))
+
+# The prefixes of the evidence that comes with a request.
+REQUEST_PREFIXES = frozenset(("query", "header", "cookie"))
+
+# How many License Keys that came with a request are hidden.
+MAX_REQUEST_LICENSE_KEYS = 20
 
 # The properties the JSON call that carries a sealed result asks for, added
 # where the configured list lacks them.
@@ -92,7 +107,7 @@ NOT_REDEEMED_VALUE = "Medium"
 # Why HumanConfidenceSource has no value where the sealed result was not
 # redeemed, for each case, worded as the specification gives them. Where
 # more than one case is true, the first in this order applies. See
-# https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
+# https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#where-the-sealed-result-is-not-redeemed
 # This Cloud Request Engine has no recovery period, so where it made no
 # request, nothing in the pipeline redeemed the sealed result.
 NOT_REDEEMED_NOTHING_REDEEMS = (
@@ -207,6 +222,63 @@ def sealed_result_of(evidence):
     return str(value)
 
 
+def values_to_hide(evidence):
+    """!
+    The values to hide of a request's evidence, as a list of strings, being
+    each sealed result, transaction and challenge, under any prefix and in
+    any letter case.
+    """
+
+    # An older fiftyone_pipeline_core sets nothing aside.
+    unaccepted = getattr(evidence, "get_unaccepted", dict)()
+    return _values_to_hide_in(evidence.get_all()) + \
+        _values_to_hide_in(unaccepted)
+
+
+def license_keys_to_hide(evidence):
+    """!
+    The License Keys in a request's evidence, as license_keys gives them.
+
+    @return: two tuples of strings, being those your code gave, and those
+    that came with the request, which are for errors, warnings and the log
+    """
+
+    given = []
+    sent = []
+    # An older fiftyone_pipeline_core sets nothing aside.
+    unaccepted = getattr(evidence, "get_unaccepted", dict)()
+    for source in (evidence.get_all(), unaccepted):
+        for key, value in source.items():
+            try:
+                if evidence_name(key) in LICENSE_KEY_NAMES \
+                        and not is_blank(value):
+                    prefix = str(key).partition(".")[0].lower()
+                    keys = sent if prefix in REQUEST_PREFIXES else given
+                    keys.extend(license_keys(str(value)))
+            except Exception:
+                # A value with no text is passed over.
+                continue
+    return tuple(given), tuple(sent[:MAX_REQUEST_LICENSE_KEYS])
+
+
+def _values_to_hide_in(items):
+    """!
+    As values_to_hide, for evidence given as a dictionary.
+    """
+
+    values = []
+    for key, value in items.items():
+        try:
+            if not is_blank(value) and (
+                    evidence_name(key) == SEALED_RESULT_NAME
+                    or evidence_name(key) in TRANSACTION_SUFFIXES):
+                values.append(str(value))
+        except Exception:
+            # A value with no text is passed over.
+            continue
+    return values
+
+
 def is_sealed_value(value):
     """!
     Whether a HumanConfidence value the cloud service returned is a sealed
@@ -267,9 +339,11 @@ class HumanConfidenceTransactions(object):
     served the page.
 
     The only public method is issue. A consumer has no way to get a
-    transaction back, as the specification asks: only the Cloud Request
-    Engine takes one, through _take, when it redeems. A store that keeps
-    transactions elsewhere is a subclass that overrides issue and _take.
+    transaction back, as the specification asks. The Cloud Request Engine
+    calls _take only to redeem, once for each request, and _read to leave the
+    transaction out of a text, which uses nothing up. A store that keeps
+    transactions elsewhere is a subclass that overrides issue and _take, and
+    _read so that its transactions are left out before they are taken.
     """
 
     def __init__(self, lifetime_seconds=600, capacity=10000):
@@ -311,12 +385,44 @@ class HumanConfidenceTransactions(object):
             kept = self._kept.pop(page_id, None)
         return kept[0] if kept is not None else None
 
+    def _read(self, page_id):
+        """!
+        The transaction kept for the page named, which stays kept, or None.
+        For the Cloud Request Engine only, to leave the transaction out of a
+        log entry, a warning, or a null reason.
+        """
+
+        if not isinstance(page_id, str):
+            return None
+        with self._lock:
+            kept = self._kept.get(page_id)
+        return kept[0] if kept is not None else None
+
     def _drop_old(self, now):
         while self._kept:
             page_id, (_, expires) = next(iter(self._kept.items()))
             if expires > now:
                 break
             del self._kept[page_id]
+
+
+def _has_no_read(store):
+    """!
+    Whether a store of transactions has a _take of its own and either no
+    _read or the package's, which reads only what the package's store keeps.
+    """
+
+    def own(name):
+        try:
+            method = getattr(store, name, None)
+        except Exception:
+            # The store's own lookup failed, which is no reason to stop the
+            # engine being built.
+            method = None
+        return method is not None and getattr(method, "__func__", None) \
+            is not getattr(HumanConfidenceTransactions, name)
+
+    return own("_take") and not own("_read")
 
 
 class DerivedCloud(CloudEngine):
@@ -365,6 +471,24 @@ class DerivedCloud(CloudEngine):
             "Engine, so it gives HumanConfidence Medium and no "
             "HumanConfidenceSource on a request that carries a sealed "
             "result, and no other values.")
+
+    def error_log_text(self, text, flowdata, error):
+
+        """!
+        The text of an error of any element, with the sealed result, any
+        transaction the request came with, and any License Key in its
+        evidence left out. A Cloud Request Engine in the pipeline does this
+        itself, and finds its License Key first.
+        """
+
+        # That module imports this one, so it is imported here.
+        from .cloudrequestengine import CloudRequestEngine
+        if any(isinstance(element, CloudRequestEngine)
+               for element in flowdata.pipeline.flow_elements):
+            return text
+        given, sent = license_keys_to_hide(flowdata.evidence)
+        return HiddenValues(
+            given, (*values_to_hide(flowdata.evidence), *sent)).hide(text)
 
     def process_internal(self, flowdata):
 

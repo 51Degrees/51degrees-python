@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -159,9 +159,11 @@ class GettingStartedWeb():
         pipeline_settings = {
             "resource_key": resource_key,
             "javascript_builder_settings": javascript_builder_settings,
-            # Set to True so a device-detection failure degrades gracefully instead of
-            # returning a 500 for every request. Use False while developing to surface
-            # mistakes loudly. Errors are still recorded on flowdata.errors / the logger.
+            # Set to True so a failure of one element is recorded on
+            # flowdata.errors and the logger rather than raised. A failed
+            # request to the cloud service leaves no values to show, so the
+            # routes below answer it with 503 or 502 and the error instead.
+            # Use False while developing to surface mistakes loudly.
             "suppress_process_exceptions": True,
         }
         # If a cloud endpoint is set in the environment, point the pipeline at it.
@@ -171,6 +173,15 @@ class GettingStartedWeb():
 
         builder = DeviceDetectionCloudPipelineBuilder(**pipeline_settings)
 
+        # The builder adds the browserderived engine, which this page leaves
+        # out. The browser tests count as done only once the page holds a
+        # sealed HumanConfidence, and the package never sends that to the
+        # page. With the browserderived engine, the client script would run
+        # them again and call the JSON endpoint on every page view.
+        builder.flow_elements = [
+            element for element in builder.flow_elements
+            if element.datakey != "browserderived"]
+
         GettingStartedWeb.pipeline = builder.add_logger(logger).build()
 
         return self
@@ -178,6 +189,12 @@ class GettingStartedWeb():
     def run(self):
 
         GettingStartedWeb.app.run(port=int(os.environ.get("_51DEGREES_EXAMPLE_HTTP_PORTS", 5151)))
+
+    # A request whose request to the cloud service failed has no values to
+    # show, so it is answered with 503 when the service could not be
+    # reached, or 502 when it answered with an error, and the error, with
+    # the keys hidden. An empty page would hide what went wrong.
+    ExampleUtils.answer_cloud_failures(app, lambda: GettingStartedWeb.pipeline)
 
     # First we make a JSON route that will be called from the client side and will return
     # a JSON encoded property database using any additional evidence provided by the client.
@@ -188,7 +205,8 @@ class GettingStartedWeb():
     @app.route('/json', methods=['POST'])
     def jsonroute():
 
-        return json_response(GettingStartedWeb.pipeline, request)
+        return ExampleUtils.respond_unless_the_cloud_failed(
+            json_response, GettingStartedWeb.pipeline, request)
 
     # Next we serve the client-side JavaScript from its own route. The other
     # Pipeline APIs ship a web integration that intercepts '/51Degrees.core.js'
@@ -201,7 +219,8 @@ class GettingStartedWeb():
     @app.route('/51Degrees.core.js')
     def core_js():
 
-        return javascript_response(GettingStartedWeb.pipeline, request)
+        return ExampleUtils.respond_unless_the_cloud_failed(
+            javascript_response, GettingStartedWeb.pipeline, request)
 
     # In the main route we dynamically update the screen's device property display
     # using the above JSON route
@@ -220,9 +239,10 @@ class GettingStartedWeb():
 
             flowdata.evidence.add_from_dict(webevidence(request))
 
-            # Process the flowdata
+            # Process the flowdata. A failed request to the cloud service
+            # is raised, and answered with its error.
 
-            flowdata.process()
+            ExampleUtils.process(flowdata)
 
             response = make_response()
 

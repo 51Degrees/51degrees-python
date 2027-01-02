@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -45,7 +45,7 @@ setuptools.setup(
         "Documentation": "https://51degrees.com/documentation/_ip_intelligence__index.html?utm_source=pypi&utm_medium=package&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_shared&utm_term=documentation",
         "Source": "https://github.com/51Degrees/51degrees-python",
     },
-    description=("IP Intelligence and IP geolocation for Python that finds an IP address's likely location (country, region, town, and coordinates), connection type, and network. This package holds the code shared by the cloud and on-premise engines for the 51Degrees Pipeline API. An alternative to MaxMind and IPinfo."),
+    description=("IP Intelligence and IP geolocation for Python that finds an IP address's likely location (country, region, town, and coordinates), connection type, and network. This package holds the code shared by the cloud and on-premise engines for the 51Degrees Pipeline API. An alternative to MaxMind, IP2Location, IPinfo, DB-IP and Digital Element."),
     keywords=[
         "51degrees",
         "ip-intelligence",
@@ -55,7 +55,10 @@ setuptools.setup(
         "asn",
         "ip-to-country",
         "maxmind",
-        "ipinfo"
+        "ipinfo",
+        "ip2location",
+        "db-ip",
+        "digital-element"
     ],
     long_description=read("readme.md"),
     long_description_content_type='text/markdown',

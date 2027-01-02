@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -232,6 +232,16 @@ class HumanConfidenceClientTests(unittest.TestCase):
                     self.assertNotIn(secret, str(raised.exception))
                     self.assertNotIn(secret, raised.exception.body or "")
 
+    def test_each_key_of_several_is_hidden_in_any_letter_case(self):
+        for status in (400, 404, 500):
+            with self.subTest(status=status):
+                with StandIn(status, "Refused secondkey2") as server:
+                    client = HumanConfidenceClient(
+                        "FIRSTKEY1|SECONDKEY2", server.endpoint)
+                    with self.assertRaises(DidClientError) as raised:
+                        run(client.redeem(SEALED, TRANSACTION))
+                self.assertIn("Refused (hidden)", str(raised.exception))
+
     def test_a_request_that_does_not_complete_raises(self):
         with StandIn() as server:
             endpoint = server.endpoint
@@ -295,6 +305,26 @@ class HumanConfidenceClientTests(unittest.TestCase):
     def test_the_source_values(self):
         self.assertEqual(["Passive", "Active"],
                          [member.value for member in HumanConfidenceSource])
+
+    def test_an_error_of_the_callers_transport_has_no_value_in_its_message(
+            self):
+        async def send(request):
+            raise own
+
+        text = "cannot send " + " ".join(SECRETS)
+        own = OSError(5, text)
+        own.sent = text
+        own.__cause__ = cause = ValueError("no route")
+        client = HumanConfidenceClient(LICENCE, transport=send)
+        with self.assertRaises(OSError) as raised:
+            run(client.redeem(SEALED, TRANSACTION))
+        self.assertIs(own, raised.exception)
+        self.assertEqual(
+            (5, "cannot send (hidden) (hidden) (hidden)"), own.args)
+        self.assertEqual(
+            "[Errno 5] cannot send (hidden) (hidden) (hidden)", str(own))
+        self.assertEqual(text, own.sent)
+        self.assertIs(cause, own.__cause__)
 
 
 if __name__ == "__main__":

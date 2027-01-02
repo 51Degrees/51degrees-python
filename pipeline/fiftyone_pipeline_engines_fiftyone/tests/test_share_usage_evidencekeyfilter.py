@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -24,6 +24,7 @@ import unittest
 
 from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
     BasicListEvidenceKeyFilter
+from fiftyone_pipeline_core.constants import Constants
 from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_engines_fiftyone.share_usage_evidencekeyfilter import \
     ShareUsageEvidenceKeyFilter
@@ -235,6 +236,64 @@ class ShareUsageEvidenceKeyFilterTests(unittest.TestCase):
                     "server.request-path", "SERVER.REQUEST-PATH",
                     "header.cookie", "HEADER.COOKIE"):
                 self.assertFalse(keys.filter_evidence_key(key), key)
+
+    def test_a_sealed_result_and_its_page_are_never_shared(self):
+        """!
+        Check that neither is shared though an element accepts both.
+        """
+
+        accepted = ("query.humanconfidence", "query.humanconfidencepage")
+        for keys in (
+                ShareUsageEvidenceKeyFilter(),
+                ShareUsageEvidenceKeyFilter(share_all=True)):
+            for key in accepted + (
+                    "humanconfidence", "humanconfidencepage",
+                    "header.humanconfidence", "Query.HumanConfidence",
+                    "QUERY.HUMANCONFIDENCEPAGE"):
+                self.assertFalse(
+                    keys.filter_evidence_key(key, UsingPipeline(key)), key)
+            self.assertTrue(keys.filter_evidence_key(
+                "query.myhumanconfidence",
+                UsingPipeline("query.myhumanconfidence")))
+
+    def test_what_is_never_passed_on_is_not_shared(self):
+        """!
+        Check that none of these is shared though an element accepts it, and
+        that the header or the method of the same name still is.
+        """
+
+        for keys in (
+                ShareUsageEvidenceKeyFilter(),
+                ShareUsageEvidenceKeyFilter(share_all=True)):
+            for key in Constants.EVIDENCE_NEVER_PASSED_ON:
+                for spelling in (key, key.upper()):
+                    self.assertFalse(keys.filter_evidence_key(
+                        spelling, UsingPipeline(key)), spelling)
+            for key in ("header.host", "header.protocol", "header.signature",
+                        "header.signature-input", "header.signature-agent",
+                        "header.request-method", "server.request-method",
+                        "server.request-scheme", "header.forwarded",
+                        "header.x-origin-proto", "header.x-forwarded-proto"):
+                self.assertTrue(keys.filter_evidence_key(key), key)
+            self.assertTrue(keys.filter_evidence_key(
+                "query.my-host", UsingPipeline("query.my-host")))
+
+    def test_the_headers_that_hold_credentials_are_not_shared(self):
+        """!
+        Check that neither is shared though an element accepts it, and that
+        a header whose name only ends with the same letters is.
+        """
+
+        for keys in (
+                ShareUsageEvidenceKeyFilter(),
+                ShareUsageEvidenceKeyFilter(share_all=True)):
+            for key in ("header.authorization", "header.proxy-authorization",
+                        "Header.Authorization",
+                        "server.header.proxy-authorization"):
+                self.assertFalse(keys.filter_evidence_key(
+                    key, UsingPipeline(key)), key)
+            for key in ("header.x-authorization", "header.referer"):
+                self.assertTrue(keys.filter_evidence_key(key), key)
 
     def test_never_shared_keys_match_whole_parts(self):
         """!

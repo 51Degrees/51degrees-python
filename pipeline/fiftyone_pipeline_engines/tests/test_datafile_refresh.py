@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -21,12 +21,14 @@
 # *********************************************************************
 
 import os
+import random
 import shutil
 import tempfile
 import threading
 import unittest
 from unittest import mock
 
+from fiftyone_pipeline_core.pipeline import Pipeline
 from fiftyone_pipeline_engines.datafile import DataFile
 from fiftyone_pipeline_engines.datafile_update_service import \
     DataFileUpdateService, UpdateStatus
@@ -79,6 +81,29 @@ class DataFileRefreshTests(unittest.TestCase):
 
         self.assertEqual([UpdateStatus.AUTO_UPDATE_SUCCESS], statuses)
         self.assertEqual(["Recording"], self.engine.refreshed)
+
+    def test_a_check_is_put_off_by_up_to_ten_minutes_by_default(self):
+        self.data_file.auto_update = True
+        self.data_file.file_system_watcher = False
+        service = DataFileUpdateService()
+        with mock.patch.object(threading, "Timer") as timer, \
+                mock.patch.object(
+                    random, "randint", side_effect=max) as randint:
+            service.register_data_file(self.data_file)
+        randint.assert_called_once_with(0, 600)
+        self.assertEqual(30 * 60 + 600, timer.call_args[0][0])
+
+    def test_data_held_in_memory_has_no_file_to_watch(self):
+        # The file system watcher is on by default.
+        self.engine.register_data_file(DataFile(
+            flow_element=self.engine, identifier="Recording",
+            data=b"version 1", auto_update=False))
+        with mock.patch.object(threading, "Timer") as timer:
+            pipeline = Pipeline([self.engine])
+        self.addCleanup(pipeline.close)
+        timer.assert_not_called()
+        self.assertTrue(self.engine.data_file.registered)
+        self.assertEqual(b"version 1", self.engine.data_file.data)
 
     def test_an_identifier_given_is_passed_on(self):
         self.data_file.refresh("Other")

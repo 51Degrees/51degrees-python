@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -47,7 +47,7 @@ SETTINGS = [
 
 # Options that keep the performance example short. They leave the data file
 # to the example.
-PERFORMANCE_OPTIONS = ["--record_limit", "200", "--workers", "1"]
+PERFORMANCE_OPTIONS = ["--record_limit", "200", "--threads", "1"]
 
 # The mixed example combines IP intelligence with device detection, which
 # is an optional dependency.

@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -38,6 +38,7 @@ from fiftyone_pipeline_examples.cloud.mixed.gettingstarted_web.app import (
 from fiftyone_pipeline_examples.example_utils import ExampleUtils
 
 from helpers import KEYS, cell_after, country_options, credentials
+from live_cloud import live_requests
 
 DESKTOP_CHROME = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "

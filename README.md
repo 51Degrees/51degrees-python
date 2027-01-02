@@ -6,6 +6,8 @@
 
 Our User-Agent parser for Python supports Device Detection, browser detection, mobile detection, and crawler detection on-premise or in the cloud. IP Intelligence adds IP geolocation, including IP to country data.
 
+An alternative to MaxMind, IP2Location, IPinfo, DB-IP and Digital Element.
+
 It reads User-Agent and User-Agent Client Hints, HTTP request headers that carry browser and device information. For cloud bot detection, Human Confidence reports confidence that a person is viewing the page.
 
 ## Install
@@ -31,7 +33,7 @@ own folder, which has its own README.
 
 | Product | Folder | PyPI packages |
 | --- | --- | --- |
-| Pipeline API | [pipeline](pipeline/readme.md) | `fiftyone_pipeline_core`, `_engines`, `_engines_fiftyone`, `_cloudrequestengine`, `_translation`, `_did`, `_derivedproperty` (not yet published) |
+| Pipeline API | [pipeline](pipeline/readme.md) | `fiftyone_pipeline_core`, `_engines`, `_engines_fiftyone`, `_cloudrequestengine`, `_translation`, `_did`, `_agentsignature`, `_derivedproperty` (not yet published) |
 | Device Detection | [device-detection](device-detection/readme.md) | `fiftyone_devicedetection`, `_shared`, `_cloud`, `_onpremise` |
 | IP Intelligence | [ip-intelligence](ip-intelligence/readme.md) | `fiftyone_ipintelligence`, `_shared`, `_cloud`, `_onpremise`, `_translation` |
 | Location | [location](location/readme.md) | `fiftyone_location` |
@@ -78,6 +80,11 @@ the on-premise engines and the data files.
 The packages support Python 3.10 and later. The
 [tested versions](https://51degrees.com/documentation/_product_summaries__tested_versions.html?utm_source=github&utm_medium=readme&utm_campaign=51degrees-python&utm_content=readme.md&utm_term=tested-versions)
 page lists the versions each release is tested against.
+
+On a free-threaded build of Python, lookups on several threads that share one
+on-premise engine run at the same time.
+[`ci/measure-threads.py`](ci/measure-threads.py) measures that. It is run by
+hand before a release, because the result depends on the machine.
 
 ## Versions
 

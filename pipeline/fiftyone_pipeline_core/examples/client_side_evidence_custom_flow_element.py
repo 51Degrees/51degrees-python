@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -39,6 +39,7 @@
 # not the Flow Data.
 
 import html
+from datetime import date
 
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_pipeline_core.web import json_response, webevidence
@@ -92,7 +93,7 @@ def getStarSign(month, day):
     elif (month == 5 and day >= 21) or (month == 6 and day <= 20):
         return "gemini"
 
-    elif (month == 6 and day >= 22) or (month == 7 and day <= 22):
+    elif (month == 6 and day >= 21) or (month == 7 and day <= 22):
         return "cancer"
 
     elif (month == 7 and day >= 23) or (month == 8 and day <= 23):
@@ -144,19 +145,17 @@ class AstrologyFlowElement(FlowElement):
         result = {}
         
         # Get the date of birth from the query string (submitted through 
-        # a form on the client side)
-        dateOfBirth = flowdata.evidence.get("query.dateOfBirth")
-        
-        if dateOfBirth:
+        # a form on the client side). There is no star sign when it isn't a
+        # date written as YYYY-MM-DD.
+        try:
+            born = date.fromisoformat(
+                flowdata.evidence.get("query.dateOfBirth") or "")
+        except ValueError:
+            born = None
 
-            dateOfBirth = dateOfBirth.split('-') 
+        if born:
+            result["starSign"] = getStarSign(born.month, born.day)
 
-            month = int(dateOfBirth[1]) 
-            day = int(dateOfBirth[2])
-
-            result["starSign"] = getStarSign(month, day)
-
-      
         # Serve some JavaScript to the user that will be used to save 
         # a cookie with the user's latitude in it
         result["getLatitude"] = """
@@ -167,13 +166,17 @@ class AstrologyFlowElement(FlowElement):
         });
         """
 
-        # Get the latitude from the above cookie
-        latitude = flowdata.evidence.get("cookie.latitude")
+        # Get the latitude from the above cookie. There is no hemisphere when
+        # it isn't a number.
+        try:
+            latitude = float(flowdata.evidence.get("cookie.latitude") or "")
+        except ValueError:
+            latitude = None
 
         # Calculate the hemisphere
-        if latitude:
+        if latitude is not None:
 
-            result["hemisphere"] = "Northern" if float(latitude) > 0 else "Southern"
+            result["hemisphere"] = "Northern" if latitude > 0 else "Southern"
           
         data = ElementDataDictionary(self, result)
 

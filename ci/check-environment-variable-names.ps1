@@ -27,11 +27,11 @@ $ErrorActionPreference = 'Stop'
 # What every name this repository defines starts with.
 $script:Prefix = '_51DEGREES_'
 
-# Names GitHub, the operating system, Python, pytest and Flask define. Any
-# name starting GITHUB_ is GitHub's.
+# Names GitHub, the operating system, Python, pip, pytest and Flask define. Any
+# name starting GITHUB_ is GitHub's, and GitHub sets CI on every runner.
 $script:PlatformNames = @(
-    'FLASK_APP', 'PATH', 'PSModulePath', 'PYTEST_ADDOPTS', 'PYTHON_GIL',
-    'PYTHONPATH', 'TEMP', 'TMP', 'TMPDIR')
+    'CI', 'FLASK_APP', 'NO_PROXY', 'PATH', 'PIP_RETRIES', 'PSModulePath',
+    'PYTEST_ADDOPTS', 'PYTHON_GIL', 'PYTHONPATH', 'TEMP', 'TMP', 'TMPDIR')
 $script:PlatformPrefixes = @('GITHUB_')
 
 # The names only CI uses. No customer sets them, so they have no _51DEGREES_

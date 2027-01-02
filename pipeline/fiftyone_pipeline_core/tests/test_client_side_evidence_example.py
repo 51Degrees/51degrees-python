@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -29,6 +29,7 @@ with both for the page's script."""
 import importlib.util
 import json
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 EXAMPLE = (Path(__file__).resolve().parents[1] / "examples" /
@@ -90,6 +91,29 @@ class ClientSideEvidenceExampleTests(unittest.TestCase):
         page = self.get_page(query_string={"dateOfBirth": DATE_OF_BIRTH})
 
         self.assertIn(f"<p>Your starsign is {STAR_SIGN}</p>", page)
+
+    def test_every_day_of_the_year_has_a_star_sign(self):
+        # A leap year, so that 29 February is one of the days.
+        first = date(2024, 1, 1)
+        days = [first + timedelta(days=day) for day in range(366)]
+
+        self.assertEqual([], [
+            str(day) for day in days
+            if not self.example.getStarSign(day.month, day.day)])
+
+    def test_page_asks_again_for_a_date_it_cannot_read(self):
+        for value in ("x", "1990-13-40", "1990-03"):
+            with self.subTest(value):
+                page = self.get_page(query_string={"dateOfBirth": value})
+
+                self.assertIn("name='dateOfBirth'", page)
+                self.assertNotIn("Your starsign is", page)
+
+    def test_page_leaves_out_the_hemisphere_for_a_latitude_it_cannot_read(self):
+        self.client.set_cookie(LATITUDE_COOKIE, "x")
+        page = self.get_page()
+
+        self.assertNotIn("<p>Look at the ", page)
 
     def test_page_gives_the_hemisphere_for_the_latitude_cookie(self):
         self.client.set_cookie(LATITUDE_COOKIE, NORTHERN_LATITUDE)

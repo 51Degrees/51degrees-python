@@ -10,6 +10,8 @@ This package contains shared code used by both the cloud and on-premise
 variants of the 51Degrees IP intelligence engines for the
 [51Degrees Pipeline API](https://51degrees.com/documentation/index.html?utm_source=pypi&utm_medium=package&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_shared&utm_term=introduction).
 
+An alternative to MaxMind, IP2Location, IPinfo, DB-IP and Digital Element.
+
 It is not intended to be used directly. See
 [fiftyone_ipintelligence](https://pypi.org/project/fiftyone-ipintelligence/)
 instead.
@@ -22,7 +24,7 @@ instead.
 
 ## Requirements
 
-* Python 3.8+
+* Python 3.10+
 * The `fiftyone_pipeline_core`, `fiftyone_pipeline_engines`,
   `fiftyone_pipeline_cloudrequestengine` and
   `fiftyone_pipeline_engines_fiftyone` packages

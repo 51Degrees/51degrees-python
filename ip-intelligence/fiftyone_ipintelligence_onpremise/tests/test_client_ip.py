@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -143,6 +143,7 @@ class ClientIpChoiceTests(unittest.TestCase):
                 ("203.0.113.1:8080", ("203.0.113.1", None)),
                 ("203.0.113.1:0", ("203.0.113.1", None)),
                 ("203.0.113.1:65535", ("203.0.113.1", None)),
+                ("203.0.113.1:0080", ("203.0.113.1", None)),
                 ("[2001:db8::1]", (None, "2001:db8::1")),
                 ("[2001:db8::1]:8080", (None, "2001:db8::1")),
                 ("[::ffff:8.8.8.8]:80", ("8.8.8.8", None))):

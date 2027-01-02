@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -65,6 +65,8 @@ from fiftyone_pipeline_did.did_client import (
 # https://github.com/51Degrees/specifications/blob/main/did-specification/package-surface.md
 # says the package's own tests may.
 from fiftyone_pipeline_did import _layout
+from fiftyone_pipeline_did.human_confidence_client import (
+    HumanConfidenceClient)
 from fiftyone_pipeline_did._layout import (
     MATCH_KEY_LENGTH,
     MATCH_KEY_OFFSET,
@@ -87,6 +89,7 @@ from .envelope import (
     since_of,
 )
 from .redirect_servers import RedirectServers
+from .test_hidden_text import NEAR
 
 RESOURCE = "AQAAAAAAAAA-resource"
 LICENCE = "licence-key-value"
@@ -2527,12 +2530,28 @@ class MalformedIdentifierTests(unittest.TestCase):
         self.assertEqual(0, len(self.transport.requests))
 
 
+def texts_of(error):
+    """Every text an exception holds, with those it came from."""
+    texts = []
+    seen = []
+    left = [error]
+    while left:
+        one = left.pop()
+        if one is None or one in seen:
+            continue
+        seen.append(one)
+        texts += [str(one), repr(one), repr(one.args), repr(vars(one)),
+                  repr(getattr(one, "object", None))]
+        left += [one.__cause__, one.__context__,
+                 getattr(one, "reason", None)]
+        left = [each for each in left if isinstance(each, BaseException)]
+    return texts
+
+
 class ErrorsHoldNoKeyTests(unittest.TestCase):
-    """A stand-in cloud that repeats the licence key, the sealed result and
-    the transaction it was sent back in an error answer. No part of any of
-    them is in the error the client raises, its body included, or in any log
-    record or warning, as the specification asks of every message:
-    https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
+    """The errors the client raises, their bodies included, with ``(hidden)``
+    for the License Key, the sealed result, and the transaction. See
+    https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
     """
 
     LICENCE_KEY = "LK7q9ZxW2mVb4Rt8"
@@ -2543,6 +2562,8 @@ class ErrorsHoldNoKeyTests(unittest.TestCase):
     STATUSES = (400, 401, 404, 500)
 
     def setUp(self):
+        # Python prepares its own expressions for a URL on the first request.
+        urllib.request.Request(ENDPOINT)
         self.transport = FakeTransport()
         self.client = DidClient(RESOURCE, self.LICENCE_KEY, ENDPOINT,
                                 transport=self.transport)
@@ -2635,6 +2656,297 @@ class ErrorsHoldNoKeyTests(unittest.TestCase):
                                      self.sent(self.transport.last()))
                     self.assertEqual(status, error.status_code)
                     self.assert_no_part(texts, (self.LICENCE_KEY,))
+
+    def test_each_key_of_several_is_hidden_in_any_letter_case(self):
+        client = DidClient(RESOURCE, "FIRSTKEY1,SECONDKEY2", ENDPOINT,
+                           transport=self.transport)
+        for status in self.STATUSES:
+            for sent in ("FIRSTKEY1", "secondkey2", "firstkey1%2csecondkey2"):
+                body = json.dumps({"errors": ["Refused " + sent]})
+                self.transport.answers["id/redeem"] = (status, body)
+                self.transport.answers["id/verify/"] = (status, body)
+                for call in (
+                        lambda: client.redeem(self.fod_id, self.SEALED),
+                        lambda: client.verify_detailed(self.fod_id)):
+                    with self.subTest(status=status, sent=sent):
+                        _, texts = self.raised(call)
+                        self.assertIn("Refused (hidden)", texts[0])
+                        for text in texts:
+                            self.assertNotIn("key1", text.lower())
+                            self.assertNotIn("key2", text.lower())
+
+    def refused(self, sealed, errors, status=400):
+        """The error of a redeem call the cloud answers with ``errors``."""
+        self.transport.answers["id/redeem"] = (
+            status, json.dumps({"errors": errors}))
+        with self.assertRaises(DidClientError) as raised:
+            run(self.client.redeem(self.fod_id, sealed))
+        return raised.exception
+
+    def test_a_sealed_result_of_letters_or_plus_signs_is_hidden(self):
+        for name, sealed in (
+                ("letters", "Ab1." * 250),
+                ("plus signs", "+" * 1000)):
+            with self.subTest(name):
+                error = self.refused(sealed, [
+                    "Refused " + self.LICENCE_KEY + " and " + sealed
+                    + " end"])
+                # The rest of the message is kept.
+                self.assertTrue(
+                    str(error) == "Refused (hidden) and (hidden) end")
+
+    def test_a_sealed_result_beside_a_text_close_to_it_is_hidden(self):
+        for name, sealed, almost in NEAR:
+            with self.subTest(name):
+                text = " ".join(
+                    ("Refused", self.LICENCE_KEY, "and", sealed, almost))
+                self.assertEqual(
+                    "Refused (hidden) and (hidden) " + almost,
+                    str(self.refused(sealed, [text])))
+
+    def test_a_sealed_result_is_hidden_beside_other_strings(self):
+        sealed = "b" * 100
+        entries = ["entry %d" % index for index in range(20)]
+        self.assertEqual(
+            " ".join(entries + ["(hidden)", "(hidden)"]),
+            str(self.refused(sealed, entries + [self.LICENCE_KEY, sealed])))
+
+    def test_what_replaced_the_key_is_not_searched(self):
+        for sealed in ("hidden", "hid", "n)"):
+            for status in self.STATUSES:
+                with self.subTest(sealed=sealed, status=status):
+                    error = self.refused(
+                        sealed, ["Refused " + self.LICENCE_KEY + "."], status)
+                    self.assertEqual({"errors": ["Refused (hidden)."]},
+                                     json.loads(error.body))
+                    self.assertIn("Refused (hidden).", str(error))
+
+    def test_the_error_is_the_same_for_every_value_that_overlaps_the_key(
+            self):
+        before = "Sorry, but this call was refused. The key is "
+        after = " for this account, sorry"
+        shown = before + "(hidden)" + after
+        for sealed in (self.LICENCE_KEY[-1] + after, "x" + after,
+                       before + self.LICENCE_KEY[0], before + "x",
+                       before + self.LICENCE_KEY[:5]):
+            with self.subTest(sealed=sealed):
+                error = self.refused(
+                    sealed, [before + self.LICENCE_KEY + after])
+                self.assert_no_part([str(error), error.body],
+                                    (self.LICENCE_KEY,))
+                self.assertEqual(shown, str(error))
+                self.assertEqual([shown], json.loads(error.body)["errors"])
+
+    def test_a_400_that_is_json_only_once_the_key_is_hidden(self):
+        client = DidClient(RESOURCE, 'KEY"QUOTED', ENDPOINT,
+                           transport=self.transport)
+        self.transport.answers["id/verify/"] = (
+            400, '{"errors": ["Refused KEY"QUOTED."]}')
+        with self.assertRaises(DidArgumentError) as raised:
+            run(client.verify_detailed(self.fod_id))
+        self.assertEqual("Refused (hidden).", str(raised.exception))
+        self.assertEqual('{"errors": ["Refused (hidden)."]}',
+                         raised.exception.body)
+
+    def test_a_key_with_a_line_break_is_hidden_in_the_error(self):
+        # Nothing listens here, and the header is refused before it matters.
+        for key in ("FIRSTKEY1\n", "FIRSTKEY1\nSECONDKEY2",
+                    "FIRSTKEY1\r\x01\xe9'\"\\SECONDKEY2"):
+            with self.subTest(key=key):
+                client = DidClient(RESOURCE, key, "http://127.0.0.1:9/")
+                with self.assertRaises(Exception) as raised:
+                    run(client.verify_detailed(self.fod_id))
+                self.assertIsInstance(raised.exception, ValueError)
+                for text in texts_of(raised.exception):
+                    self.assertNotIn("FIRSTKEY1", text)
+                    self.assertNotIn("SECONDKEY2", text)
+
+    def test_an_answer_that_worked_hides_the_key(self):
+        for key, sent in ((self.LICENCE_KEY, '"\\u004ck7q9ZxW2mVb4Rt8"'),
+                          ("123456789012", "123456789012")):
+            with self.subTest(sent=sent):
+                client = DidClient(RESOURCE, key, ENDPOINT,
+                                   transport=self.transport)
+                name = '"' + sent.strip('"') + '"'
+                self.transport.answers["id/redeem"] = (200, (
+                    '{"status": KEY, "context": KEY, "factors": {KEY: "match"}'
+                    ', "humanConfidence": null, "humanConfidenceNullReason": '
+                    'KEY, "note": ' + sent + '}').replace("KEY", name))
+                self.transport.answers["id/verify/"] = (200, (
+                    '{"valid": true, "humanConfidence": null, '
+                    '"humanConfidenceNullReason": KEY}').replace("KEY", name))
+                redeemed = run(client.redeem(self.fod_id, self.SEALED))
+                verified = run(client.verify_detailed(self.fod_id))
+                self.assertEqual("(hidden)", json.loads(redeemed.raw)["note"])
+                self.assertEqual("(hidden)", redeemed.status_raw)
+                self.assertEqual(["(hidden)"], list(redeemed.factors))
+                self.assertEqual(
+                    "(hidden)", verified.human_confidence_null_reason)
+                self.assert_no_part(
+                    [redeemed.raw, repr(redeemed), repr(vars(redeemed)),
+                     repr(verified)], (key, "k7q9ZxW2mVb4Rt8"))
+
+    def test_the_null_reason_of_a_redemption_has_no_value_the_call_sent(self):
+        answer = {"status": "success", "context": "verified",
+                  "humanConfidence": None, "otherNullReason": "%s %s",
+                  "humanConfidenceNullReason": "No %s, %s, and %s.",
+                  "note": "%s %s"}
+        sent = (self.SEALED, self.TRANSACTION)
+        reason = answer["humanConfidenceNullReason"]
+        given = {name: value % sent if value and "%s %s" in value else value
+                 for name, value in answer.items()}
+        self.transport.answers["id/redeem"] = \
+            self.transport.answers["hc/redeem"] = (200, json.dumps({
+                **given,
+                "humanConfidenceNullReason": reason % (
+                    *sent, self.LICENCE_KEY)}))
+        client = DidClient(RESOURCE, self.LICENCE_KEY, ENDPOINT,
+                           transport=self.transport)
+        other = HumanConfidenceClient(self.LICENCE_KEY, ENDPOINT,
+                                      transport=self.transport)
+        shown = reason % (("(hidden)",) * 3)
+        redeemed = run(client.redeem(self.fod_id, *sent))
+        self.assertEqual(shown, redeemed.human_confidence_null_reason)
+        for result in (redeemed, run(other.redeem(*sent))):
+            # All else is as it came.
+            self.assertEqual(
+                {**given, "humanConfidenceNullReason": shown},
+                json.loads(result.raw))
+        body = self.transport.answers["id/redeem"][1]
+        self.transport.answers["id/redeem"] = \
+            self.transport.answers["hc/redeem"] = (503, body)
+        for result in (run(client.redeem(self.fod_id, *sent)),
+                       run(other.redeem(*sent))):
+            self.assertEqual(
+                {**given, "humanConfidenceNullReason": shown},
+                json.loads(result.raw))
+
+    def test_an_answer_that_cannot_be_read_has_no_value_in_its_error(self):
+        class Status:
+            """A status that fails where it is read."""
+
+            def __int__(self):
+                raise own
+
+        text = " ".join((self.LICENCE_KEY, self.SEALED, self.TRANSACTION))
+        own = ValueError("no status for " + text)
+
+        async def send(request):
+            return status, b"{}"
+
+        client = DidClient(RESOURCE, self.LICENCE_KEY, ENDPOINT,
+                           transport=send)
+        for status in (Status(), "no status for " + text):
+            with self.subTest(status=type(status)), \
+                    self.assertRaises(ValueError) as raised:
+                run(client.redeem(self.fod_id, self.SEALED, self.TRANSACTION))
+            self.assertIn("no status for (hidden) (hidden) (hidden)",
+                          str(raised.exception))
+            if isinstance(status, Status):
+                self.assertIs(own, raised.exception)
+
+    def test_the_resource_key_stays_in_the_callers_own_error(self):
+        async def send(request):
+            raise ValueError("no route for " + RESOURCE)
+
+        client = DidClient(RESOURCE, self.LICENCE_KEY, ENDPOINT,
+                           transport=send)
+        with self.assertRaises(ValueError) as raised:
+            run(client.redeem(self.fod_id, self.SEALED, self.TRANSACTION))
+        self.assertEqual("no route for " + RESOURCE, str(raised.exception))
+
+    def test_a_failure_of_the_callers_transport_has_no_value_in_its_message(
+            self):
+        def text_of(request):
+            return "cannot send " + (request.data or b"").decode()
+
+        for make in (ValueError, urllib.error.URLError,
+                     lambda text: ConnectionError(5, text)):
+            async def send(request):
+                failure.append(make(text_of(request)))
+                failure[0].request = request
+                failure[0].__cause__ = cause
+                raise failure[0]
+
+            class Opener:
+                def open(self, request, timeout=None):
+                    asyncio.run(send(request))
+
+            for transport in (send, Opener()):
+                failure, cause = [], ValueError("cannot reach the server")
+                client = DidClient(RESOURCE, self.LICENCE_KEY, ENDPOINT,
+                                   transport=transport)
+                with self.subTest(make=make, transport=type(transport)), \
+                        self.assertRaises(Exception) as raised:
+                    run(client.redeem(self.fod_id, self.SEALED,
+                                      self.TRANSACTION))
+                error = raised.exception
+                self.assertIs(failure[0], error)
+                self.assertIn("license=(hidden)", str(error))
+                self.assertNotIn(self.LICENCE_KEY, str(error))
+                for value in (self.LICENCE_KEY, self.SEALED,
+                              self.TRANSACTION):
+                    self.assertNotIn(
+                        urllib.parse.quote_plus(value), str(error))
+                self.assertIn("transaction=(hidden)", str(error))
+                self.assertIn("sealedResult=(hidden)", str(error))
+                self.assertIn(self.LICENCE_KEY, error.request.data.decode())
+                self.assertIs(cause, error.__cause__)
+
+    def test_a_failure_keeps_its_type_whatever_the_sealed_result_is(self):
+        for sealed in ("e", "d", "5", "Error", "hidden"):
+            for own in (asyncio.CancelledError(), KeyboardInterrupt(),
+                        asyncio.TimeoutError("timed out"),
+                        ConnectionResetError(104, "reset by peer")):
+                async def send(request):
+                    raise own
+
+                own.code = "E_5 hidden"
+                client = DidClient(RESOURCE, self.LICENCE_KEY, ENDPOINT,
+                                   transport=send)
+                with self.subTest(sealed=sealed, kind=type(own)):
+                    # Not through asyncio.run, which ends on an interrupt.
+                    call = client.redeem(self.fod_id, sealed)
+                    with self.assertRaises(BaseException) as raised:
+                        call.send(None)
+                    self.assertIs(own, raised.exception)
+                    self.assertEqual("E_5 hidden", own.code)
+                    if isinstance(own, ConnectionResetError):
+                        self.assertEqual(104, own.errno)
+
+    def test_a_cancelled_call_stays_cancelled(self):
+        async def send(request):
+            await asyncio.sleep(3600)
+
+        client = DidClient(RESOURCE, self.LICENCE_KEY, ENDPOINT,
+                           transport=send)
+
+        async def cancelled():
+            task = asyncio.ensure_future(client.redeem(self.fod_id, "e"))
+            await asyncio.sleep(0)
+            task.cancel()
+            await asyncio.wait([task])
+            return task.cancelled()
+
+        self.assertTrue(run(cancelled()))
+
+    def test_a_failure_without_the_values_is_the_callers_own(self):
+        own = OSError(5, "no route")
+
+        async def send(request):
+            raise own
+
+        client = DidClient(RESOURCE, self.LICENCE_KEY, ENDPOINT,
+                           transport=send)
+        with self.assertRaises(OSError) as raised:
+            run(client.redeem(self.fod_id, self.SEALED))
+        self.assertIs(own, raised.exception)
+        self.assertEqual((5, "no route"), own.args)
+
+    def test_a_value_that_cannot_be_encoded_is_hidden_in_the_error(self):
+        with self.assertRaises(ValueError) as raised:
+            run(self.client.redeem(self.fod_id, self.SEALED + "\ud800"))
+        self.assert_no_part(texts_of(raised.exception), (self.SEALED,))
 
     def test_a_message_without_the_values_is_kept(self):
         self.transport.answers["id/redeem"] = (

@@ -395,6 +395,15 @@ draft and has no review requested. When a release is wanted, one pull request
 merges `rc` into `main`, and the "Only rc into main" check fails a pull request
 into `main` from any other branch.
 
+Before that pull request is merged, run `ci/measure-threads.py` once for
+`device-detection` and once for `ip-intelligence`, with free-threaded Python
+3.14 on a Linux machine that isn't virtual, and put what it prints in a comment
+on the pull request. It measures whether lookups on several threads wait for
+each other, which no test in the build does. The top of the script says what
+the figures mean. Where it says that something needs a look, don't merge until
+the cause is found. Where it couldn't measure, run it again or on another
+machine.
+
 ## History
 
 The four repositories were brought in with `git subtree add`, so commit SHAs

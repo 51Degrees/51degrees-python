@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -32,9 +32,17 @@ import copy
 import json
 import pickle
 import unittest
+from unittest import mock
+
+import requests
 
 from fiftyone_devicedetection_cloud.hardwareprofile_cloud import HardwareProfileCloud
 from fiftyone_pipeline_cloudrequestengine.clouddata import CloudData
+from fiftyone_pipeline_cloudrequestengine.cloudrequestengine import \
+    CloudRequestEngine
+from fiftyone_pipeline_cloudrequestengine.constants import \
+    Constants as CloudConstants
+from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_pipeline_engines.aspectdata import AspectData
 
 # A response of the shape the cloud service returns for a TAC lookup when
@@ -227,6 +235,42 @@ class HardwareProfileCloudTests(unittest.TestCase):
 
         self.assertEqual(
             "Apple", hardware.get("profiles")[0]["hardwarevendor"].value())
+
+
+class HardwareProfileRequestFailedTests(unittest.TestCase):
+    """!
+    After a failed cloud request each property says that the request failed,
+    as the properties page of the specification asks of a cloud engine.
+    """
+
+    def test_each_property_says_the_request_failed(self):
+        client = mock.Mock()
+        client.request.side_effect = requests.ConnectionError("Refused")
+        pipeline = PipelineBuilder({
+            "add_javascript_builder": False,
+            "use_setheader_properties": False,
+            "suppress_process_exceptions": True}) \
+            .add(CloudRequestEngine({
+                "resource_key": "test-resource-key",
+                "discovery_state": json.dumps({
+                    CloudConstants.DISCOVERY_STATE_EVIDENCE_KEYS:
+                        ["header.user-agent"],
+                    CloudConstants.DISCOVERY_STATE_ACCESSIBLE_PROPERTIES: {
+                        "Products": {"hardware": {"Properties": []}}}}),
+                "http_client": client})) \
+            .add(HardwareProfileCloud()).build()
+        self.addCleanup(pipeline.close)
+
+        data = pipeline.create_flowdata()
+        data.evidence.add("header.user-agent", "Mozilla/5.0")
+        data.process()
+
+        self.assertEqual(["cloud"], list(data.errors))
+        for name in ("profiles", "hardwarevendor"):
+            with self.assertRaises(Exception) as raised:
+                data.hardware.get(name)
+            self.assertIn("upstream cloud request failed",
+                          str(raised.exception))
 
 
 class HardwareProfileAspectDataTests(unittest.TestCase):

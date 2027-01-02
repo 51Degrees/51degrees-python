@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -68,18 +68,28 @@ class GettingStartedConsole():
         # For more information about builders in general see the documentation at
         # https://51degrees.com/documentation/_pipeline_api__concepts__configuration__builders__index.html?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-gettingstarted_console.py&utm_term=run
 
+        # Usage sharing is off for this example, as nothing adds a usage
+        # sharing element to this pipeline. In production turn it on, because
+        # the requests shared improve the data every user gets, by adding a
+        # ShareUsage element at the end of the configuration file, as the
+        # comment there shows.
+
         # Create the pipeline using the service provider and the configured options.
         pipeline = PipelineBuilder().add_logger(logger).build_from_configuration(config)
 
-        # carry out some sample detections, noting the properties that the
-        # resource key cannot return
-        missing = []
-        for values in self.EvidenceValues:
-            missing += self.analyseEvidence(values, pipeline, output)
+        # One pipeline serves every request, so an application makes it once
+        # and keeps it for as long as it runs. This one is closed at the end
+        # of the with block.
+        with pipeline:
+            # carry out some sample detections, noting the properties that the
+            # resource key cannot return
+            missing = []
+            for values in self.EvidenceValues:
+                missing += self.analyseEvidence(values, pipeline, output)
 
-        # Say once what to do about them.
-        if missing:
-            output(ExampleUtils.get_paid_key_note(missing, CONTACT_US))
+            # Say once what to do about them.
+            if missing:
+                output(ExampleUtils.get_paid_key_note(missing, CONTACT_US))
 
         ExampleUtils.print_find_out_more(FIND_OUT_MORE, output)
 
@@ -92,49 +102,51 @@ class GettingStartedConsole():
         # and usually consists of a number of HTTP Header field
         # values, in this case represented by a dictionary of header
         # name/value entries.
-        data = pipeline.create_flowdata()
+        # A FlowData is for one request. It is closed at the end of the with
+        # block, once the values needed have been read.
+        with pipeline.create_flowdata() as data:
+
+            message = []
+
+            # List the evidence
+            message.append("Input values:\n")
+            for key in evidence:
+                message.append(f"\t{key}: {evidence[key]}\n")
         
-        message = []
+            output("".join(message))
 
-        # List the evidence
-        message.append("Input values:\n")
-        for key in evidence:
-            message.append(f"\t{key}: {evidence[key]}\n")
-        
-        output("".join(message))
+            # Add the evidence values to the flow data
+            data.evidence.add_from_dict(evidence)
 
-        # Add the evidence values to the flow data
-        data.evidence.add_from_dict(evidence)
+            # Process the flow data.
+            data.process()
 
-        # Process the flow data.
-        data.process()
+            message = []
+            message.append("Results:\n")
 
-        message = []
-        message.append("Results:\n")
+            # Now that it's been processed, the flow data will have
+            # been populated with the result. In this case, we want
+            # information about the device, which we can get by
+            # asking for a result matching named "device"
+            device = data.device
 
-        # Now that it's been processed, the flow data will have
-        # been populated with the result. In this case, we want
-        # information about the device, which we can get by
-        # asking for a result matching named "device"
-        device = data.device
-
-        # Display the results of the detection, which are called
-        # device properties. See the property dictionary at
-        # https://51degrees.com/developers/property-dictionary?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-gettingstarted_console.py&utm_term=analyseevidence
-        # for details of all available properties.
-        # Read every property through the helper, which says why a value is
-        # missing rather than stopping the example. Whether a property needs
-        # a paid resource key is not decided here. The key is asked for each
-        # one, and any it cannot return is named in a note at the end, so
-        # the example stays right whatever the key includes.
-        missing = []
-        for label, property_name in self.DisplayProperties:
-            message.append(f"\t{label}: "
-                f"{ExampleUtils.get_human_readable(device, property_name)}\n")
-            if ExampleUtils.needs_paid_key(device, property_name):
-                missing.append(label)
-        output("".join(message))
-        return missing
+            # Display the results of the detection, which are called
+            # device properties. See the property dictionary at
+            # https://51degrees.com/developers/property-dictionary?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=fiftyone_devicedetection_examples-src-fiftyone_devicedetection_examples-cloud-gettingstarted_console.py&utm_term=analyseevidence
+            # for details of all available properties.
+            # Read every property through the helper, which says why a value is
+            # missing rather than stopping the example. Whether a property needs
+            # a paid resource key is not decided here. The key is asked for each
+            # one, and any it cannot return is named in a note at the end, so
+            # the example stays right whatever the key includes.
+            missing = []
+            for label, property_name in self.DisplayProperties:
+                message.append(f"\t{label}: "
+                    f"{ExampleUtils.get_human_readable(device, property_name)}\n")
+                if ExampleUtils.needs_paid_key(device, property_name):
+                    missing.append(label)
+            output("".join(message))
+            return missing
 
 
     # The properties this example shows, as the label to print and the

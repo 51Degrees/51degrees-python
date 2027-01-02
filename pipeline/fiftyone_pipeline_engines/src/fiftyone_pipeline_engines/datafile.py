@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -22,6 +22,13 @@
 
 import tempfile
 import datetime
+import warnings
+
+# The warning get_date_published gives.
+_GET_DATE_PUBLISHED_DEPRECATED = (
+    "get_date_published is deprecated and will be removed in version 5. Use "
+    "get_published_date, which gives None where the date isn't known.")
+
 
 class DataFile():
      
@@ -31,7 +38,7 @@ class DataFile():
 
     """
 
-    def __init__(self, flow_element, identifier, update_url_params = None, data = None, path = "", temp_directory = tempfile.gettempdir(), create_temp_copy = True, auto_update = True, file_system_watcher = True, polling_interval = 30, update_time_maximum_randomisation = 10, verify_md5 = True, decompress = True, download = True, verify_if_modified_since = True, update_on_start = False):
+    def __init__(self, flow_element, identifier, update_url_params = None, data = None, path = "", temp_directory = tempfile.gettempdir(), create_temp_copy = True, auto_update = True, file_system_watcher = True, polling_interval = 30, update_time_maximum_randomisation = 600, verify_md5 = True, decompress = True, download = True, verify_if_modified_since = True, update_on_start = False):
 
         """!
             
@@ -54,12 +61,14 @@ class DataFile():
         @type auto_update: bool
         @param: auto_update: whether to automatically update the datafile when required
         @type file_system_watcher: bool
-        @param file_system_watcher: whether to check the datafile's path for changes and update the connected FlowElement's data automatically when the file is changed in the operating system. When the FlowElement has a get_date_published_from_file method, a changed or downloaded file is loaded only when the date it gives for the file is later than get_date_published gives for the data in use
+        @param file_system_watcher: whether to check the datafile's path for changes and update the connected FlowElement's data automatically when the file is changed in the operating system. When the FlowElement has a get_date_published_from_file method, a changed or downloaded file is loaded only when the date it gives for the file is later than get_published_date gives for the data in use
         @type polling_interval: int
         @param polling_interval: How often to poll for updates to the datafile (minutes)
         @type update_time_maximum_randomisation : int
         @param update_time_maximum_randomisation :
-        Maximum randomisation offset in seconds to polling time interval
+        Maximum randomisation offset in seconds to polling time interval. It
+        is 10 minutes by default, so that servers started together don't all
+        ask for an update at the same time
         @type verify_md5 : bool
         @param verify_md5 : whether to check a 'content-md5' header in the data file update service against the datafile to verify its contents
         @type decompress: bool
@@ -77,10 +86,7 @@ class DataFile():
 
         self.flow_element = flow_element
         self.identifier = identifier
-        if update_url_params is None:
-            update_url_params = {}
-        else:
-            self.update_url_params = update_url_params
+        self.update_url_params = update_url_params
         self.temp_directory = temp_directory
         self.create_temp_copy = create_temp_copy
         self.auto_update = auto_update
@@ -113,9 +119,30 @@ class DataFile():
     def get_date_published(self):
         """!
         Function called to get the date the datafile was published
+        @deprecated: Use get_published_date, which gives None where the date
+        isn't known. This one gives today's date unless a class overrides
+        it, and will be removed in version 5.
         @returns date: Date the datafile was published
         """
+        warnings.warn(_GET_DATE_PUBLISHED_DEPRECATED, DeprecationWarning,
+                      stacklevel=2)
         return datetime.date.today()
+
+    def get_published_date(self):
+        """!
+        Function called to get the date the data in use was published. A
+        class that overrides get_date_published alone has the date that
+        gives.
+        @returns date: Date the data was published, or None when no data is
+        loaded or its date isn't known, which is the default. At the update
+        on start-up the data file update service then uses the date in the
+        header of the file in place, where the FlowElement has a
+        get_date_published_from_file method
+        """
+        older = self.get_date_published
+        if getattr(older, "__func__", None) is DataFile.get_date_published:
+            return None
+        return older()
 
     def get_next_update(self):
         """!
@@ -152,11 +179,34 @@ class DataFile():
     def get_update_url(self):
         """!
         Internal function that constructs the url for the datafile update service to use from the result of get_url_formatter
+        @returns string: URL, or None when there is none to download from
         """
         return self.get_url_formatter()
     
+    def _needs_license_key(self, url):
+        """!
+        Internal function that tells the data file update service whether
+        the update URL can't be used without a License Key it doesn't have
+        @type url: string
+        @param url: URL that get_update_url gave
+        @returns bool: False, unless a class knows of such a URL
+        """
+        return False
+
+    def _needs_data_to_start(self):
+        """!
+        Internal function that tells the data file update service whether
+        the engine can't start with no data. An update on start-up that
+        fails with no data in place is then raised to the caller
+        @returns bool: False, unless a class knows that its engine can't
+        """
+        return False
+
     def get_url_formatter(self):
         """!
         Function that constructs the url for the datafile update service to use
+        @returns string: URL, or None when there is none to download from
         """
+        if not self.update_url_params:
+            return None
         return self.update_url_params.url

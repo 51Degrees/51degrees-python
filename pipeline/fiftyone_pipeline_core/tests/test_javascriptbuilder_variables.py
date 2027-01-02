@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -27,8 +27,10 @@ from unittest import mock
 from parameterized import parameterized
 
 from fiftyone_pipeline_core import javascriptbuilder
+from fiftyone_pipeline_core.constants import Constants
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 
+from .classes.acceptseverykeyelement import AcceptsEveryKeyElement
 from .classes.memorylogger import MemoryLogger
 
 
@@ -78,8 +80,10 @@ class _Captured:
 def _render_variables(evidence, settings=None):
     js_settings = {"minify": False, "endpoint": "/json"}
     js_settings.update(settings or {})
+    # The parameters carry only the query values an element accepts.
     pipeline = PipelineBuilder(
-        {"javascript_builder_settings": js_settings}).build()
+        {"javascript_builder_settings": js_settings}) \
+        .add(AcceptsEveryKeyElement()).build()
     flowdata = pipeline.create_flowdata()
     for key, value in evidence.items():
         flowdata.evidence.add(key, value)
@@ -149,6 +153,19 @@ class JavaScriptBuilderVariablesTests(unittest.TestCase):
             {"mark": "kept"}, json.loads(variables["_parameters"]))
         self.assertNotIn("a-sealed-result", json.dumps(variables))
         self.assertNotIn("a-page-id", json.dumps(variables))
+
+    def test_parameters_leave_out_what_is_never_passed_on(self):
+        """The element accepts every key, and the script still has none of
+        these. A longer name is another parameter."""
+
+        evidence = {key: "left-out"
+                    for key in Constants.EVIDENCE_NEVER_PASSED_ON}
+        evidence.update({"QUERY.Host": "left-out", "query.my-host": "kept"})
+        variables = _render_variables(evidence)
+
+        self.assertEqual(
+            {"my-host": "kept"}, json.loads(variables["_parameters"]))
+        self.assertNotIn("left-out", json.dumps(variables))
 
     def test_url_carries_no_query_string(self):
         """The callback URL is the protocol, the host and the endpoint and

@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -26,7 +26,7 @@ from fiftyone_pipeline_engines.engine import Engine
 from fiftyone_pipeline_core.aspectproperty_value import AspectPropertyValue
 from fiftyone_pipeline_core.jsonbundler import WKT_TYPES
 
-from .clouddata import CloudData
+from .clouddata import CloudData, CloudRequestFailedService
 from .clouddata import \
     OnPremiseMissingPropertyService as CloudMissingPropertyService
 from .constants import Constants
@@ -91,6 +91,10 @@ class CloudEngine(Engine):
 
         # Whether set_cache has logged that this engine ignores a cache.
         self._cache_ignored_logged = False
+        # Whether to log a key that carries no properties for this engine.
+        # Set it False in an engine whose product only comes with some
+        # requests.
+        self.warns_on_missing_product = True
 
     def get_evidence_key_filter(self):
 
@@ -139,6 +143,46 @@ class CloudEngine(Engine):
         """
 
         return self.process_internal(flowdata)
+
+    def _cloud_request_failed(self, flowdata):
+
+        """!
+        Whether the CloudRequestEngine raised an error for this FlowData
+        and left no response in it.
+        """
+
+        if (self._request_engine is None
+                or self._request_engine.datakey not in flowdata.errors):
+            return False
+        for key in (Constants.RESPONSE_DATA_KEY, Constants.OLD_DATA_KEY):
+            try:
+                if flowdata.get(key) is not None:
+                    return False
+            except Exception:  # pylint: disable=broad-exception-caught
+                pass
+        return True
+
+    def _set_failed_request_data(self, flowdata):
+
+        """!
+        Where the request to the cloud service failed, give data with no
+        values, each property of which says so. An engine with a
+        process_internal of its own calls this first.
+
+        @type flowdata: FlowData
+        @param flowdata: the FlowData being processed
+        @rtype: bool
+        @return: whether the request failed, so there is nothing to process
+        """
+
+        if not self._cloud_request_failed(flowdata):
+            return False
+        self._log("info", "The engine with key " + self.datakey + " did "
+                  "not process, because the cloud request failed.")
+        data = CloudData(self, {})
+        data.missing_property_service = CloudRequestFailedService()
+        flowdata.set_element_data(data)
+        return True
 
     def on_registration(self, pipeline):
  
@@ -219,7 +263,8 @@ class CloudEngine(Engine):
             # at all. That is not a configuration error, so the engine has
             # no properties and the missing product is logged here, once.
             if not self.datakey in carried:
-                log("warning", "The key in use does not include access to any properties under the engine with key " + self.datakey +  " that was added to the pipeline. For more details on resource keys, see our explainer: https://51degrees.com/documentation/_services__cloud__resource_keys.html?utm_source=code&utm_medium=comment&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-src-fiftyone_pipeline_cloudrequestengine-cloudengine.py&utm_term=engine-properties-not-accessible " + "Available engine data keys are: " + str([e for e in carried]))
+                if getattr(self, "warns_on_missing_product", True):
+                    log("warning", "The key in use does not include access to any properties under the engine with key " + self.datakey +  " that was added to the pipeline. For more details on resource keys, see our explainer: https://51degrees.com/documentation/_services__cloud__resource_keys.html?utm_source=code&utm_medium=comment&utm_campaign=51degrees-python&utm_content=fiftyone_pipeline_cloudrequestengine-src-fiftyone_pipeline_cloudrequestengine-cloudengine.py&utm_term=engine-properties-not-accessible " + "Available engine data keys are: " + str([e for e in carried]))
                 self.properties = {}
             else:
                 self.properties = carried[self.datakey]
@@ -314,10 +359,17 @@ class CloudEngine(Engine):
         This organises and parses data returned from the Cloud Request Engine
         and adds it to the FlowData
 
+        Where the request to the cloud service failed there is nothing to
+        process. The CloudRequestEngine has given the error, so this engine
+        adds none, and each property of its data says the request failed.
+
         @type flowdata: FlowData
         @param flowdata: FlowData to process
 
         """
+
+        if self._set_failed_request_data(flowdata):
+            return
 
         # The CloudRequestEngine has processed first, so its discovery may
         # have completed since this engine last looked.

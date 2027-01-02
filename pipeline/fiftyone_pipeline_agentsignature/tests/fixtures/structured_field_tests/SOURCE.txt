@@ -1,0 +1,21 @@
+Structured field conformance test suite of the IETF HTTP Working Group.
+
+Repository: https://github.com/httpwg/structured-field-tests
+Commit:     1e280c3ed9ffe0ca5fdb1d97219dddc389007677
+
+License:    BSD 3-Clause, copyright (c) 2018- IETF Trust and the persons
+            identified as authors of the code. The full notice and
+            disclaimer are in LICENSE.md in this folder, kept verbatim as
+            the license requires.
+
+The files are the ones that bear on what the agent signature package parses,
+which is a dictionary or a single item: binary.json, boolean.json,
+dictionary.json, examples.json, item.json, key-generated.json, number.json,
+param-dict.json, string-generated.json, string.json, token-generated.json and
+token.json. The bare list files are left out because the package never parses
+a bare list, and the date and display string files because the parser reads
+only the RFC 8941 types the three Web Bot Auth headers use.
+
+The JSON files and LICENSE.md are held exactly as downloaded and must not be
+edited. A refresh means downloading them again and recording the new commit
+here.

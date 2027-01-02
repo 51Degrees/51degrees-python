@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -68,6 +68,13 @@ class Messages():
         "'{}' cannot be read from the '{}' ElementData, because its "
         "FlowData has been closed. Read the values needed before closing "
         "the FlowData.")
+
+    # The evidence a Flow Element accepts could not be read for a client-side
+    # response. This takes the data key of each element, with the type of the
+    # exception it raised, as one format argument.
+    CLIENT_SIDE_FILTER_NOT_READ = (
+        "The evidence accepted by {} could not be read, so the client-side "
+        "response has no ETag and no max-age.")
 
     # The usage sharing element is not the last Flow Element. This takes the
     # element's class name, its position counting from 1 and the number of

@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -22,8 +22,8 @@
 
 """Where the tests that call the live 51Degrees cloud service find their
 resource key, what they skip with when there is none, and what they
-fail with when the answer lacks what they asked for. Also how a test reads a setting from an
-environment variable.
+fail with when the answer lacks what they asked for. Also how long they wait
+for an answer, and how a test reads a setting from an environment variable.
 
 The same file is in each test folder whose tests read a setting from the
 environment. A test with no key skips, naming the variable it reads,
@@ -32,6 +32,11 @@ it runs them, so a run that called nothing is not taken for a pass.
 """
 
 import os
+import socket
+import time
+from unittest import mock
+
+import pytest
 
 # The key that carries every property, which a test reads unless it names
 # another.
@@ -45,6 +50,60 @@ ACCESSIBLE_PROPERTIES_URL = (
     "https://cloud.51degrees.com/api/v4/accessibleproperties?resource=<key>")
 
 CREATE_KEY_URL = "https://51degrees.com/configure?utm_source=code&utm_medium=example&utm_campaign=51degrees-python&utm_content=live_cloud.py&utm_term=resource-key-required"
+
+
+# How long a request of a live test waits for the cloud service, in seconds.
+# The engine's own default is 2, and a request took longer than that in 3 of
+# 207 jobs on the CI runners. The Node tests wait 15 too.
+LIVE_TIMEOUT_SECONDS = 15
+
+# How often a live test looks for the service's name when it isn't found, and
+# the seconds between. A macOS runner lost the name for a second or more.
+NAME_ATTEMPTS = 6
+NAME_PAUSE_SECONDS = 5
+
+
+def name_not_found(error):
+    """Whether a request failed because the host's name wasn't found."""
+    seen = set()
+    while error is not None and id(error) not in seen:
+        if isinstance(error, socket.gaierror):
+            return True
+        seen.add(id(error))
+        error = error.__cause__ or error.__context__
+    return False
+
+
+def with_time_for_the_live_cloud(request, sleep=time.sleep):
+    """The request method of the Cloud Request Engine's client, with the time
+    and the attempts above."""
+    def patient(self, type, url, content, originHeader, timeout_seconds=None):
+        for attempt in range(1, NAME_ATTEMPTS + 1):
+            try:
+                return request(self, type, url, content, originHeader,
+                               LIVE_TIMEOUT_SECONDS)
+            except OSError as error:
+                if attempt == NAME_ATTEMPTS or not name_not_found(error):
+                    raise
+            sleep(NAME_PAUSE_SECONDS)
+    return patient
+
+
+def live_client():
+    """Gives every engine built from here on time for the live service, until
+    the patch is stopped."""
+    from fiftyone_pipeline_cloudrequestengine.requestclient import (
+        RequestClient)
+    return mock.patch.object(
+        RequestClient, "request",
+        with_time_for_the_live_cloud(RequestClient.request))
+
+
+@pytest.fixture(scope="module", autouse=True)
+def live_requests():
+    """Used by every test of a module that imports it."""
+    with live_client():
+        yield
 
 
 def read_environment(name):
@@ -93,10 +152,14 @@ def no_resource_key(product, asks_for, several=False,
         f"Create a key at {CREATE_KEY_URL}.")
 
 
-def answered_without(thing, reason, product):
-    """What to fail with when the cloud answered without the thing asked
-    for. reason is the cloud's null reason, or None when it gave none."""
+def answered_without(thing, reason, product, names=RESOURCE_KEY_NAMES):
+    """What to fail with when the cloud answered the resource key set under
+    the names without the thing asked for. reason is the cloud's null
+    reason, or None when it gave none. The message names the variable that
+    holds the key, never the key."""
     return (
-        f"The cloud answered without {thing} "
+        f"The resource key in {' or '.join(names)} got an answer from the "
+        f"live 51Degrees cloud service without {thing} "
         f"({reason or 'no reason given'}), which is what a key that does "
-        f"not carry {product} gets.")
+        f"not carry {product} gets. To see the products a key carries, "
+        f"open {ACCESSIBLE_PROPERTIES_URL}.")

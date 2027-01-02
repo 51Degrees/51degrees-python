@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -33,6 +33,7 @@ from fiftyone_pipeline_core import javascriptbuilder
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_pipeline_core.sequenceelement import SequenceElement
 
+from .classes.acceptseverykeyelement import AcceptsEveryKeyElement
 from .classes.exampleflowelement1 import ExampleFlowElement1
 
 
@@ -59,7 +60,8 @@ def rendered_variables(evidence):
     pipeline holding the Sequence Element has processed the evidence given."""
 
     pipeline = PipelineBuilder({"javascript_builder_settings": {
-        "minify": False, "endpoint": "/json"}}).build()
+        "minify": False, "endpoint": "/json"}}) \
+        .add(AcceptsEveryKeyElement()).build()
     data = pipeline.create_flowdata()
     for key, value in evidence.items():
         data.evidence.add(key, value)

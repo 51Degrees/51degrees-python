@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -22,15 +22,18 @@
 
 """Each on-premise console example that turns usage sharing off says that
 production deployments should turn it on, as
-ip-intelligence-specification/required-examples.md line 241 asks."""
+ip-intelligence-specification/required-examples.md line 241 asks. No cloud
+console example shares usage, so each one says the same, and how."""
 
 import os
 import re
 import unittest
 
-ONPREMISE = os.path.join(
+EXAMPLES = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "src",
-    "fiftyone_ipintelligence_examples", "onpremise")
+    "fiftyone_ipintelligence_examples")
+ONPREMISE = os.path.join(EXAMPLES, "onpremise")
+CLOUD = os.path.join(EXAMPLES, "cloud")
 
 # The lines before a usage_sharing setting that the comment must be among.
 LINES_BEFORE = 4
@@ -53,6 +56,17 @@ class UsageSharingCommentTests(unittest.TestCase):
                     with self.subTest(example=name, line=index + 1):
                         self.assertIn("production", before)
         self.assertGreater(found, 0)
+
+    def test_each_cloud_console_example_says_how_to_share_in_production(self):
+        names = [name for name in sorted(os.listdir(CLOUD))
+                 if name.endswith("_console.py")]
+        self.assertEqual(5, len(names))
+        for name in names:
+            with open(os.path.join(CLOUD, name), encoding="utf-8") as file:
+                source = file.read()
+            with self.subTest(example=name):
+                self.assertIn("In production turn it on", source)
+                self.assertIn("ShareUsage element", source)
 
 
 if __name__ == "__main__":

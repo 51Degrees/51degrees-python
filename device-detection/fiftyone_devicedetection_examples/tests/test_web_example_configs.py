@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -57,6 +57,18 @@ class WebExampleConfigTests(unittest.TestCase):
                 self.assertEqual({}, flowdata.errors)
                 self.assertIn(
                     "json", flowdata.get("jsonbundler").as_dictionary())
+
+    def test_the_share_percentage_is_from_0_to_1(self):
+        # 1 shares every request. A number above it does too, so lowering one
+        # from 100 to 10 would change nothing.
+        for example in WEB_EXAMPLES:
+            with self.subTest(example):
+                config = json.loads(
+                    EXAMPLES.joinpath(example, "config.json").read_text())
+                share = [element["elementParameters"]["share_percentage"]
+                         for element in config["PipelineOptions"]["Elements"]
+                         if element["elementName"] == "ShareUsage"]
+                self.assertEqual([1], share)
 
 
 if __name__ == "__main__":

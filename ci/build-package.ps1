@@ -4,6 +4,7 @@ param (
 )
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot 'packages.ps1')
+. (Join-Path $PSScriptRoot 'pip-retries.ps1')
 
 # Builds the packages this publish releases, each at its own version from the
 # release plan. When nothing is to be released, every package is built at its

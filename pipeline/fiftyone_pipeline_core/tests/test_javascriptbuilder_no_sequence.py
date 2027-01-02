@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -35,6 +35,8 @@ from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.javascriptbuilder import JavascriptBuilderElement
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
 from fiftyone_pipeline_core.sequenceelement import SequenceElement
+
+from .classes.acceptseverykeyelement import AcceptsEveryKeyElement
 
 
 class StandInJsonBuilder(FlowElement):
@@ -72,11 +74,13 @@ class StandInSequenceElement(FlowElement):
 def render(evidence, sequence_element=False, stand_in=None):
     """Render the script from a pipeline that differs only in which Sequence
     Element it holds, if any. The real JSON bundler refuses a pipeline with no
-    sequence number, so a stand-in gives the builder its JSON."""
+    sequence number, so a stand-in gives the builder its JSON. Another element
+    accepts every key, so the builder could read each value given."""
 
     builder = PipelineBuilder({
         "add_javascript_builder": False,
         "use_setheader_properties": False})
+    builder = builder.add(AcceptsEveryKeyElement())
     if sequence_element:
         builder = builder.add(SequenceElement())
     if stand_in is not None:

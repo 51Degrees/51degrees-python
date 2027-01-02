@@ -25,9 +25,19 @@ Engines created by 51Degrees:
 
 The `fiftyone_pipeline_core.web` module helps use a Pipeline in a Flask web
 application. `webevidence` takes the evidence from a request,
-`set_response_header` sets the response headers the results ask for, and
+`set_response_header` sets the response headers the results ask for, adding
+to the value of a header the response already has, and
 `javascript_response` and `json_response` answer the requests of the
-client-side JavaScript.
+client-side JavaScript. The script's callbacks carry a value from the
+script's address, such as `?tenant=acme`, only where a FlowElement in the
+Pipeline accepts its key, which is `query.tenant`. A FlowElement can still
+read it with `flowdata.evidence.get("query.tenant")` when none accepts it,
+if the Pipeline has a JavaScript Builder. `PipelineBuilder.build()` adds one
+unless you turn it off, and a Pipeline from a configuration file has one
+only if the file lists it. If the value can change what your FlowElement
+gives, accept its key too. After processing that records no error, any other
+value that no FlowElement accepts or keeps is in
+`flowdata.evidence.get_unaccepted()`, and `get` gives `None` for it.
 
 A Flow Data cannot be used by two threads at once. Create one for each
 request, use it only in the code that handles that request, and close it
@@ -58,9 +68,13 @@ def index():
 
 Some flow elements reuse their element data from one request to the next. When a flow data is closed, by calling `close()` or at the end of a `with` block, its element data goes back to a pool, and a later request gets a copy of it. So read the values you need before the flow data is closed. A reference to element data, such as `flowdata.device`, that you keep after that raises an exception when you read a property from it, and never gives you another request's values. A value you've already read is unchanged.
 
+## The text of an error
+
+When an element raises an error, the Pipeline keeps and logs its traceback as text. An error given to `set_error` is kept with the text given. The text is logged where it is a string and the error names an element, and otherwise the log entry has no text. The Pipeline first gives the text to the `error_log_text` method of each element, in the order the elements were added. An element can return the text with some of its values left out. By default the text comes back as it is. The agent signature element gives the addresses and key ids it logs to the same methods, with `None` as the error. An error object that can't be written to is kept as it is, and the log entry has the changed text.
+
 ## Requirements
 
-* Python 3.8+
+* Python 3.10+
 * The `flask` python library to run the web examples
 
 ## Find out more

@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -174,9 +174,13 @@ def stage_native_source():
 
 stage_native_source()
 
+# SWIGPYTHON_NOGIL makes the native module declare that it runs without the
+# global interpreter lock on free-threaded builds of Python. Every native
+# object a call changes is locked for that call (see free_threading.i).
 define_macros = [
     ('FIFTYONE_DEGREES_LARGE_DATA_FILE_SUPPORT', '1'),
-    ('FIFTYONE_DEGREES_REDUCED_FILE', '1')]
+    ('FIFTYONE_DEGREES_REDUCED_FILE', '1'),
+    ('SWIGPYTHON_NOGIL', None)]
 extra_compile_args = [
     '-DFIFTYONE_DEGREES_LARGE_DATA_FILE_SUPPORT=1',
     '-DFIFTYONE_DEGREES_REDUCED_FILE=1']
@@ -280,7 +284,7 @@ setup(
         "Documentation": "https://51degrees.com/documentation/_ip_intelligence__index.html?utm_source=pypi&utm_medium=package&utm_campaign=51degrees-python&utm_content=fiftyone_ipintelligence_onpremise&utm_term=documentation",
         "Source": "https://github.com/51Degrees/51degrees-python",
     },
-    description = """IP Intelligence and IP geolocation for Python that finds an IP address's likely location (country, region, town, and coordinates), connection type, and network by reading a data file on your server. An alternative to MaxMind and IPinfo.""",
+    description = """IP Intelligence and IP geolocation for Python that finds an IP address's likely location (country, region, town, and coordinates), connection type, and network by reading a data file on your server. An alternative to MaxMind, IP2Location, IPinfo, DB-IP and Digital Element.""",
     keywords=[
         "51degrees",
         "ip-intelligence",
@@ -290,7 +294,10 @@ setup(
         "asn",
         "ip-to-country",
         "maxmind",
-        "ipinfo"
+        "ipinfo",
+        "ip2location",
+        "db-ip",
+        "digital-element"
     ],
     long_description=read("readme.md"),
     long_description_content_type="text/markdown",
@@ -308,7 +315,8 @@ setup(
         # The first version with ElementDataPool, which the engine of this
         # package keeps its Element Data in for reuse.
         "fiftyone_pipeline_core>=4.5.44",
-        # The release this package is built and tested with.
-        "fiftyone_pipeline_engines>=4.5.44",
+        # The first version whose data file update service asks a data file
+        # for get_published_date.
+        "fiftyone_pipeline_engines>=4.6.3",
     ],
 )

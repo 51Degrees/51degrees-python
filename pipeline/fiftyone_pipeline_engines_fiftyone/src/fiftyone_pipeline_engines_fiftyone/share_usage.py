@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -25,21 +25,25 @@ import re
 import json
 import gzip
 import ipaddress
+import os
 import platform
 import socket
 import datetime
 import threading
 import time
 import uuid
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from importlib import metadata
 from importlib.metadata import version
+from urllib.parse import urljoin, urlsplit
 
 import requests
 from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
     BasicListEvidenceKeyFilter
 from fiftyone_pipeline_engines.engine import Engine
 
+from ._passed_on import passed_on_value
 from .share_usage_backoff import ShareUsageBackOff, \
     FAILURES_TO_ENTER_RECOVERY_DEFAULT, FAILURES_WINDOW_SECONDS_DEFAULT, \
     INITIAL_RECOVERY_DELAY_SECONDS_DEFAULT, \
@@ -92,6 +96,7 @@ def _read_sequence(value):
 # added to the usage data being sent.
 SHARE_USAGE_MAX_EVIDENCE_LENGTH = 10000
 
+# Kept because it is a public name. A message no longer carries it.
 SHARE_USAGE_VERSION = '1.1'
 
 # The default number of seconds to wait for the server connection before failing the request when sending usage data
@@ -117,6 +122,9 @@ CLEANUP_POLL_SECONDS = 0.01
 # and then once for every this many more, never one for each entry.
 QUEUE_FULL_LOG_EVERY_ENTRIES = 1000
 
+# An error is logged for the first and then once for every this many.
+FAILURE_LOG_EVERY_REQUESTS = 1000
+
 # The most characters of an answer's content that are logged.
 LOGGED_CONTENT_CHARACTERS = 500
 
@@ -130,13 +138,71 @@ LONGEST_WAIT_SECONDS = 86400
 INVARIANT_VALUES_INTERVAL_SECONDS = 3600
 
 
+def _read_ignored_evidence(entries):
+    """!
+    The entries of an ignore flow data evidence filter, each as the evidence
+    key in lower case and the value.
+
+    @type entries: list or str
+    @param entries: Entries of the form key:value, as a list or in a string
+    separated by commas, or None
+    @rtype: list
+    @return: The keys and values
+    """
+
+    if isinstance(entries, str):
+        entries = [entry for entry in entries.split(",") if entry.strip()]
+    ignored = []
+    for entry in entries or ():
+        # The value is all that follows the first colon, so it can hold
+        # colons of its own.
+        key, separator, value = str(entry).strip().partition(":")
+        key = key.strip().lower()
+        if not separator or not key:
+            raise ValueError(
+                "ignore_flow_data_evidence_filter takes entries of the form "
+                f"evidence key:value, and '{entry}' is not one.")
+        ignored.append((key, value))
+    return ignored
+
+
+def qualified_name(flow_element):
+    """!
+    The name of a flow element's class, with the module it is in.
+    """
+    element_type = type(flow_element)
+    return f"{element_type.__module__}.{element_type.__qualname__}"
+
+
 def devices_message(entries):
     """!
     The text of one message, being the queued Device entries inside the
     Devices element.
     """
-    return (f'<Devices version="{SHARE_USAGE_VERSION}">'
-            f'{"".join(entries)}</Devices>')
+    return f'<Devices>{"".join(entries)}</Devices>'
+
+
+def _new_event(is_set):
+    event = threading.Event()
+    if is_set:
+        event.set()
+    return event
+
+
+def _after_fork(held):
+    usage = held()
+    if usage is not None:
+        usage._after_fork()
+
+
+def _settle_answer(response, *args, **kwargs):
+    # Called with each answer to a message, to settle which is the final one.
+    location = response.headers.get("Location")
+    if location is not None and \
+            urlsplit(response.url).scheme == "https" and \
+            urlsplit(urljoin(response.url, location)).scheme != "https":
+        del response.headers["Location"]
+    return response
 
 
 class ShareUsage(Engine):
@@ -163,7 +229,8 @@ class ShareUsage(Engine):
         initial_recovery_delay_seconds = INITIAL_RECOVERY_DELAY_SECONDS_DEFAULT,
         max_recovery_delay_seconds = MAX_RECOVERY_DELAY_SECONDS_DEFAULT,
         recovery_multiplier = RECOVERY_MULTIPLIER_DEFAULT,
-        share_all_query_string_parameters = True):
+        share_all_query_string_parameters = True,
+        ignore_flow_data_evidence_filter = None):
         """!
         Constructor for ShareUsage element
         
@@ -194,10 +261,11 @@ class ShareUsage(Engine):
         @param query_whitelist: Deprecated, and has no effect. A query
         string or HTTP form parameter is shared only when its name starts
         with '51D_' or the Pipeline uses it as evidence, whatever the
-        settings.
+        settings, apart from the evidence that is never shared.
         @type header_blacklist: list or str
         @param header_blacklist: By default, all HTTP headers
-        except Cookie are shared.
+        except Authorization, Cookie, and Proxy-Authorization are shared,
+        and Referer is shared without its query string.
         Individual headers can be excluded from sharing by adding them
         to this list, or to a string of names separated by commas.
         @type share_percentage : float
@@ -206,10 +274,14 @@ class ShareUsage(Engine):
         @type share_all: bool
         @param share_all: If True, all evidence is shared apart from the
         email address, the salt used for hashed email identifiers, the
-        request's query string and path, every cookie whose name does not
-        start with '51D_', and every query string or HTTP form parameter
-        whose name does not start with '51D_' and that the Pipeline does
-        not use as evidence. False by default.
+        request's query string and path, the Authorization and
+        Proxy-Authorization headers, the query string of the Referer header,
+        the query keys in the core package's
+        Constants.EVIDENCE_NEVER_PASSED_ON, a sealed Human Confidence result
+        and its page id, every cookie whose name does not start with
+        '51D_', and every query string or HTTP form parameter whose name
+        does not start with '51D_' and that the Pipeline does not use as
+        evidence. False by default.
         @type share_all_query_string_parameters: bool
         @param share_all_query_string_parameters: Deprecated, and has no
         effect, as query_whitelist.
@@ -233,6 +305,13 @@ class ShareUsage(Engine):
         @type recovery_multiplier: float
         @param recovery_multiplier: What the pause is multiplied by each time
         the send tried when a pause ends fails. 2.0 by default.
+        @type ignore_flow_data_evidence_filter: list or str
+        @param ignore_flow_data_evidence_filter: Requests not to share, as
+        entries of the form key:value in a list, or in a string separated by
+        commas, such as 'header.user-agent:my-monitor'. A request with
+        evidence of that key and exactly that value is not shared. The key
+        is compared without regard to letter case, and the value is all that
+        follows the first colon. None by default, which shares every request.
         """
 
         super(ShareUsage, self).__init__()
@@ -243,6 +322,9 @@ class ShareUsage(Engine):
         header_blacklist = _split_names(header_blacklist)
 
         self.query_whitelist = query_whitelist
+
+        self._ignored_evidence = _read_ignored_evidence(
+            ignore_flow_data_evidence_filter)
 
         self.header_blacklist = header_blacklist
 
@@ -289,6 +371,9 @@ class ShareUsage(Engine):
         # The entries discarded since the queue last had room.
         self._discarded = 0
 
+        # The errors in a row.
+        self._failures = 0
+
         # A message holds at most twice the requested package size.
         self._message_size = 2 * requested_package_size
 
@@ -327,7 +412,7 @@ class ShareUsage(Engine):
 
         # Written to every record as its ProcessId. Created here and never
         # stored, so an element built again, in this process or another,
-        # has a new one.
+        # has a new one. Processes forked once it is built share it.
         self.process_id = str(uuid.uuid4())
 
         # The clock, in seconds, that the hour between writes of the values
@@ -350,24 +435,78 @@ class ShareUsage(Engine):
         # then carry an empty ServerIP.
         self._server_ip = None
         self._server_ip_found = threading.Event()
-        threading.Thread(
-            target=self._look_up_server_ip, name="ShareUsageServerIP",
-            daemon=True).start()
+        # True where the lookup has to be started in this process.
+        self._server_ip_needed = False
+        self._start_server_ip_lookup()
 
+        # Holds the thread pool once one has been made, under its name.
+        self._made = {}
+
+        if hasattr(os, "register_at_fork"):
+            # A weak reference, so that the element can still be collected.
+            held = weakref.ref(self)
+            os.register_at_fork(after_in_child=lambda: _after_fork(held))
+
+    @property
+    def thread_pool(self):
+        """!
+        The thread pool of this process that sends the usage data. It is made
+        at its first use in the process and not with the element, because a
+        server can fork its processes, and choose the kind of threads they
+        use, once the element is built. One that is set is used in the process
+        that set it, and a process forked after that makes its own. Setting one
+        does not stop the one before it.
+        """
         # One thread sends at a time, so a failing service gets one request
         # at a time. According to the doc on ThreadPoolExecutor - all threads
         # will be joined before the interpreter can exit, so a message being
         # sent is finished before the actual exit happens.
+        pool = self._made.get("thread_pool")
+        if pool is None:
+            # setdefault is one step, so threads that come first at once are
+            # all given the same pool. One that is not used has no threads.
+            pool = self._made.setdefault("thread_pool", ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix='ShareUsage'))
+        return pool
 
-        self.thread_pool = ThreadPoolExecutor(
-            max_workers=1, thread_name_prefix='ShareUsage')
+    @thread_pool.setter
+    def thread_pool(self, pool):
+        self._made = {"thread_pool": pool}
+
+    def _after_fork(self):
+        # A child process has none of its parent's threads, and a lock one of
+        # them held is never let go, the lock inside an event included. The
+        # entries the parent has queued stay with the parent, so the child
+        # starts with none, and its first record carries the values that do
+        # not change. No thread is started here, as the server may not have
+        # chosen the kind of threads yet.
+        self._closing = _new_event(self._closing.is_set())
+        self._lock = threading.Lock()
+        self._invariants_lock = threading.Lock()
+        self.backoff.after_fork()
+        self.tracker.after_fork()
+        self._sending = False
+        self._resume_timer = None
+        self.share_data = []
+        self._discarded = 0
+        self._made = {}
+        self._invariants_written = None
+        self._invariants_without_server_ip = False
+        found = self._server_ip_found.is_set()
+        self._server_ip_found = _new_event(found)
+        self._server_ip_needed = not found
+
+    def _start_server_ip_lookup(self):
+        threading.Thread(
+            target=self._look_up_server_ip, name="ShareUsageServerIP",
+            daemon=True).start()
 
     def __del__(self):
         # The garbage collector calls this on whichever thread it runs, and
         # that thread may hold a lock the sending thread needs to end, so
         # this never waits for it. A message already going out finishes on
         # the sending thread, which the interpreter waits for at exit.
-        thread_pool = getattr(self, "thread_pool", None)
+        thread_pool = getattr(self, "_made", {}).get("thread_pool")
         if thread_pool is not None:
             thread_pool.shutdown(wait=False)
 
@@ -516,6 +655,16 @@ class ShareUsage(Engine):
         carries is the one the decision was made on.
         """
         with self._invariants_lock:
+            needed = self._server_ip_needed
+            self._server_ip_needed = False
+        if needed:
+            try:
+                self._start_server_ip_lookup()
+            except RuntimeError:
+                # No thread could be started, so the next record tries again.
+                with self._invariants_lock:
+                    self._server_ip_needed = True
+        with self._invariants_lock:
             server_ip = self._server_ip
             if not self._write_invariants(server_ip):
                 return None
@@ -567,7 +716,7 @@ class ShareUsage(Engine):
         xml += "<Product>Pipeline</Product>"
         # The flow elements in the Pipeline
         for flow_element in flow_element_names:
-            xml += f"<FlowElement>{flow_element}</FlowElement>"
+            xml += plain_element("FlowElement", flow_element)
         # The release of each 51Degrees package in use
         for name, package_version in fiftyone_packages(flow_elements):
             xml += record_element("Package", package_version, name)
@@ -600,16 +749,15 @@ class ShareUsage(Engine):
     def get_flow_elements(self, pipeline=None):
         """!
         The class names of the flow elements of the given Pipeline, or of
-        the one Pipeline the element is in when none is given.
+        the one Pipeline the element is in when none is given. Each has the
+        module it is in before it, as the usage sharing specification asks
+        for the fully qualified name.
         """
         if pipeline is not None:
-            return [type(e).__name__ for e in pipeline.flow_elements]
+            return [qualified_name(e) for e in pipeline.flow_elements]
         if len(self.pipelines) == 1:
-            list = []
-            
-            for flow_element in self.pipelines[0].flow_elements:
-                list.append(type(flow_element).__name__)
-            return list
+            return [qualified_name(e)
+                    for e in self.pipelines[0].flow_elements]
         else:
             # This element has somehow been registered to too
             # many (or zero) pipelines.
@@ -675,16 +823,20 @@ class ShareUsage(Engine):
         sending when the pause ends.
         """
 
+        timer = None
         with self._lock:
             if self._sending or self._closing.is_set():
                 return
             pause = self.backoff.remaining(time.monotonic())
             if pause > 0:
-                self._schedule_resume(pause)
+                timer = self._schedule_resume(pause)
+            elif len(self.share_data) < self.requested_package_size:
                 return
-            if len(self.share_data) < self.requested_package_size:
-                return
-            self._sending = True
+            else:
+                self._sending = True
+        if pause > 0:
+            self._start_resume_timer(timer)
+            return
         try:
             self.thread_pool.submit(self._send_while_queued)
         except RuntimeError:
@@ -694,15 +846,33 @@ class ShareUsage(Engine):
 
     def _schedule_resume(self, pause):
         """!
-        Start sending when the pause ends. Called with the lock held.
+        Make the timer that starts sending when the pause ends. Called with
+        the lock held.
+
+        @return: the timer, for the caller to start once it has let go of the
+        lock, or None where there is one already or the element has closed
         """
 
-        if self._resume_timer is None and not self._closing.is_set():
-            self._resume_timer = threading.Timer(
-                min(pause, LONGEST_WAIT_SECONDS), self._resume)
-            # The timer does not keep the process running.
-            self._resume_timer.daemon = True
-            self._resume_timer.start()
+        if self._resume_timer is not None or self._closing.is_set():
+            return None
+        self._resume_timer = threading.Timer(
+            min(pause, LONGEST_WAIT_SECONDS), self._resume)
+        # The timer does not keep the process running.
+        self._resume_timer.daemon = True
+        return self._resume_timer
+
+    def _start_resume_timer(self, timer):
+        # Another thread can run while one is started, so the lock is not
+        # held. A timer that closing has cancelled by now ends at once.
+        if timer is None:
+            return
+        try:
+            timer.start()
+        except RuntimeError:
+            # No thread could be started, so the next entry tries again.
+            with self._lock:
+                if self._resume_timer is timer:
+                    self._resume_timer = None
 
     def _resume(self):
         with self._lock:
@@ -738,17 +908,19 @@ class ShareUsage(Engine):
             with self._lock:
                 resumed = False
                 pause = 0
+                timer = None
                 if accepted:
                     resumed = self.backoff.succeeded()
                 else:
                     pause = self.backoff.failed(time.monotonic())
                     if pause > 0:
-                        self._schedule_resume(pause)
+                        timer = self._schedule_resume(pause)
                 done = pause > 0 or self._closing.is_set() or \
                     len(self.share_data) < self.requested_package_size
                 if done:
                     self._sending = False
 
+            self._start_resume_timer(timer)
             if resumed:
                 self._log("info", "Usage sharing resumed after a send succeeded.")
             if pause > 0:
@@ -773,7 +945,7 @@ class ShareUsage(Engine):
         # setting a reasonable time out and catching any exceptions
         try:
             response = requests.post(endpoint, headers={"Content-Encoding": "gzip", "Content-Type": "text/xml"}, data=data,
-                          timeout=self.request_timeout)
+                          timeout=self.request_timeout, hooks={"response": _settle_answer})
         except Exception as e:
             self._log(
                 "error",
@@ -872,25 +1044,80 @@ class ShareUsage(Engine):
 
         Internal process method which uses the ShareUsageTracker
         to determine whether to add usage data to a batch and adds it if necessary.
+        See https://github.com/51Degrees/specifications/blob/main/pipeline-specification/pipeline-elements/usage-sharing-element.md
         @type flow_data: FlowData
         @param flow_data: FlowData to process
 
         """
         
         if random.uniform(0, 1) <= self.share_percentage:
-            # A hash of the values that would be shared, as the element
-            # accepts no evidence of its own.
-            cachekey = self.tracker_evidence_key_filter.filter_evidence(
-                self.found_evidence(flow_data), flow_data.pipeline)
-            # Evidence keys ignore case, so a repeat is found whatever the
-            # letters of its keys.
-            cachekey = json.dumps(
-                {key.lower(): value for key, value in cachekey.items()},
-                sort_keys=True, default=str)
-            share = self.tracker.track(cachekey) 
-            if share:
-                self.tracker.set_cache_value(cachekey)
-                self.add_to_share_usage(self.get_data_from_evidence(flow_data))
+            try:
+                self._share(flow_data)
+            except Exception as error:
+                self._log_failure(flow_data, error)
+            else:
+                # Nearly every request finds 0, and takes no lock for it.
+                if self._failures:
+                    with self._lock:
+                        self._failures = 0
+
+    def _share(self, flow_data):
+        """!
+        Add the usage data of a request to the queue, unless it repeats one
+        already shared.
+        """
+
+        found = self.found_evidence(flow_data)
+        if self._is_ignored(found):
+            return
+        # A hash of the values that would be shared, as the element
+        # accepts no evidence of its own.
+        cachekey = self.tracker_evidence_key_filter.filter_evidence(
+            found, flow_data.pipeline)
+        # Evidence keys ignore case, so a repeat is found whatever the
+        # letters of its keys.
+        cachekey = json.dumps(
+            {key.lower(): value for key, value in cachekey.items()},
+            sort_keys=True, default=str)
+        share = self.tracker.track(cachekey)
+        if share:
+            self.tracker.set_cache_value(cachekey)
+            self.add_to_share_usage(self.get_data_from_evidence(flow_data))
+
+    def _is_ignored(self, found):
+        """!
+        Whether any evidence found has a key and a value that
+        ignore_flow_data_evidence_filter names.
+        """
+
+        if not self._ignored_evidence:
+            return False
+        values = {str(key).lower(): value for key, value in found.items()}
+        return any(key in values and str(values[key]) == value
+                   for key, value in self._ignored_evidence)
+
+    def _log_failure(self, flow_data, error):
+        """!
+        Log the error that kept a request from being shared, for the first
+        such request in a row and then once for every
+        FAILURE_LOG_EVERY_REQUESTS of them.
+        """
+
+        with self._lock:
+            self._failures += 1
+            failures = self._failures
+        if failures != 1 and failures % FAILURE_LOG_EVERY_REQUESTS != 0:
+            return
+        text = f"{type(error).__name__}: {error}"
+        # The text is the one the Pipeline gives an error in its log.
+        leave_out = getattr(type(flow_data), "_error_log_text", None)
+        if leave_out is not None:
+            text = leave_out(flow_data, text, error)
+        self._log(
+            "warning",
+            "Usage sharing did not share a request because of an error. "
+            f"Requests in a row not shared for this reason: {failures}. "
+            f"{text}")
 
     def get_data_from_evidence(self, flow_data):
         """!    
@@ -923,7 +1150,7 @@ class ShareUsage(Engine):
                 # Check if we can send this piece of evidence
                 if self.data_evidence_key_filter.filter_evidence_key(
                         key, flow_data.pipeline):
-                    data.try_add(key, value)
+                    data.try_add(key, passed_on_value(key, value))
 
         return data
 
@@ -945,6 +1172,14 @@ XML_ENTITIES = {
 
 def is_valid_xml_char(code):
     return any(low <= code <= high for low, high in VALID_XML_RANGES)
+
+
+# Text of characters XML 1.0 allows, and any character written as an entity.
+# Text that is all allowed and has no entity character is written as it is.
+VALID_XML_TEXT = re.compile("[" + "".join(
+    re.escape(chr(low)) + "-" + re.escape(chr(high))
+    for low, high in VALID_XML_RANGES) + "]*")
+XML_ENTITY_CHARACTER = re.compile("[" + re.escape("".join(XML_ENTITIES)) + "]")
 
 
 # The characters XML 1.0 allows in a name, without the colon, which names a
@@ -1105,8 +1340,14 @@ class ReplacedString:
             if not isinstance(text, str):
                 text = str(text)
             self.truncated = len(text) > SHARE_USAGE_MAX_EVIDENCE_LENGTH
-            self.result = "".join(
-                map(self.map_char, text[0:SHARE_USAGE_MAX_EVIDENCE_LENGTH]))
+            text = text[0:SHARE_USAGE_MAX_EVIDENCE_LENGTH]
+            # Most values need no change, which one match finds far faster
+            # than mapping each character.
+            if (VALID_XML_TEXT.fullmatch(text)
+                    and not XML_ENTITY_CHARACTER.search(text)):
+                self.result = text
+            else:
+                self.result = "".join(map(self.map_char, text))
 
     def map_char(self, char):
         code = ord(char)

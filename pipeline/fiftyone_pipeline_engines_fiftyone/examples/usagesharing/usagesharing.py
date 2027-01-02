@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -35,12 +35,13 @@
 #
 # The 51d.json file contains all the configuration options.
 # These are all optional, so each can be omitted if the default 
-# for that option is sufficient:
+# for that option is sufficient. share_percentage is a proportion from 
+# 0 to 1, where 1 shares every request and 0.1 shares one in ten:
 #
 # @include usagesharing/51d.json
 #
 # For details of what each setting does, see the
-# [Share Usage reference](/documentation/4.5/_pipeline_api__features__usage_sharing.html) 
+# [Share Usage reference](/documentation/_pipeline_api__features__usage_sharing.html) 
 #
 # This example is available in full on [GitHub](https://github.com/51Degrees/51degrees-python/blob/main/pipeline/fiftyone_pipeline_engines_fiftyone/examples/usagesharing/usagesharing.py).
 #

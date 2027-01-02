@@ -70,13 +70,22 @@ class SwigPyIterator(object):
         return _IpIntelligenceEngineModule.SwigPyIterator_value(self)
 
     def incr(self, n=1):
-        return _IpIntelligenceEngineModule.SwigPyIterator_incr(self, n)
+        val = _IpIntelligenceEngineModule.SwigPyIterator_incr(self, n)
+
+        val = self
+
+
+        return val
+
 
     def decr(self, n=1):
-        return _IpIntelligenceEngineModule.SwigPyIterator_decr(self, n)
+        val = _IpIntelligenceEngineModule.SwigPyIterator_decr(self, n)
 
-    def distance(self, x):
-        return _IpIntelligenceEngineModule.SwigPyIterator_distance(self, x)
+        val = self
+
+
+        return val
+
 
     def equal(self, x):
         return _IpIntelligenceEngineModule.SwigPyIterator_equal(self, x)
@@ -94,7 +103,13 @@ class SwigPyIterator(object):
         return _IpIntelligenceEngineModule.SwigPyIterator_previous(self)
 
     def advance(self, n):
-        return _IpIntelligenceEngineModule.SwigPyIterator_advance(self, n)
+        val = _IpIntelligenceEngineModule.SwigPyIterator_advance(self, n)
+
+        val = self
+
+
+        return val
+
 
     def __eq__(self, x):
         return _IpIntelligenceEngineModule.SwigPyIterator___eq__(self, x)
@@ -102,17 +117,18 @@ class SwigPyIterator(object):
     def __ne__(self, x):
         return _IpIntelligenceEngineModule.SwigPyIterator___ne__(self, x)
 
-    def __iadd__(self, n):
-        return _IpIntelligenceEngineModule.SwigPyIterator___iadd__(self, n)
-
-    def __isub__(self, n):
-        return _IpIntelligenceEngineModule.SwigPyIterator___isub__(self, n)
-
     def __add__(self, n):
         return _IpIntelligenceEngineModule.SwigPyIterator___add__(self, n)
 
-    def __sub__(self, *args):
-        return _IpIntelligenceEngineModule.SwigPyIterator___sub__(self, *args)
+    def __sub__(self, n):
+        return _IpIntelligenceEngineModule.SwigPyIterator___sub__(self, n)
+
+    def __iadd__(self, n):
+        return self.advance(n)
+
+    def __isub__(self, n):
+        return self.advance(-n)
+
     def __iter__(self):
         return self
 
@@ -123,7 +139,12 @@ class MapStringStringSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = MapStringStringSwig(self)
+
+
         return _IpIntelligenceEngineModule.MapStringStringSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 
@@ -166,10 +187,20 @@ class MapStringStringSwig(object):
         return _IpIntelligenceEngineModule.MapStringStringSwig___contains__(self, key)
 
     def key_iterator(self):
+
+        self = MapStringStringSwig(self)
+
+
         return _IpIntelligenceEngineModule.MapStringStringSwig_key_iterator(self)
 
+
     def value_iterator(self):
+
+        self = MapStringStringSwig(self)
+
+
         return _IpIntelligenceEngineModule.MapStringStringSwig_value_iterator(self)
+
 
     def __setitem__(self, *args):
         return _IpIntelligenceEngineModule.MapStringStringSwig___setitem__(self, *args)
@@ -189,38 +220,17 @@ class MapStringStringSwig(object):
     def swap(self, v):
         return _IpIntelligenceEngineModule.MapStringStringSwig_swap(self, v)
 
-    def begin(self):
-        return _IpIntelligenceEngineModule.MapStringStringSwig_begin(self)
-
-    def end(self):
-        return _IpIntelligenceEngineModule.MapStringStringSwig_end(self)
-
-    def rbegin(self):
-        return _IpIntelligenceEngineModule.MapStringStringSwig_rbegin(self)
-
-    def rend(self):
-        return _IpIntelligenceEngineModule.MapStringStringSwig_rend(self)
-
     def clear(self):
         return _IpIntelligenceEngineModule.MapStringStringSwig_clear(self)
 
     def get_allocator(self):
         return _IpIntelligenceEngineModule.MapStringStringSwig_get_allocator(self)
 
+    def erase(self, x):
+        return _IpIntelligenceEngineModule.MapStringStringSwig_erase(self, x)
+
     def count(self, x):
         return _IpIntelligenceEngineModule.MapStringStringSwig_count(self, x)
-
-    def erase(self, *args):
-        return _IpIntelligenceEngineModule.MapStringStringSwig_erase(self, *args)
-
-    def find(self, x):
-        return _IpIntelligenceEngineModule.MapStringStringSwig_find(self, x)
-
-    def lower_bound(self, x):
-        return _IpIntelligenceEngineModule.MapStringStringSwig_lower_bound(self, x)
-
-    def upper_bound(self, x):
-        return _IpIntelligenceEngineModule.MapStringStringSwig_upper_bound(self, x)
     __swig_destroy__ = _IpIntelligenceEngineModule.delete_MapStringStringSwig
 
 # Register MapStringStringSwig in _IpIntelligenceEngineModule:
@@ -230,7 +240,12 @@ class VectorStringSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = self[:]
+
+
         return _IpIntelligenceEngineModule.VectorStringSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 
@@ -247,7 +262,19 @@ class VectorStringSwig(object):
         return _IpIntelligenceEngineModule.VectorStringSwig___getslice__(self, i, j)
 
     def __setslice__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.VectorStringSwig___setslice__(self, *args)
+
 
     def __delslice__(self, i, j):
         return _IpIntelligenceEngineModule.VectorStringSwig___delslice__(self, i, j)
@@ -259,13 +286,31 @@ class VectorStringSwig(object):
         return _IpIntelligenceEngineModule.VectorStringSwig___getitem__(self, *args)
 
     def __setitem__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.VectorStringSwig___setitem__(self, *args)
+
 
     def pop(self):
         return _IpIntelligenceEngineModule.VectorStringSwig_pop(self)
 
     def append(self, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.VectorStringSwig_append(self, x)
+
 
     def empty(self):
         return _IpIntelligenceEngineModule.VectorStringSwig_empty(self)
@@ -276,18 +321,6 @@ class VectorStringSwig(object):
     def swap(self, v):
         return _IpIntelligenceEngineModule.VectorStringSwig_swap(self, v)
 
-    def begin(self):
-        return _IpIntelligenceEngineModule.VectorStringSwig_begin(self)
-
-    def end(self):
-        return _IpIntelligenceEngineModule.VectorStringSwig_end(self)
-
-    def rbegin(self):
-        return _IpIntelligenceEngineModule.VectorStringSwig_rbegin(self)
-
-    def rend(self):
-        return _IpIntelligenceEngineModule.VectorStringSwig_rend(self)
-
     def clear(self):
         return _IpIntelligenceEngineModule.VectorStringSwig_clear(self)
 
@@ -297,14 +330,26 @@ class VectorStringSwig(object):
     def pop_back(self):
         return _IpIntelligenceEngineModule.VectorStringSwig_pop_back(self)
 
-    def erase(self, *args):
-        return _IpIntelligenceEngineModule.VectorStringSwig_erase(self, *args)
-
     def __init__(self, *args):
+
+        args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         _IpIntelligenceEngineModule.VectorStringSwig_swiginit(self, _IpIntelligenceEngineModule.new_VectorStringSwig(*args))
 
     def push_back(self, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.VectorStringSwig_push_back(self, x)
+
 
     def front(self):
         return _IpIntelligenceEngineModule.VectorStringSwig_front(self)
@@ -313,13 +358,22 @@ class VectorStringSwig(object):
         return _IpIntelligenceEngineModule.VectorStringSwig_back(self)
 
     def assign(self, n, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.VectorStringSwig_assign(self, n, x)
 
+
     def resize(self, *args):
+
+        args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.VectorStringSwig_resize(self, *args)
 
-    def insert(self, *args):
-        return _IpIntelligenceEngineModule.VectorStringSwig_insert(self, *args)
 
     def reserve(self, n):
         return _IpIntelligenceEngineModule.VectorStringSwig_reserve(self, n)
@@ -335,6 +389,11 @@ class RequiredPropertiesConfigSwig(object):
     __repr__ = _swig_repr
 
     def __init__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, VectorStringSwig) else a
+                     for a in args)
+
+
         _IpIntelligenceEngineModule.RequiredPropertiesConfigSwig_swiginit(self, _IpIntelligenceEngineModule.new_RequiredPropertiesConfigSwig(*args))
     __swig_destroy__ = _IpIntelligenceEngineModule.delete_RequiredPropertiesConfigSwig
 
@@ -589,7 +648,12 @@ class UTF8StringSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = self[:]
+
+
         return _IpIntelligenceEngineModule.UTF8StringSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 
@@ -606,7 +670,19 @@ class UTF8StringSwig(object):
         return _IpIntelligenceEngineModule.UTF8StringSwig___getslice__(self, i, j)
 
     def __setslice__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.UTF8StringSwig___setslice__(self, *args)
+
 
     def __delslice__(self, i, j):
         return _IpIntelligenceEngineModule.UTF8StringSwig___delslice__(self, i, j)
@@ -618,13 +694,31 @@ class UTF8StringSwig(object):
         return _IpIntelligenceEngineModule.UTF8StringSwig___getitem__(self, *args)
 
     def __setitem__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.UTF8StringSwig___setitem__(self, *args)
+
 
     def pop(self):
         return _IpIntelligenceEngineModule.UTF8StringSwig_pop(self)
 
     def append(self, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.UTF8StringSwig_append(self, x)
+
 
     def empty(self):
         return _IpIntelligenceEngineModule.UTF8StringSwig_empty(self)
@@ -635,18 +729,6 @@ class UTF8StringSwig(object):
     def swap(self, v):
         return _IpIntelligenceEngineModule.UTF8StringSwig_swap(self, v)
 
-    def begin(self):
-        return _IpIntelligenceEngineModule.UTF8StringSwig_begin(self)
-
-    def end(self):
-        return _IpIntelligenceEngineModule.UTF8StringSwig_end(self)
-
-    def rbegin(self):
-        return _IpIntelligenceEngineModule.UTF8StringSwig_rbegin(self)
-
-    def rend(self):
-        return _IpIntelligenceEngineModule.UTF8StringSwig_rend(self)
-
     def clear(self):
         return _IpIntelligenceEngineModule.UTF8StringSwig_clear(self)
 
@@ -656,14 +738,26 @@ class UTF8StringSwig(object):
     def pop_back(self):
         return _IpIntelligenceEngineModule.UTF8StringSwig_pop_back(self)
 
-    def erase(self, *args):
-        return _IpIntelligenceEngineModule.UTF8StringSwig_erase(self, *args)
-
     def __init__(self, *args):
+
+        args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         _IpIntelligenceEngineModule.UTF8StringSwig_swiginit(self, _IpIntelligenceEngineModule.new_UTF8StringSwig(*args))
 
     def push_back(self, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.UTF8StringSwig_push_back(self, x)
+
 
     def front(self):
         return _IpIntelligenceEngineModule.UTF8StringSwig_front(self)
@@ -672,13 +766,22 @@ class UTF8StringSwig(object):
         return _IpIntelligenceEngineModule.UTF8StringSwig_back(self)
 
     def assign(self, n, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.UTF8StringSwig_assign(self, n, x)
 
+
     def resize(self, *args):
+
+        args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.UTF8StringSwig_resize(self, *args)
 
-    def insert(self, *args):
-        return _IpIntelligenceEngineModule.UTF8StringSwig_insert(self, *args)
 
     def reserve(self, n):
         return _IpIntelligenceEngineModule.UTF8StringSwig_reserve(self, n)
@@ -867,7 +970,14 @@ class EngineBaseSwig(object):
         return _IpIntelligenceEngineModule.EngineBaseSwig_setDataUpdateUrl(self, updateUrl)
 
     def getMetaData(self):
-        return _IpIntelligenceEngineModule.EngineBaseSwig_getMetaData(self)
+        val = _IpIntelligenceEngineModule.EngineBaseSwig_getMetaData(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getAutomaticUpdatesEnabled(self):
         return _IpIntelligenceEngineModule.EngineBaseSwig_getAutomaticUpdatesEnabled(self)
@@ -906,7 +1016,14 @@ class EngineBaseSwig(object):
         return _IpIntelligenceEngineModule.EngineBaseSwig_getType(self)
 
     def getKeys(self):
-        return _IpIntelligenceEngineModule.EngineBaseSwig_getKeys(self)
+        val = _IpIntelligenceEngineModule.EngineBaseSwig_getKeys(self)
+
+        if val is not None:
+            val = val[:]
+
+
+        return val
+
 
     def getRequiredProperties(self):
         return _IpIntelligenceEngineModule.EngineBaseSwig_getRequiredProperties(self)
@@ -937,6 +1054,9 @@ class WeightedValueStringSwig(object):
 
     def setShortRawWeight(self, w):
         return _IpIntelligenceEngineModule.WeightedValueStringSwig_setShortRawWeight(self, w)
+
+    def _fiftyone_copy(self):
+        return _IpIntelligenceEngineModule.WeightedValueStringSwig__fiftyone_copy(self)
     __swig_destroy__ = _IpIntelligenceEngineModule.delete_WeightedValueStringSwig
 
 # Register WeightedValueStringSwig in _IpIntelligenceEngineModule:
@@ -952,7 +1072,13 @@ class WeightedValueUTF8StringSwig(object):
         return _IpIntelligenceEngineModule.WeightedValueUTF8StringSwig_getValue(self)
 
     def setValue(self, v):
+
+        if isinstance(v, UTF8StringSwig):
+            v = v[:]
+
+
         return _IpIntelligenceEngineModule.WeightedValueUTF8StringSwig_setValue(self, v)
+
 
     def getWeight(self):
         return _IpIntelligenceEngineModule.WeightedValueUTF8StringSwig_getWeight(self)
@@ -962,6 +1088,9 @@ class WeightedValueUTF8StringSwig(object):
 
     def setShortRawWeight(self, w):
         return _IpIntelligenceEngineModule.WeightedValueUTF8StringSwig_setShortRawWeight(self, w)
+
+    def _fiftyone_copy(self):
+        return _IpIntelligenceEngineModule.WeightedValueUTF8StringSwig__fiftyone_copy(self)
     __swig_destroy__ = _IpIntelligenceEngineModule.delete_WeightedValueUTF8StringSwig
 
 # Register WeightedValueUTF8StringSwig in _IpIntelligenceEngineModule:
@@ -987,6 +1116,9 @@ class WeightedValueBoolSwig(object):
 
     def setShortRawWeight(self, w):
         return _IpIntelligenceEngineModule.WeightedValueBoolSwig_setShortRawWeight(self, w)
+
+    def _fiftyone_copy(self):
+        return _IpIntelligenceEngineModule.WeightedValueBoolSwig__fiftyone_copy(self)
     __swig_destroy__ = _IpIntelligenceEngineModule.delete_WeightedValueBoolSwig
 
 # Register WeightedValueBoolSwig in _IpIntelligenceEngineModule:
@@ -1012,6 +1144,9 @@ class WeightedValueIntSwig(object):
 
     def setShortRawWeight(self, w):
         return _IpIntelligenceEngineModule.WeightedValueIntSwig_setShortRawWeight(self, w)
+
+    def _fiftyone_copy(self):
+        return _IpIntelligenceEngineModule.WeightedValueIntSwig__fiftyone_copy(self)
     __swig_destroy__ = _IpIntelligenceEngineModule.delete_WeightedValueIntSwig
 
 # Register WeightedValueIntSwig in _IpIntelligenceEngineModule:
@@ -1037,6 +1172,9 @@ class WeightedValueDoubleSwig(object):
 
     def setShortRawWeight(self, w):
         return _IpIntelligenceEngineModule.WeightedValueDoubleSwig_setShortRawWeight(self, w)
+
+    def _fiftyone_copy(self):
+        return _IpIntelligenceEngineModule.WeightedValueDoubleSwig__fiftyone_copy(self)
     __swig_destroy__ = _IpIntelligenceEngineModule.delete_WeightedValueDoubleSwig
 
 # Register WeightedValueDoubleSwig in _IpIntelligenceEngineModule:
@@ -1065,7 +1203,12 @@ class WeightedStringListSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = self[:]
+
+
         return _IpIntelligenceEngineModule.WeightedStringListSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 
@@ -1082,7 +1225,19 @@ class WeightedStringListSwig(object):
         return _IpIntelligenceEngineModule.WeightedStringListSwig___getslice__(self, i, j)
 
     def __setslice__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedStringListSwig___setslice__(self, *args)
+
 
     def __delslice__(self, i, j):
         return _IpIntelligenceEngineModule.WeightedStringListSwig___delslice__(self, i, j)
@@ -1094,13 +1249,31 @@ class WeightedStringListSwig(object):
         return _IpIntelligenceEngineModule.WeightedStringListSwig___getitem__(self, *args)
 
     def __setitem__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedStringListSwig___setitem__(self, *args)
+
 
     def pop(self):
         return _IpIntelligenceEngineModule.WeightedStringListSwig_pop(self)
 
     def append(self, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.WeightedStringListSwig_append(self, x)
+
 
     def empty(self):
         return _IpIntelligenceEngineModule.WeightedStringListSwig_empty(self)
@@ -1111,18 +1284,6 @@ class WeightedStringListSwig(object):
     def swap(self, v):
         return _IpIntelligenceEngineModule.WeightedStringListSwig_swap(self, v)
 
-    def begin(self):
-        return _IpIntelligenceEngineModule.WeightedStringListSwig_begin(self)
-
-    def end(self):
-        return _IpIntelligenceEngineModule.WeightedStringListSwig_end(self)
-
-    def rbegin(self):
-        return _IpIntelligenceEngineModule.WeightedStringListSwig_rbegin(self)
-
-    def rend(self):
-        return _IpIntelligenceEngineModule.WeightedStringListSwig_rend(self)
-
     def clear(self):
         return _IpIntelligenceEngineModule.WeightedStringListSwig_clear(self)
 
@@ -1132,14 +1293,26 @@ class WeightedStringListSwig(object):
     def pop_back(self):
         return _IpIntelligenceEngineModule.WeightedStringListSwig_pop_back(self)
 
-    def erase(self, *args):
-        return _IpIntelligenceEngineModule.WeightedStringListSwig_erase(self, *args)
-
     def __init__(self, *args):
+
+        args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         _IpIntelligenceEngineModule.WeightedStringListSwig_swiginit(self, _IpIntelligenceEngineModule.new_WeightedStringListSwig(*args))
 
     def push_back(self, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.WeightedStringListSwig_push_back(self, x)
+
 
     def front(self):
         return _IpIntelligenceEngineModule.WeightedStringListSwig_front(self)
@@ -1148,13 +1321,22 @@ class WeightedStringListSwig(object):
         return _IpIntelligenceEngineModule.WeightedStringListSwig_back(self)
 
     def assign(self, n, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.WeightedStringListSwig_assign(self, n, x)
 
+
     def resize(self, *args):
+
+        args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedStringListSwig_resize(self, *args)
 
-    def insert(self, *args):
-        return _IpIntelligenceEngineModule.WeightedStringListSwig_insert(self, *args)
 
     def reserve(self, n):
         return _IpIntelligenceEngineModule.WeightedStringListSwig_reserve(self, n)
@@ -1170,7 +1352,12 @@ class WeightedUTF8StringListSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = self[:]
+
+
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 
@@ -1187,7 +1374,19 @@ class WeightedUTF8StringListSwig(object):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig___getslice__(self, i, j)
 
     def __setslice__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig___setslice__(self, *args)
+
 
     def __delslice__(self, i, j):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig___delslice__(self, i, j)
@@ -1199,13 +1398,31 @@ class WeightedUTF8StringListSwig(object):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig___getitem__(self, *args)
 
     def __setitem__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig___setitem__(self, *args)
+
 
     def pop(self):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_pop(self)
 
     def append(self, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_append(self, x)
+
 
     def empty(self):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_empty(self)
@@ -1216,18 +1433,6 @@ class WeightedUTF8StringListSwig(object):
     def swap(self, v):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_swap(self, v)
 
-    def begin(self):
-        return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_begin(self)
-
-    def end(self):
-        return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_end(self)
-
-    def rbegin(self):
-        return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_rbegin(self)
-
-    def rend(self):
-        return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_rend(self)
-
     def clear(self):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_clear(self)
 
@@ -1237,14 +1442,26 @@ class WeightedUTF8StringListSwig(object):
     def pop_back(self):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_pop_back(self)
 
-    def erase(self, *args):
-        return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_erase(self, *args)
-
     def __init__(self, *args):
+
+        args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_swiginit(self, _IpIntelligenceEngineModule.new_WeightedUTF8StringListSwig(*args))
 
     def push_back(self, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_push_back(self, x)
+
 
     def front(self):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_front(self)
@@ -1253,13 +1470,22 @@ class WeightedUTF8StringListSwig(object):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_back(self)
 
     def assign(self, n, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_assign(self, n, x)
 
+
     def resize(self, *args):
+
+        args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_resize(self, *args)
 
-    def insert(self, *args):
-        return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_insert(self, *args)
 
     def reserve(self, n):
         return _IpIntelligenceEngineModule.WeightedUTF8StringListSwig_reserve(self, n)
@@ -1275,7 +1501,12 @@ class WeightedBoolListSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = self[:]
+
+
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 
@@ -1292,7 +1523,19 @@ class WeightedBoolListSwig(object):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig___getslice__(self, i, j)
 
     def __setslice__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedBoolListSwig___setslice__(self, *args)
+
 
     def __delslice__(self, i, j):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig___delslice__(self, i, j)
@@ -1304,13 +1547,31 @@ class WeightedBoolListSwig(object):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig___getitem__(self, *args)
 
     def __setitem__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedBoolListSwig___setitem__(self, *args)
+
 
     def pop(self):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_pop(self)
 
     def append(self, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_append(self, x)
+
 
     def empty(self):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_empty(self)
@@ -1321,18 +1582,6 @@ class WeightedBoolListSwig(object):
     def swap(self, v):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_swap(self, v)
 
-    def begin(self):
-        return _IpIntelligenceEngineModule.WeightedBoolListSwig_begin(self)
-
-    def end(self):
-        return _IpIntelligenceEngineModule.WeightedBoolListSwig_end(self)
-
-    def rbegin(self):
-        return _IpIntelligenceEngineModule.WeightedBoolListSwig_rbegin(self)
-
-    def rend(self):
-        return _IpIntelligenceEngineModule.WeightedBoolListSwig_rend(self)
-
     def clear(self):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_clear(self)
 
@@ -1342,14 +1591,26 @@ class WeightedBoolListSwig(object):
     def pop_back(self):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_pop_back(self)
 
-    def erase(self, *args):
-        return _IpIntelligenceEngineModule.WeightedBoolListSwig_erase(self, *args)
-
     def __init__(self, *args):
+
+        args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         _IpIntelligenceEngineModule.WeightedBoolListSwig_swiginit(self, _IpIntelligenceEngineModule.new_WeightedBoolListSwig(*args))
 
     def push_back(self, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_push_back(self, x)
+
 
     def front(self):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_front(self)
@@ -1358,13 +1619,22 @@ class WeightedBoolListSwig(object):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_back(self)
 
     def assign(self, n, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_assign(self, n, x)
 
+
     def resize(self, *args):
+
+        args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_resize(self, *args)
 
-    def insert(self, *args):
-        return _IpIntelligenceEngineModule.WeightedBoolListSwig_insert(self, *args)
 
     def reserve(self, n):
         return _IpIntelligenceEngineModule.WeightedBoolListSwig_reserve(self, n)
@@ -1380,7 +1650,12 @@ class WeightedIntListSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = self[:]
+
+
         return _IpIntelligenceEngineModule.WeightedIntListSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 
@@ -1397,7 +1672,19 @@ class WeightedIntListSwig(object):
         return _IpIntelligenceEngineModule.WeightedIntListSwig___getslice__(self, i, j)
 
     def __setslice__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedIntListSwig___setslice__(self, *args)
+
 
     def __delslice__(self, i, j):
         return _IpIntelligenceEngineModule.WeightedIntListSwig___delslice__(self, i, j)
@@ -1409,13 +1696,31 @@ class WeightedIntListSwig(object):
         return _IpIntelligenceEngineModule.WeightedIntListSwig___getitem__(self, *args)
 
     def __setitem__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedIntListSwig___setitem__(self, *args)
+
 
     def pop(self):
         return _IpIntelligenceEngineModule.WeightedIntListSwig_pop(self)
 
     def append(self, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.WeightedIntListSwig_append(self, x)
+
 
     def empty(self):
         return _IpIntelligenceEngineModule.WeightedIntListSwig_empty(self)
@@ -1426,18 +1731,6 @@ class WeightedIntListSwig(object):
     def swap(self, v):
         return _IpIntelligenceEngineModule.WeightedIntListSwig_swap(self, v)
 
-    def begin(self):
-        return _IpIntelligenceEngineModule.WeightedIntListSwig_begin(self)
-
-    def end(self):
-        return _IpIntelligenceEngineModule.WeightedIntListSwig_end(self)
-
-    def rbegin(self):
-        return _IpIntelligenceEngineModule.WeightedIntListSwig_rbegin(self)
-
-    def rend(self):
-        return _IpIntelligenceEngineModule.WeightedIntListSwig_rend(self)
-
     def clear(self):
         return _IpIntelligenceEngineModule.WeightedIntListSwig_clear(self)
 
@@ -1447,14 +1740,26 @@ class WeightedIntListSwig(object):
     def pop_back(self):
         return _IpIntelligenceEngineModule.WeightedIntListSwig_pop_back(self)
 
-    def erase(self, *args):
-        return _IpIntelligenceEngineModule.WeightedIntListSwig_erase(self, *args)
-
     def __init__(self, *args):
+
+        args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         _IpIntelligenceEngineModule.WeightedIntListSwig_swiginit(self, _IpIntelligenceEngineModule.new_WeightedIntListSwig(*args))
 
     def push_back(self, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.WeightedIntListSwig_push_back(self, x)
+
 
     def front(self):
         return _IpIntelligenceEngineModule.WeightedIntListSwig_front(self)
@@ -1463,13 +1768,22 @@ class WeightedIntListSwig(object):
         return _IpIntelligenceEngineModule.WeightedIntListSwig_back(self)
 
     def assign(self, n, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.WeightedIntListSwig_assign(self, n, x)
 
+
     def resize(self, *args):
+
+        args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedIntListSwig_resize(self, *args)
 
-    def insert(self, *args):
-        return _IpIntelligenceEngineModule.WeightedIntListSwig_insert(self, *args)
 
     def reserve(self, n):
         return _IpIntelligenceEngineModule.WeightedIntListSwig_reserve(self, n)
@@ -1485,7 +1799,12 @@ class WeightedDoubleListSwig(object):
     __repr__ = _swig_repr
 
     def iterator(self):
+
+        self = self[:]
+
+
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_iterator(self)
+
     def __iter__(self):
         return self.iterator()
 
@@ -1502,7 +1821,19 @@ class WeightedDoubleListSwig(object):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig___getslice__(self, i, j)
 
     def __setslice__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig___setslice__(self, *args)
+
 
     def __delslice__(self, i, j):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig___delslice__(self, i, j)
@@ -1514,13 +1845,31 @@ class WeightedDoubleListSwig(object):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig___getitem__(self, *args)
 
     def __setitem__(self, *args):
+
+        args = tuple(a[:] if isinstance(a, type(self))
+                     else a._fiftyone_copy()
+                     if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig___setitem__(self, *args)
+
 
     def pop(self):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_pop(self)
 
     def append(self, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_append(self, x)
+
 
     def empty(self):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_empty(self)
@@ -1531,18 +1880,6 @@ class WeightedDoubleListSwig(object):
     def swap(self, v):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_swap(self, v)
 
-    def begin(self):
-        return _IpIntelligenceEngineModule.WeightedDoubleListSwig_begin(self)
-
-    def end(self):
-        return _IpIntelligenceEngineModule.WeightedDoubleListSwig_end(self)
-
-    def rbegin(self):
-        return _IpIntelligenceEngineModule.WeightedDoubleListSwig_rbegin(self)
-
-    def rend(self):
-        return _IpIntelligenceEngineModule.WeightedDoubleListSwig_rend(self)
-
     def clear(self):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_clear(self)
 
@@ -1552,14 +1889,26 @@ class WeightedDoubleListSwig(object):
     def pop_back(self):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_pop_back(self)
 
-    def erase(self, *args):
-        return _IpIntelligenceEngineModule.WeightedDoubleListSwig_erase(self, *args)
-
     def __init__(self, *args):
+
+        args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else [b._fiftyone_copy()
+                           if hasattr(b, "_fiftyone_copy") else b
+                           for b in a]
+                     if isinstance(a, (list, tuple))
+                     else a for a in args)
+
+
         _IpIntelligenceEngineModule.WeightedDoubleListSwig_swiginit(self, _IpIntelligenceEngineModule.new_WeightedDoubleListSwig(*args))
 
     def push_back(self, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_push_back(self, x)
+
 
     def front(self):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_front(self)
@@ -1568,13 +1917,22 @@ class WeightedDoubleListSwig(object):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_back(self)
 
     def assign(self, n, x):
+
+        if hasattr(x, "_fiftyone_copy"):
+            x = x._fiftyone_copy()
+
+
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_assign(self, n, x)
 
+
     def resize(self, *args):
+
+        args = tuple(a._fiftyone_copy() if hasattr(a, "_fiftyone_copy")
+                     else a for a in args)
+
+
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_resize(self, *args)
 
-    def insert(self, *args):
-        return _IpIntelligenceEngineModule.WeightedDoubleListSwig_insert(self, *args)
 
     def reserve(self, n):
         return _IpIntelligenceEngineModule.WeightedDoubleListSwig_reserve(self, n)
@@ -1776,7 +2134,13 @@ class ConfigBaseSwig(object):
         return _IpIntelligenceEngineModule.ConfigBaseSwig_setReuseTempFile(self, reuse)
 
     def setTempDirectories(self, tempDirs):
+
+        if isinstance(tempDirs, VectorStringSwig):
+            tempDirs = tempDirs[:]
+
+
         return _IpIntelligenceEngineModule.ConfigBaseSwig_setTempDirectories(self, tempDirs)
+
 
     def getUseUpperPrefixHeaders(self):
         return _IpIntelligenceEngineModule.ConfigBaseSwig_getUseUpperPrefixHeaders(self)
@@ -1849,37 +2213,114 @@ class ConfigIpiSwig(ConfigBaseSwig):
         return _IpIntelligenceEngineModule.ConfigIpiSwig_setConcurrency(self, concurrency)
 
     def getStrings(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getStrings(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getStrings(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getComponents(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getComponents(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getComponents(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getMaps(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getMaps(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getMaps(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getProperties(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getProperties(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getProperties(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getValues(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getValues(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getValues(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getProfiles(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getProfiles(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getProfiles(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getGraphs(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getGraphs(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getGraphs(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getProfileGroups(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getProfileGroups(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getProfileGroups(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getProfileOffsets(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getProfileOffsets(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getProfileOffsets(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getPropertyTypes(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getPropertyTypes(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getPropertyTypes(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getGraph(self):
-        return _IpIntelligenceEngineModule.ConfigIpiSwig_getGraph(self)
+        val = _IpIntelligenceEngineModule.ConfigIpiSwig_getGraph(self)
+
+        if val is not None:
+            val._fiftyone_owner = self
+
+
+        return val
+
 
     def getConcurrency(self):
         return _IpIntelligenceEngineModule.ConfigIpiSwig_getConcurrency(self)

@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -55,7 +55,7 @@ from .callback_url import callback_url, is_scheme
 # out too. The specification says a package must never put the sealed result
 # into the JavaScript Builder's output, and the page id only names the page
 # the sealed result came from, so it has no use in the script. See
-# https://github.com/51Degrees/specifications/blob/main/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
+# https://github.com/51Degrees/specifications/blob/271ef886c4226a7de9f4cb85fb65b75007e559fa/pipeline-specification/features/human-confidence.md#what-a-package-never-exposes
 EXCLUDED_PARAMETERS = [
     "query.session-id", "query.sequence", "query.humanconfidence",
     "query.humanconfidencepage"]
@@ -63,6 +63,33 @@ EXCLUDED_PARAMETERS = [
 # The data key of the SequenceElement, which is the element that produces the
 # session id and the sequence, and the two names its Element Data holds them
 # under. A pipeline without that element renders the defaults below.
+# The template's sections. Only these and the values in PLACEHOLDERS change
+# the script from one request to the next.
+SECTION_NAMES = (
+    "_enableCookies", "_hasDelayedProperties", "_supportsFetch",
+    "_supportsPromises", "_updateEnabled", "_userPrompt")
+
+# Stand-ins rendered into the template in place of each request's values, so
+# the template can be minified once. Each is written so that it minifies to
+# itself in the place its value goes, as the value does.
+PLACEHOLDERS = {
+    "_jsonObject": '{"fodJsonPlaceholder":0}',
+    "_parameters": '{"fodParametersPlaceholder":0}',
+    "_sequence": "fodSequencePlaceholder",
+    "_sessionId": "fodSessionIdPlaceholder",
+    "_objName": "fodObjNamePlaceholder",
+    "_url": "fodUrlPlaceholder",
+}
+
+PLACEHOLDER_PATTERN = re.compile(
+    "|".join(re.escape(value) for value in PLACEHOLDERS.values()))
+
+PLACEHOLDER_NAMES = dict((value, key) for key, value in PLACEHOLDERS.items())
+
+# Characters that would change how the minifier reads the text around a
+# value written inside quotes.
+UNSAFE_IN_QUOTES = re.compile(r"['\"\\\r\n]")
+
 SEQUENCE_ELEMENT_DATA_KEY = "sequence"
 SESSION_ID_NAME = "session-id"
 SEQUENCE_NAME = "sequence"
@@ -238,21 +265,21 @@ def url_encode(value):
     return quote_plus(str(value), safe="!*()").replace("~", "%7E")
 
 
+# The evidence keys the element accepts, in lower case, being those listed in
+# https://github.com/51Degrees/specifications/blob/3e83bc71b118402bc37299dd5de10366f23b1d05/pipeline-specification/pipeline-elements/javascript-builder.md#accepted-evidence
+ACCEPTED_EVIDENCE = (
+    "header.host", "header.protocol", Constants.EVIDENCE_OBJECT_NAME,
+    Constants.EVIDENCE_ENABLE_COOKIES)
+
+
 class JavaScriptBuilderEvidenceKeyFilter(EvidenceKeyFilter):
 
-    # The query string, which the script sends back to the callback, and the
-    # host and protocol the callback URL is built from. Evidence keys ignore
-    # letter case, so each is matched in lower case.
+    # Evidence keys ignore letter case, so each is matched in lower case. The
+    # keys are matched here rather than in a list filter, so the Vary header
+    # of a client-side response names Host or Protocol only when the request
+    # carries that header.
     def filter_evidence_key(self, key):
-        folded = str(key).lower()
-
-        if folded.startswith("query."):
-            return True
-
-        if folded == "header.host" or folded == "header.protocol":
-            return True
-
-        return False
+        return str(key).lower() in ACCEPTED_EVIDENCE
 
 
 class JavascriptBuilderElement(FlowElement):
@@ -342,6 +369,13 @@ class JavascriptBuilderElement(FlowElement):
         # a misconfigured element would otherwise log on every request.
         self._invalid_url_logged = False
 
+        # For each combination of sections, the template the entry was made
+        # from, then the minified template split at the placeholders and the
+        # placeholder names, or None for both where the placeholders did not
+        # give the same script. Filled on first use. Threads that fill the
+        # same entry at once each compute the same value.
+        self._minified_parts = {}
+
         # Load template file contents into memory
 
         template = Path(__file__).absolute().parent / "js_templates" / "JavaScriptResource.mustache"
@@ -356,17 +390,154 @@ class JavascriptBuilderElement(FlowElement):
         f.close()
 
     
+    def _render_minified(self, variables, json_object):
+
+        """!
+        The rendered template, minified. Minifying the whole script takes
+        most of the time of a request, and only the sections and the values
+        in PLACEHOLDERS change between requests. So the template is rendered
+        with placeholders and minified once for each template and combination
+        of sections, and each request's values are put in its place. The
+        minified form of the JSON is the JSON written without spaces. The
+        first request with each combination checks the result against
+        minifying the whole script, and that combination always takes the
+        whole script if they differ, as do values that the placeholders
+        cannot stand in for.
+
+        @type variables: dict
+        @param variables: The values the template is rendered with
+        @type json_object: dict
+        @param json_object: The JSON bundler's output
+        @rtype: str
+        @return: The minified script
+        """
+
+        sections = tuple(
+            bool(variables.get(name)) for name in SECTION_NAMES)
+        url = variables.get("_url")
+        if (any(not isinstance(variables.get(name), (bool, type(None)))
+                for name in SECTION_NAMES)
+                or (url is not None and UNSAFE_IN_QUOTES.search(str(url)))):
+            return jsmin(chevron.render(self.template, variables))
+
+        values = {
+            "_jsonObject": json.dumps(json_object, separators=(",", ":"))
+                .replace("<", "\\u003c")
+                .replace(">", "\\u003e")
+                .replace("&", "\\u0026"),
+            "_parameters": variables["_parameters"],
+            "_sequence": str(variables["_sequence"]),
+            "_sessionId": str(variables["_sessionId"]),
+            "_objName": chevron.renderer._html_escape(
+                str(variables["_objName"])),
+            "_url": "" if url is None else str(url),
+        }
+
+        # Code can assign a new template at any time. Each entry keeps the
+        # template it was made from, and is made again from the current
+        # template when that differs. The template is read once, so one
+        # request uses one template throughout. An entry is a tuple that is
+        # never changed, so threads that make the same entry at once each
+        # store a correct one.
+        template = self.template
+        cached = self._minified_parts.get(sections)
+        if cached is None or cached[0] != template:
+            whole = jsmin(chevron.render(template, variables))
+            placeholders = dict(variables)
+            placeholders.update(PLACEHOLDERS)
+            minified = jsmin(chevron.render(template, placeholders))
+            parts = PLACEHOLDER_PATTERN.split(minified)
+            names = [PLACEHOLDER_NAMES[match] for match
+                     in PLACEHOLDER_PATTERN.findall(minified)]
+            if self._join(parts, names, values) != whole:
+                self._minified_parts[sections] = (template, None, None)
+                return whole
+            self._minified_parts[sections] = (template, parts, names)
+            return whole
+
+        if cached[1] is None:
+            return jsmin(chevron.render(template, variables))
+        return self._join(cached[1], cached[2], values)
+
+    @staticmethod
+    def _join(parts, names, values):
+        output = [parts[0]]
+        for name, part in zip(names, parts[1:]):
+            output.append(values[name])
+            output.append(part)
+        return "".join(output)
+
+    def _accepted_query_evidence(self, flowdata):
+        """!
+        The query evidence that a FlowElement in the pipeline accepts,
+        without the names in EXCLUDED_PARAMETERS and those in
+        Constants.EVIDENCE_NEVER_PASSED_ON. The elements are asked one
+        by one. An element whose filter raises, as a Cloud Request Engine's
+        does while its list of keys can't be fetched, accepts nothing and is
+        not asked again for this script, and the others still count. One
+        warning names each such element, and holds no evidence.
+
+        @type flowdata: FlowData
+        @param flowdata: The FlowData the script is made for
+        @rtype: dict
+        @return: The accepted query evidence
+        """
+
+        elements = list(flowdata.pipeline.flow_elements)
+        not_read = []
+
+        def accepted(key):
+            for element in list(elements):
+                try:
+                    if element.filter_evidence_key(key):
+                        return True
+                except Exception:
+                    elements.remove(element)
+                    not_read.append(str(element.datakey))
+            return False
+
+        query_params = {
+            key: value for key, value in flowdata.evidence.get_all().items()
+            if str(key).lower().startswith("query.")
+            and str(key).lower() not in EXCLUDED_PARAMETERS
+            and str(key).lower() not in Constants.EVIDENCE_NEVER_PASSED_ON
+            and accepted(key)}
+        if not_read:
+            self._log(
+                "warning",
+                "The evidence accepted by " + ", ".join(not_read) + " could "
+                "not be read, so the JavaScript has no parameters that only "
+                "it accepts.")
+        return query_params
+
     def get_evidence_key_filter(self):
 
         """!
         
-        The JavaScriptBuilder captures query string evidence and
-        headers for detecting whether the request is http or https
+        The JavaScriptBuilder accepts the host and protocol of the callback
+        URL, and the query parameters that choose the script's object name
+        and whether it writes cookies
     
         """
    
         return JavaScriptBuilderEvidenceKeyFilter()
 
+    def keeps_evidence_key(self, key):
+
+        """!
+        Query evidence is kept, so a FlowElement that reads a query
+        parameter without accepting it still can. Being kept doesn't make it
+        accepted, so it is not written to the script or sent on because of
+        this element.
+
+        @type key: string
+        @param key: The evidence key
+        @rtype: bool
+        @return: True for a query evidence key, in any letter case
+
+        """
+
+        return str(key).lower().startswith("query.")
 
     def process_internal(self, flowdata):
 
@@ -436,7 +607,7 @@ class JavascriptBuilderElement(FlowElement):
                     "JavaScript identifier, so the configured name '"
                     + self.settings["_objName"] + "' is used.")
 
-        query_params = self.get_evidence_key_filter().filter_evidence(flowdata.evidence.get_all())
+        query_params = self._accepted_query_evidence(flowdata)
 
         # Both come from the Sequence Element's Element Data, and with no
         # Sequence Element in the pipeline the sequence is 1 and the session
@@ -470,8 +641,6 @@ class JavascriptBuilderElement(FlowElement):
             (url_encode(param.split(".", 1)[1]),
              url_encode(query_params[param]))
             for param in query_params.keys()
-            if str(param).lower().startswith("query.")
-            and str(param).lower() not in EXCLUDED_PARAMETERS
         ])
         # Written without spaces, as the .NET builder writes it.
         variables["_parameters"] = json.dumps(
@@ -523,11 +692,11 @@ class JavascriptBuilderElement(FlowElement):
         # Check if any delayedproperties exist in the json
         variables["_hasDelayedProperties"] = True if "delayexecution" in variables["_jsonObject"] else False
          
-        output = chevron.render(self.template, variables)
-        
         if self.minify:
-            # Minify the output
-            output = jsmin(output)
+            output = self._render_minified(
+                variables, flowdata.jsonbundler.json)
+        else:
+            output = chevron.render(self.template, variables)
         
         data = self._element_data_pool.take()
         if data is None:

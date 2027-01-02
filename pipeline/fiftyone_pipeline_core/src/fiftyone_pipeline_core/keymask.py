@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -30,8 +30,12 @@ VISIBLE_CHARACTERS = 4
 _LICENCE_PARAMETER = re.compile(
     r"(licen[cs]e(?:_?keys?)?=)([^&\s'\"#]*)", re.IGNORECASE)
 
-# The separator of a list of keys, written as it is or percent encoded.
-_KEY_SEPARATOR = re.compile(r"(\||%7C)", re.IGNORECASE)
+# What a key that has been left out of a text reads as.
+_HIDDEN = re.compile(r"\(hidden\)")
+
+# The separator of a list of keys, written as it is or percent encoded, or a
+# key that has been left out.
+_KEY_SEPARATOR = re.compile(r"(\||%7C|\(hidden\))", re.IGNORECASE)
 
 
 def mask_licence_key(key):
@@ -51,8 +55,13 @@ def mask_licence_key(key):
 
 
 def _mask_parameter(match):
+    # A key that already reads as hidden stays as it is, with any punctuation
+    # after it.
+    has_hidden = _HIDDEN.search(match.group(2)) is not None
     parts = _KEY_SEPARATOR.split(match.group(2))
-    masked = [mask_licence_key(part) if index % 2 == 0 else part
+    masked = [part if index % 2 == 1 or has_hidden and not any(
+                  letter.isalnum() for letter in part)
+              else mask_licence_key(part)
               for index, part in enumerate(parts)]
     return match.group(1) + "".join(masked)
 

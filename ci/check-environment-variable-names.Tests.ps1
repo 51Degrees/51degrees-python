@@ -66,6 +66,7 @@ Describe 'Find-EnvironmentNameProblem' {
         @{ Line = '$env:TEMP = New-Item -ItemType Directory -Force -Path "C:\tmp"' }
         @{ Line = '$env:TMP = $env:TEMP' }
         @{ Line = '$env:PYTEST_ADDOPTS = "$addopts -m `"not live`"".Trim()' }
+        @{ Line = 'monkeypatch.setenv("NO_PROXY", "*")' }
         @{ Line = '$env:PYTHONPATH = Join-Path $PWD ''src''' }
         @{ Line = 'export FLASK_APP=app.py' }
         @{ Line = '$env:PATH = "$bin;$env:Path"' }

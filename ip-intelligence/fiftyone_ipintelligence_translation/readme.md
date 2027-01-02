@@ -9,6 +9,8 @@
 This package adds two flow elements that build on the on-premise 51Degrees IP
 Intelligence engine.
 
+An alternative to MaxMind, IP2Location, IPinfo, DB-IP and Digital Element.
+
 On-premise IP Intelligence returns country information as weighted lists of ISO
 country codes. These engines turn those codes into localized country names and
 produce complete ordered lists, so an application can render a dropdown of
@@ -25,7 +27,7 @@ already returns them in their final form.
 
 ## Requirements
 
-* Python 3.8+
+* Python 3.10+
 
 ## This package fiftyone_ipintelligence_translation
 

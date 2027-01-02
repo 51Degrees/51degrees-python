@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -62,53 +62,64 @@ FIND_OUT_MORE = [
 class ConfiguratorConsole():
     def run(self, resource_key, logger, output):
 
+        # Usage sharing is off for this example, as nothing adds a usage
+        # sharing element to this pipeline. In production turn it on, because
+        # the requests shared improve the data every user gets, by adding a
+        # ShareUsage element (from the fiftyone_pipeline_engines_fiftyone
+        # package) after every other element.
+
         # Create a minimal pipeline to access the cloud engine
         # you only need one pipeline for multiple requests
         pipeline = DeviceDetectionCloudPipelineBuilder(
             resource_key = resource_key).add_logger(logger).build()
 
-        # Get a flow data from the singleton pipeline for each detection
-        data = pipeline.create_flowdata()
-        
-        # Add the evidence values to the flow data
-        data.evidence.add(
-            "header.user-agent",
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/98.0.4758.102 Safari/537.36")
-        data.evidence.add(
-            "header.sec-ch-ua-mobile",
-            "?0")
-        data.evidence.add(
-            "header.sec-ch-ua",
-            "\" Not A; Brand\";v=\"99\", \"Chromium\";v=\"98\", "
-            "\"Google Chrome\";v=\"98\"")
-        data.evidence.add(
-            "header.sec-ch-ua-platform",
-            "\"Windows\"")
-        data.evidence.add(
-            "header.sec-ch-ua-platform-version",
-            "\"14.0.0\"")
+        # One pipeline serves every request, so an application makes it once
+        # and keeps it for as long as it runs. This one is closed at the end
+        # of the with block.
+        with pipeline:
+            # Get a flow data from the singleton pipeline for each detection.
+            # It is closed at the end of the with block, once the values
+            # needed have been read.
+            with pipeline.create_flowdata() as data:
+                # Add the evidence values to the flow data
+                data.evidence.add(
+                    "header.user-agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/98.0.4758.102 Safari/537.36")
+                data.evidence.add(
+                    "header.sec-ch-ua-mobile",
+                    "?0")
+                data.evidence.add(
+                    "header.sec-ch-ua",
+                    "\" Not A; Brand\";v=\"99\", \"Chromium\";v=\"98\", "
+                    "\"Google Chrome\";v=\"98\"")
+                data.evidence.add(
+                    "header.sec-ch-ua-platform",
+                    "\"Windows\"")
+                data.evidence.add(
+                    "header.sec-ch-ua-platform-version",
+                    "\"14.0.0\"")
 
-        # Process the flow data.
-        data.process()
+                # Process the flow data.
+                data.process()
 
-        # Get the results.
-        device = data.device
+                # Get the results.
+                device = data.device
 
-        # Read every property through the helper so that a resource key
-        # without access to one reports the reason the cloud service gave,
-        # rather than stopping the example part way through. Any property
-        # the key cannot return is named once in a note, so the example is
-        # right whatever the key includes.
-        missing = []
-        for label, property_name in DISPLAY_PROPERTIES:
-            output(f"device.{property_name}: " +
-                f"{ExampleUtils.get_human_readable(device, property_name)}")
-            if ExampleUtils.needs_paid_key(device, property_name):
-                missing.append(label)
-        if missing:
-            output(ExampleUtils.get_paid_key_note(missing, CONTACT_US))
+                # Read every property through the helper so that a resource key
+                # without access to one reports the reason the cloud service gave,
+                # rather than stopping the example part way through. Any property
+                # the key cannot return is named once in a note, so the example is
+                # right whatever the key includes.
+                missing = []
+                for label, property_name in DISPLAY_PROPERTIES:
+                    output(f"device.{property_name}: " +
+                        f"{ExampleUtils.get_human_readable(device, property_name)}")
+                    if ExampleUtils.needs_paid_key(device, property_name):
+                        missing.append(label)
+                if missing:
+                    output(ExampleUtils.get_paid_key_note(missing, CONTACT_US))
 
         ExampleUtils.print_find_out_more(FIND_OUT_MORE, output)
 

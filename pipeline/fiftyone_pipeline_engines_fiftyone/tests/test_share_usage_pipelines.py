@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -37,6 +37,7 @@ import requests
 
 from fiftyone_pipeline_core.flowelement import FlowElement
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+from fiftyone_pipeline_engines_fiftyone import share_usage
 from fiftyone_pipeline_engines_fiftyone.share_usage import ShareUsage
 
 NO_DEFAULT_ELEMENTS = {
@@ -82,6 +83,12 @@ class SecondElement(FlowElement):
         pass
 
 
+# The elements as a record names them, with the module each is in.
+FIRST = __name__ + ".FirstElement"
+SECOND = __name__ + ".SecondElement"
+SHARE_USAGE = "fiftyone_pipeline_engines_fiftyone.share_usage.ShareUsage"
+
+
 def sent_on_close(usage):
     """Closes the element, which sends what it has queued, and returns each
     record it posted. The post is answered without leaving the process."""
@@ -117,10 +124,14 @@ def element_in_two_pipelines():
     """One usage sharing element added to two Pipelines, with a clock the
     test moves. It waits until the lookup of the server's address has
     ended, as a record written before then does not count as carrying the
-    invariant values."""
-    usage = ShareUsage(requested_package_size=1000,
-                       endpoint="http://127.0.0.1:9")
-    usage._server_ip_found.wait(10)
+    invariant values. That lookup gives an address at once, because the
+    system's own can take long."""
+    with mock.patch.object(share_usage, "host_address", lambda: "192.0.2.10"):
+        usage = ShareUsage(requested_package_size=1000,
+                           endpoint="http://127.0.0.1:9")
+        if not usage._server_ip_found.wait(60):
+            raise AssertionError(
+                "The lookup of the server's address did not end.")
     clock = Clock()
     usage._clock = clock
     first = PipelineBuilder(NO_DEFAULT_ELEMENTS) \
@@ -144,7 +155,7 @@ class ShareUsagePipelinesTests(unittest.TestCase):
         records = sent_on_close(usage)
 
         self.assertEqual(
-            [["FirstElement", "ShareUsage"], ["SecondElement", "ShareUsage"]],
+            [[FIRST, SHARE_USAGE], [SECOND, SHARE_USAGE]],
             [flow_elements_in(record) for record in records])
 
     def test_only_the_first_record_the_element_writes_carries_them(self):
@@ -164,7 +175,7 @@ class ShareUsagePipelinesTests(unittest.TestCase):
 
         self.assertEqual(4, len(records))
         self.assertEqual(list(INVARIANT_ELEMENTS), invariants_in(records[0]))
-        self.assertEqual(["FirstElement", "ShareUsage"],
+        self.assertEqual([FIRST, SHARE_USAGE],
                          flow_elements_in(records[0]))
         for record in records[1:]:
             self.assertEqual([], invariants_in(record))
@@ -185,8 +196,8 @@ class ShareUsagePipelinesTests(unittest.TestCase):
         records = sent_on_close(usage)
 
         self.assertEqual(
-            [["FirstElement", "ShareUsage"], [],
-             ["SecondElement", "ShareUsage"], []],
+            [[FIRST, SHARE_USAGE], [],
+             [SECOND, SHARE_USAGE], []],
             [flow_elements_in(record) for record in records])
         self.assertEqual([], invariants_in(records[1]))
         self.assertEqual(list(INVARIANT_ELEMENTS), invariants_in(records[2]))

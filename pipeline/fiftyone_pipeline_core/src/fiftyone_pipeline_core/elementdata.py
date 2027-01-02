@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -24,6 +24,20 @@ import functools
 import inspect
 
 from .messages import Messages
+
+
+def _own_attribute(instance, name, default=None):
+    """!
+    An attribute set on the instance or its class, read without the
+    instance's __getattr__, which some classes here use to read properties.
+    It does not read the instance's __dict__, because on a free-threaded
+    build of Python building that dict on each request makes threads wait
+    for each other.
+    """
+    try:
+        return object.__getattribute__(instance, name)
+    except AttributeError:
+        return default
 
 
 class _CheckedDictWrites(object):
@@ -112,7 +126,7 @@ class _FlowDataDict(_CheckedDictWrites, dict):
     def _check_writable(self, name):
         # Read from the FlowData's own fields, because FlowData treats an
         # attribute it does not have as the key of ElementData.
-        if getattr(self._flowdata, "__dict__", {}).get("processed"):
+        if _own_attribute(self._flowdata, "processed"):
             raise Exception(Messages.FLOW_DATA_FINISHED.format(self._what))
 
     def __reduce_ex__(self, protocol):
@@ -120,7 +134,7 @@ class _FlowDataDict(_CheckedDictWrites, dict):
 
 
 def _get_contents(data):
-    return data.__dict__.get("_contents")
+    return _own_attribute(data, "_contents")
 
 
 def _set_contents(data, values):

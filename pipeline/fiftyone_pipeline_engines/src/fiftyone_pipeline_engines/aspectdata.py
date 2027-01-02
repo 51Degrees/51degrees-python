@@ -1,6 +1,6 @@
 # *********************************************************************
 # This Original Work is copyright of 51 Degrees Mobile Experts Limited.
-# Copyright 2026 51 Degrees Mobile Experts Limited, Davidson House,
+# Copyright 2027 51 Degrees Mobile Experts Limited, Davidson House,
 # Forbury Square, Reading, Berkshire, United Kingdom RG1 3EU.
 #
 # This Original Work is licensed under the European Union Public Licence
@@ -36,17 +36,17 @@ class AspectData(ElementData):
 
         """!
         Constructor for element data
-        Adds default missing property service if not available
+        Uses the engine's missing property service, or the default one if
+        the engine has none
         
         @type FlowElement: 
         @param FlowElement
             
         """
 
-        # Default missing property service
-        if not hasattr(flow_element,"missing_property_service"):
-            self.missing_property_service = MissingPropertyService()
-        
+        self.missing_property_service = getattr(
+            flow_element, "missing_property_service", None) \
+            or MissingPropertyService()
 
         super(AspectData, self).__init__(flow_element)
 
@@ -62,7 +62,8 @@ class AspectData(ElementData):
         @return The value stored under the chosen key
         @raise Exception: where the property was left out of the engine's
         restricted properties, saying so, or where the data has no value
-        for it, with the message the missing property service gives
+        for it, with the message the missing property service gives, or
+        where reading the value failed, with the error of that failure
         """
 
         self._check_readable(key)
@@ -73,11 +74,28 @@ class AspectData(ElementData):
                     "Property " + key + " was excluded from " +
                     self.flow_element.datakey)
 
+        # The value is fetched once and that value is returned.
         try:
-            if self.get_internal(key) == None:
+            if (value := self.get_internal(key)) == None:
                 return self.missing_property_service.check(key, self.flow_element)
             else:
-                return self.get_internal(key)
+                return value
 
-        except:
+        except Exception as error:
+            if self._is_read_failure(error):
+                raise
             return self.missing_property_service.check(key, self.flow_element)
+
+    def _is_read_failure(self, error):
+
+        """!
+        Whether an error from get_internal is a failure to read a value the
+        data has, which get raises as it is. Any other means that the
+        property is missing. A class whose reads can fail overrides this.
+        @type error: Exception
+        @param error: the error get_internal raised
+        @rtype: bool
+        @return: False, unless a class knows of such an error
+        """
+
+        return False
