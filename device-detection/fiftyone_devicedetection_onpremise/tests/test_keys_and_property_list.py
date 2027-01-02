@@ -26,13 +26,30 @@ from unittest.mock import patch
 from fiftyone_pipeline_core.basiclist_evidence_keyfilter import \
     BasicListEvidenceKeyFilter
 from fiftyone_pipeline_core.pipelinebuilder import PipelineBuilder
+from fiftyone_pipeline_core.web import javascript_response, json_response
 from fiftyone_devicedetection_onpremise import devicedetection_onpremise
 from fiftyone_devicedetection_onpremise.devicedetection_onpremise_pipelinebuilder import \
     DeviceDetectionOnPremisePipelineBuilder
+from flask import Flask, request
 
 data_file = "../../cxx/data/device-detection/51Degrees-LiteV4.1.hash"
 
 mobile_ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 11_2 like Mac OS X) AppleWebKit/604.4.7 (KHTML, like Gecko) Mobile/15C114"
+
+
+class VaryTests(unittest.TestCase):
+
+    def test_vary_names_the_headers(self):
+        pipeline = DeviceDetectionOnPremisePipelineBuilder(
+            data_file_path=data_file, licence_keys="",
+            usage_sharing=False).build()
+        self.addCleanup(pipeline.close)
+        for respond in (json_response, javascript_response):
+            with self.subTest(respond=respond.__name__), \
+                    Flask(__name__).test_request_context("/"):
+                named = respond(pipeline, request).headers["Vary"].split(", ")
+                self.assertIn("Cookie", named)
+                self.assertIn("User-Agent", named)
 
 
 class PropertyListTests(unittest.TestCase):

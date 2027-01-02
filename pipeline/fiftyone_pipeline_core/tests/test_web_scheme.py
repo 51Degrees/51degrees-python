@@ -93,6 +93,19 @@ class WebSchemeTests(unittest.TestCase):
         self.assertIn("X-First", named)
         self.assertIn("X-Second", named)
         self.assertNotIn("X-Not-Accepted", named)
+        self.assertNotIn("Cookie", named)
+
+    def test_vary_names_what_the_filter_lists(self):
+        class Listed(UnlistedElement):
+            def get_evidence_key_filter(self):
+                return BasicListEvidenceKeyFilter(["cookie.first"])
+
+        pipeline = PipelineBuilder(
+            {"use_setheader_properties": False}).add(Listed()).build()
+        with Flask(__name__).test_request_context("/json"):
+            named = json_response(
+                pipeline, request).headers["Vary"].split(", ")
+        self.assertEqual(["Cookie", "Host"], named)
 
 
 if __name__ == "__main__":

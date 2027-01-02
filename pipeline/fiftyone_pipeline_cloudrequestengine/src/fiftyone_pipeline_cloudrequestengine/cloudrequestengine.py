@@ -319,7 +319,10 @@ class CloudEvidenceKeyFilter(BasicListEvidenceKeyFilter):
     without the two Human Confidence keys.
     list has the keys _is_never_accepted allows, and service_keys has every
     key the service lists, in lower case.
+    unlisted_vary has a key that stands for the answers, for the Vary header.
     """
+
+    unlisted_vary = ("cookie." + Constants.ANSWER_NAME_START,)
 
     def __init__(self, keys_list):
 

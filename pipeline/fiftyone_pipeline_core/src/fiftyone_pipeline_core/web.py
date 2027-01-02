@@ -424,9 +424,9 @@ def _accepted(pipeline, supplied, request):
     # filters, whether or not this request carried them, so a cache
     # re-fetches when one that was absent appears. An element whose filter is
     # a list names every header in it, and those in the filter's
-    # unlisted_vary, which it accepts without listing. A filter that cannot
-    # list its keys is asked about the request's own headers one by one
-    # instead.
+    # unlisted_vary, which it accepts without listing. A cookie is named by its
+    # header. A filter that cannot list its keys is asked about the request's
+    # own headers one by one instead.
     carried = ["header." + name.lower() for name, _ in request.headers]
     accepted = set()
     names = set()
@@ -443,6 +443,9 @@ def _accepted(pipeline, supplied, request):
                 key[len("header."):] for key in keys
                 if key.startswith("header.") and _uses(element, key)
                 and _FIELD_NAME.match(key[len("header."):])}
+            if any(key.startswith("cookie.") and _uses(element, key)
+                   for key in keys):
+                named.add("cookie")
         except Exception as error:
             not_read.append(
                 str(element.datakey) + " (" + type(error).__name__ + ")")
