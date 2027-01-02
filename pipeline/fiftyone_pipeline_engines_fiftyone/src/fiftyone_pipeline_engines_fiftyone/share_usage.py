@@ -1056,8 +1056,10 @@ class ShareUsage(Engine):
             except Exception as error:
                 self._log_failure(flow_data, error)
             else:
-                with self._lock:
-                    self._failures = 0
+                # Nearly every request finds 0, and takes no lock for it.
+                if self._failures:
+                    with self._lock:
+                        self._failures = 0
 
     def _share(self, flow_data):
         """!

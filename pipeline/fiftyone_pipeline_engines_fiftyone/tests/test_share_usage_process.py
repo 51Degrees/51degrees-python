@@ -258,6 +258,19 @@ class ShareUsageProcessTests(unittest.TestCase):
         self.assertEqual([(False, False), (False, True)], held)
         self.assertEqual(1, len(sent))
 
+    def test_a_repeated_request_does_not_wait_for_the_queue(self):
+        usage, pipeline, _ = self.build()
+        self.process(pipeline, "agent")
+        request = threading.Thread(
+            target=self.process, args=(pipeline, "agent"), daemon=True)
+
+        with usage._lock:
+            request.start()
+            request.join(GUARD_SECONDS)
+            finished = not request.is_alive()
+
+        self.assertTrue(finished)
+
     def test_a_pause_whose_timer_cannot_be_started_has_none(self):
         usage, pipeline, _ = self.build(accepted=False)
         start = threading.Thread.start
